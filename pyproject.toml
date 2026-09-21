@@ -1,0 +1,43 @@
+[project]
+name = "earbrief"
+version = "0.1.0"
+description = "A private daily news podcast, generated overnight."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "anyio>=4.6",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+]
+
+[project.scripts]
+worker = "earbrief.worker.__main__:main"
+web = "earbrief.web.__main__:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "trio>=0.27",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/earbrief"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# The design doc carries illustrative pseudocode; it is prose, not our source.
+exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --strict-config"
