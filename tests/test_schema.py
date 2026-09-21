@@ -11,15 +11,11 @@ proves the database enforces it, which is what the pipeline is relying on.
 
 from __future__ import annotations
 
-import os
-from collections.abc import Iterator
-
 import pytest
-from sqlalchemy import Connection, Engine, create_engine, text
-from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.pool import NullPool
+from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
-from earbrief.db import database_url
+from conftest import NewSource
 
 # The v0 tables. Section 6 also specifies the learning tables, which arrive
 # with the stories that read them — see test_learning_tables_are_not_here_yet.
@@ -38,52 +34,9 @@ V0_TABLES = frozenset(
 LEARNING_TABLES = frozenset({"listen_events", "preferences", "profile", "bandit_arms"})
 
 
-@pytest.fixture(scope="module")
-def engine() -> Iterator[Engine]:
-    engine = create_engine(database_url(), poolclass=NullPool)
-    try:
-        engine.connect().close()
-    except OperationalError as exc:
-        # Skipping locally is a convenience for a machine without Docker. In CI
-        # it would be a lie: a vacuous pass would report the schema as verified
-        # when nothing ran. There, an unreachable database is a failure.
-        if os.environ.get("CI"):
-            pytest.fail(f"CI must test against a real Postgres. {database_url()} failed: {exc}")
-        pytest.skip("no database. Run: docker compose up -d db && uv run alembic upgrade head")
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
-def conn(engine: Engine) -> Iterator[Connection]:
-    """A connection whose work is always rolled back.
-
-    Every test writes, so each gets the schema back in the state the migration
-    left it, and the order tests run in cannot matter.
-    """
-    connection = engine.connect()
-    transaction = connection.begin()
-    try:
-        yield connection
-    finally:
-        transaction.rollback()
-        connection.close()
-
-
 def _table_names(conn: Connection) -> set[str]:
     rows = conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
     return {row[0] for row in rows}
-
-
-def _new_source(conn: Connection, name: str = "Reuters") -> int:
-    return conn.execute(
-        text("""
-            INSERT INTO sources (name, kind, class, url, trust_score)
-            VALUES (:name, 'rss', 'wire', 'https://example.invalid/feed', 0.95)
-            RETURNING id
-        """),
-        {"name": name},
-    ).scalar_one()
 
 
 def _insert_raw_item(conn: Connection, source_id: int, external_id: str) -> None:
@@ -149,9 +102,12 @@ def test_embeddings_have_cosine_ivfflat_indexes(conn: Connection) -> None:
     assert indexes == {"items_embedding_idx", "stories_embedding_idx"}
 
 
-def test_raw_items_rejects_the_same_external_id_from_one_source(conn: Connection) -> None:
+def test_raw_items_rejects_the_same_external_id_from_one_source(
+    conn: Connection,
+    new_source: NewSource,
+) -> None:
     """UNIQUE (source_id, external_id) is what makes re-ingesting a feed idempotent."""
-    source_id = _new_source(conn)
+    source_id = new_source()
     _insert_raw_item(conn, source_id, "guid-1")
 
     with pytest.raises(IntegrityError), conn.begin_nested():
@@ -160,10 +116,11 @@ def test_raw_items_rejects_the_same_external_id_from_one_source(conn: Connection
 
 def test_raw_items_allows_the_same_external_id_from_a_different_source(
     conn: Connection,
+    new_source: NewSource,
 ) -> None:
     """The constraint is on the pair. Two feeds can legitimately reuse a guid."""
-    first = _new_source(conn, "Reuters")
-    second = _new_source(conn, "AP")
+    first = new_source("Reuters")
+    second = new_source("AP")
 
     _insert_raw_item(conn, first, "guid-1")
     _insert_raw_item(conn, second, "guid-1")

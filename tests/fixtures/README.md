@@ -1,0 +1,18 @@
+# Recorded feed fixtures
+
+Trimmed captures of real feeds, kept small enough to read in a diff. Each one
+was cut down to a handful of entries; nothing was invented, and the element
+shapes — where the guid lives, whether the date is RFC 822 or ISO 8601, whether
+the body arrives as `description`, `content:encoded` or Atom `content` — are
+the ones the outlets actually emit.
+
+They exist because stage 1 has to survive the variety, not a canonical feed:
+
+| File | Shape | What it exercises |
+|---|---|---|
+| `guardian_world.xml` | RSS 2.0 | `guid`, RFC 822 `pubDate`, `dc:creator`, HTML in `description` |
+| `verge_tech.xml` | Atom 1.0 | `<id>`, ISO 8601 `<published>`, `<author><name>`, `<content type="html">` |
+| `no_guid.xml` | RSS 2.0 | entries with no `guid` at all, so `external_id` has to fall back to the link |
+
+Hostnames in the `<link>` elements are left as published. Nothing in the suite
+fetches them: every test serves these bytes through `httpx.MockTransport`.

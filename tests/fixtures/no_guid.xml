@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Premier League — Official</title>
+    <link>https://www.premierleague.com/news</link>
+    <description>Official news feed</description>
+    <item>
+      <title>Match report: Brighton 2-2 Newcastle</title>
+      <link>https://www.premierleague.com/news/4182901</link>
+      <description>Two goals in the last ten minutes rescued a point at the Amex.</description>
+      <pubDate>Sat, 19 Sep 2026 18:52:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Injury list update ahead of matchweek six</title>
+      <link>https://www.premierleague.com/news/4182877</link>
+      <description>Seven clubs confirmed changes to their reported availability.</description>
+      <pubDate>Sat, 19 Sep 2026 11:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

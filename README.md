@@ -36,6 +36,34 @@ The DSN comes from `DATABASE_URL`, defaulting to the compose database (see
 `src/earbrief/db.py`). Without a reachable database the schema tests skip
 locally and fail in CI, so a green CI run always means they really ran.
 
+### Stage 1 — ingest
+
+`src/earbrief/ingest.py` fetches every enabled feed and writes `raw_items`. It
+sends the `ETag`/`Last-Modified` the source last gave us, so an unchanged feed
+costs one 304 and no parsing; inserts go through `ON CONFLICT DO NOTHING`, so a
+re-run inserts nothing rather than erroring.
+
+A failed fetch is a return value, not an exception — that is what keeps one dead
+source from taking the run down with it. Five consecutive failures disable the
+source (design section 11); a single success clears the streak.
+
+It never fetches anything but the feed URL. No article scraping, by design
+(section 7): a headline-only feed yields a thin item, and that is reflected in
+ranking rather than papered over.
+
+Which sources exist is not this module's business — it reads the `sources`
+table. Curating the allowlist, and the email-in path for newsletters, are
+separate stories.
+
+```sh
+uv run pytest tests/test_ingest.py
+```
+
+The tests drive the real fetch code through an `httpx.MockTransport` over
+trimmed recordings of real feeds in `tests/fixtures/`, so the conditional-GET
+headers and the retry loop are exercised rather than stubbed. Nothing in the
+suite touches the network.
+
 Two entry points ship from the one package:
 
 ```sh

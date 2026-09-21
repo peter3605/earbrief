@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>World news | The Guardian</title>
+    <link>https://www.theguardian.com/world</link>
+    <description>Latest World news from the Guardian</description>
+    <language>en-gb</language>
+    <pubDate>Sun, 20 Sep 2026 22:14:08 GMT</pubDate>
+    <item>
+      <title>Eurozone inflation falls to 1.8% as energy prices ease</title>
+      <link>https://www.theguardian.com/business/2026/sep/20/eurozone-inflation-falls</link>
+      <description>&lt;p&gt;Headline rate dropped below the European Central Bank's 2% target for the first time since 2024, driven almost entirely by a fall in wholesale gas costs.&lt;/p&gt;</description>
+      <pubDate>Sun, 20 Sep 2026 18:30:00 GMT</pubDate>
+      <guid isPermaLink="false">business/2026/sep/20/eurozone-inflation-falls</guid>
+      <dc:creator>Phillip Inman</dc:creator>
+    </item>
+    <item>
+      <title>Flooding in Bavaria forces 4,000 from their homes</title>
+      <link>https://www.theguardian.com/world/2026/sep/20/bavaria-flooding-evacuations</link>
+      <description>&lt;p&gt;The Danube crested at 7.2 metres at Passau overnight. Regional authorities said the defences built after the 2013 floods held.&lt;/p&gt;</description>
+      <pubDate>Sun, 20 Sep 2026 16:05:00 GMT</pubDate>
+      <guid isPermaLink="false">world/2026/sep/20/bavaria-flooding-evacuations</guid>
+      <dc:creator>Kate Connolly</dc:creator>
+    </item>
+    <item>
+      <title>Japan's ruling party picks Koizumi as leader</title>
+      <link>https://www.theguardian.com/world/2026/sep/20/japan-ldp-leadership</link>
+      <description>&lt;p&gt;The vote makes him the presumptive next prime minister, with a parliamentary confirmation expected within the week.&lt;/p&gt;</description>
+      <pubDate>Sun, 20 Sep 2026 09:41:00 GMT</pubDate>
+      <guid isPermaLink="false">world/2026/sep/20/japan-ldp-leadership</guid>
+      <dc:creator>Justin McCurry</dc:creator>
+    </item>
+  </channel>
+</rss>

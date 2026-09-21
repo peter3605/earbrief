@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>The Verge -  Tech</title>
+  <link rel="alternate" type="text/html" href="https://www.theverge.com/tech"/>
+  <updated>2026-09-20T21:02:11-04:00</updated>
+  <id>https://www.theverge.com/rss/tech/index.xml</id>
+  <entry>
+    <title>Arm says its next server core doubles performance per watt</title>
+    <link rel="alternate" type="text/html" href="https://www.theverge.com/2026/9/20/arm-neoverse-server-core"/>
+    <id>https://www.theverge.com/2026/9/20/arm-neoverse-server-core</id>
+    <published>2026-09-20T19:45:00-04:00</published>
+    <updated>2026-09-20T20:10:00-04:00</updated>
+    <author><name>Sean Hollister</name></author>
+    <content type="html">&lt;p&gt;The claim is measured against the previous generation at the same process node, which is a narrower comparison than the headline suggests.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>A court filing shows how much the cloud contract was actually worth</title>
+    <link rel="alternate" type="text/html" href="https://www.theverge.com/2026/9/20/cloud-contract-filing"/>
+    <id>https://www.theverge.com/2026/9/20/cloud-contract-filing</id>
+    <published>2026-09-20T14:20:00-04:00</published>
+    <updated>2026-09-20T14:20:00-04:00</updated>
+    <author><name>Lauren Feiner</name></author>
+    <content type="html">&lt;p&gt;Unredacted exhibits put the figure at roughly triple what either party had confirmed publicly.&lt;/p&gt;</content>
+  </entry>
+</feed>

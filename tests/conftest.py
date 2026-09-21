@@ -1,9 +1,123 @@
+"""Shared fixtures.
+
+The database fixtures live here rather than in one test module because more than
+one module needs them, and the rule they encode — skip without a database
+locally, fail in CI — has to be stated once. Two copies of it would eventually
+disagree, and the copy that quietly skipped would be the one running in CI.
+"""
+
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from typing import Protocol
+
 import pytest
+from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
+
+from earbrief.db import database_url
+
+
+class NewSource(Protocol):
+    """Inserts a ``sources`` row and returns its id."""
+
+    def __call__(
+        self,
+        name: str = ...,
+        *,
+        kind: str = ...,
+        source_class: str = ...,
+        url: str | None = ...,
+        trust_score: float = ...,
+        enabled: bool = ...,
+        etag: str | None = ...,
+        last_modified: str | None = ...,
+        fail_count: int = ...,
+    ) -> int: ...
 
 
 @pytest.fixture
 def anyio_backend() -> str:
     # One backend is enough; the app only ever runs on asyncio.
     return "asyncio"
+
+
+@pytest.fixture(scope="session")
+def engine() -> Iterator[Engine]:
+    engine = create_engine(database_url(), poolclass=NullPool)
+    try:
+        engine.connect().close()
+    except OperationalError as exc:
+        # Skipping locally is a convenience for a machine without Docker. In CI
+        # it would be a lie: a vacuous pass would report the schema as verified
+        # when nothing ran. There, an unreachable database is a failure.
+        if os.environ.get("CI"):
+            pytest.fail(f"CI must test against a real Postgres. {database_url()} failed: {exc}")
+        pytest.skip("no database. Run: docker compose up -d db && uv run alembic upgrade head")
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def conn(engine: Engine) -> Iterator[Connection]:
+    """A connection whose work is always rolled back.
+
+    Every test that uses this writes, so each gets the schema back in the state
+    the migration left it, and the order tests run in cannot matter.
+    """
+    connection = engine.connect()
+    transaction = connection.begin()
+    try:
+        yield connection
+    finally:
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def new_source(conn: Connection) -> NewSource:
+    """Insert a source row and return its id.
+
+    Ingest and the schema tests both need sources to exist before they can do
+    anything, and both care about different columns, so the defaults here are
+    the boring ones and every field is overridable.
+    """
+
+    def _new_source(
+        name: str = "Reuters",
+        *,
+        kind: str = "rss",
+        source_class: str = "wire",
+        url: str | None = "https://example.invalid/feed",
+        trust_score: float = 0.95,
+        enabled: bool = True,
+        etag: str | None = None,
+        last_modified: str | None = None,
+        fail_count: int = 0,
+    ) -> int:
+        return conn.execute(
+            text("""
+                INSERT INTO sources
+                    (name, kind, class, url, trust_score, enabled, etag, last_modified,
+                     fail_count)
+                VALUES
+                    (:name, :kind, :source_class, :url, :trust_score, :enabled, :etag,
+                     :last_modified, :fail_count)
+                RETURNING id
+            """),
+            {
+                "name": name,
+                "kind": kind,
+                "source_class": source_class,
+                "url": url,
+                "trust_score": trust_score,
+                "enabled": enabled,
+                "etag": etag,
+                "last_modified": last_modified,
+                "fail_count": fail_count,
+            },
+        ).scalar_one()
+
+    return _new_source
