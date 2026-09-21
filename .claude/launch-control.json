@@ -28,7 +28,7 @@
     "enabled": true,
     "baseBranch": "main",
     "mergeMethod": "squash",
-    "autoMerge": false,
+    "autoMerge": true,
     "mergeIsDeploy": false,
     "ciTimeoutMinutes": 20,
     "extraChecks": [],
