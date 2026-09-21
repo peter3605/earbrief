@@ -1,0 +1,37 @@
+{
+  "project": "earbrief",
+  "prefix": "EAR",
+  "hub": "https://www.notion.so/3d1074d920fe81b6b40bcd952f1def9e",
+  "projectPageId": "3e2074d920fe811ea3e2ddaf7fb55e87",
+  "stories": {
+    "database": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e",
+    "dataSource": "collection://20111610-fb05-447d-bee2-faa40d009311"
+  },
+  "projects": {
+    "database": "https://www.notion.so/b980271106074cdaa26d921641305d45",
+    "dataSource": "collection://993502bc-6e35-4171-8f53-41c70c0d2fd1"
+  },
+  "views": {
+    "ready": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe8157a76f000c89a152ea",
+    "inProgress": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe81e58111000ca326388d",
+    "waitingExternal": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe811da8eb000c75b14c78",
+    "board": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe8173bfdf000cdef38cd2",
+    "yourTurn": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe818a80f3000c6247c43f",
+    "inReview": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3d1074d920fe81748620000c586d8226",
+    "road": "https://www.notion.so/f4f17e2c8b2e489b9b4a1cf324c3ac5e?v=3e2074d920fe818dbb00000ce75ca789"
+  },
+  "note": "Prefer query_data_sources in VIEW mode - it has no quota on this Notion plan. SQL mode is metered.",
+  "dependencies": "'Blocked by' is a RELATION (pass page URLs, not story IDs). 'Blocked by IDs' and 'Blocker status' are rollups - they render in Notion's UI but return opaque handles to the API, so resolve blockers by fetching the linked pages. Status=Ready already means unblocked.",
+  "viewContract": "Every project has its own 'road' view, filtered to that project and nothing else. Commands MUST scope by views.road - never by a shared browse view, whose filters anyone can change in the Notion UI. The 'Browse - filter this freely' view exists for reading and is deliberately not referenced here.",
+  "installedVersion": "0.5.9",
+  "git": {
+    "enabled": true,
+    "baseBranch": "main",
+    "mergeMethod": "squash",
+    "autoMerge": false,
+    "mergeIsDeploy": false,
+    "ciTimeoutMinutes": 20,
+    "extraChecks": [],
+    "notes": ""
+  }
+}

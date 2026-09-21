@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/launch-control.local.json
+.claude/.current-story
+.claude/.nudged
+.claude/lc-plan/
