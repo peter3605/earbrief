@@ -5,8 +5,12 @@ description = "A private daily news podcast, generated overnight."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.14",
     "anyio>=4.6",
     "fastapi>=0.115",
+    "pgvector>=0.3",
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.32",
 ]
 

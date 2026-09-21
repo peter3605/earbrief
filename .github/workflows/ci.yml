@@ -12,6 +12,31 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+
+    # The schema tests need a real Postgres with pgvector: vector columns,
+    # ivfflat indexes and constraint behaviour have no SQLite equivalent.
+    # Without this the suite would skip them and report green having checked
+    # nothing, so tests/test_schema.py fails rather than skips when CI is set.
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: earbrief
+          POSTGRES_PASSWORD: earbrief
+          POSTGRES_DB: earbrief
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U earbrief -d earbrief"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
+
+    env:
+      # The runner has nothing on 5432, so CI uses it; compose publishes 5433
+      # locally to stay out of the way of a developer's own Postgres.
+      DATABASE_URL: postgresql+psycopg://earbrief:earbrief@localhost:5432/earbrief
+
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +55,9 @@ jobs:
 
       - name: Format
         run: uv run ruff format --check .
+
+      - name: Migrate
+        run: uv run alembic upgrade head
 
       - name: Test
         run: uv run pytest

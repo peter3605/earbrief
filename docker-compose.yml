@@ -1,0 +1,34 @@
+# The development database. Production is a managed Postgres (design section 5.1);
+# this exists so migrations and tests run against the same engine and extension
+# locally as they do in CI.
+name: earbrief
+
+services:
+  db:
+    # pgvector ships the extension in the image. Stock postgres would mean a
+    # Dockerfile and a compile on every fresh machine, for a build we would
+    # then have to keep in step with the managed provider's version.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: earbrief
+      POSTGRES_PASSWORD: earbrief
+      POSTGRES_DB: earbrief
+    ports:
+      # 5433 on the host, not 5432: a developer machine usually already has a
+      # Postgres — or another project's compose stack — holding the default,
+      # and `up -d db` failing to bind is a worse first experience than an
+      # unusual port. Override with POSTGRES_PORT if 5433 is taken too.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # `up -d` returns once the container has started, which is well before
+      # the server accepts connections. This makes `--wait` meaningful; the
+      # Alembic env also retries, so the bare `up -d db` in the docs is safe.
+      test: ["CMD-SHELL", "pg_isready -U earbrief -d earbrief"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  pgdata:

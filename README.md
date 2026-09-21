@@ -16,6 +16,26 @@ uv run ruff format --check .
 uv run pytest            # tests
 ```
 
+### The database
+
+Postgres with pgvector, in Docker. It publishes on **5433**, not 5432, to stay
+out of the way of any Postgres you already run.
+
+```sh
+docker compose up -d db          # start it
+uv run alembic upgrade head      # create the schema
+uv run pytest tests/test_schema.py
+```
+
+The schema is design section 6, written by hand in `migrations/versions/` —
+there are no ORM models yet, so autogenerate is deliberately not wired up.
+`raw_items` is append-only: it is the substrate offline replay reads, and
+everything downstream is derivable from it only while nothing rewrites it.
+
+The DSN comes from `DATABASE_URL`, defaulting to the compose database (see
+`src/earbrief/db.py`). Without a reachable database the schema tests skip
+locally and fail in CI, so a green CI run always means they really ran.
+
 Two entry points ship from the one package:
 
 ```sh
