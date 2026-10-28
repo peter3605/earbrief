@@ -23,7 +23,7 @@
   "note": "Prefer query_data_sources in VIEW mode - it has no quota on this Notion plan. SQL mode is metered.",
   "dependencies": "'Blocked by' is a RELATION (pass page URLs, not story IDs). 'Blocked by IDs' and 'Blocker status' are rollups - they render in Notion's UI but return opaque handles to the API, so resolve blockers by fetching the linked pages. Status=Ready already means unblocked.",
   "viewContract": "Every project has its own 'road' view, filtered to that project and nothing else. Commands MUST scope by views.road - never by a shared browse view, whose filters anyone can change in the Notion UI. The 'Browse - filter this freely' view exists for reading and is deliberately not referenced here.",
-  "installedVersion": "0.5.9",
+  "installedVersion": "0.6.0",
   "git": {
     "enabled": true,
     "baseBranch": "main",

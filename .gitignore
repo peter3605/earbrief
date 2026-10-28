@@ -7,3 +7,4 @@ __pycache__/
 .claude/.current-story
 .claude/.nudged
 .claude/lc-plan/
+.claude/_pre-plugin/
