@@ -60,6 +60,11 @@ FAILURES_BEFORE_DISABLE = 5
 # is a statement about our request, so it is not retried — it is recorded.
 RETRYABLE_STATUS = frozenset({408, 425, 429, 500, 502, 503, 504})
 
+# Some publishers refuse httpx's default agent outright. Naming ourselves is the
+# polite version of getting through, and it is the same string on every request
+# so a publisher who wants to block us can.
+USER_AGENT = "earbrief/0.1 (private daily news brief; feed reader)"
+
 
 @dataclass(frozen=True)
 class RetryPolicy:
@@ -180,6 +185,16 @@ class IngestReport:
 
 
 # ── Fetching ────────────────────────────────────────────────────────────────
+
+
+def new_client() -> httpx.AsyncClient:
+    """The client every fetch goes through, ingest and ``sources check`` alike.
+
+    One constructor so the check command verifies the requests ingest will really
+    make: a feed that answers a browser but refuses this agent should fail the
+    check, not the first night.
+    """
+    return httpx.AsyncClient(headers={"User-Agent": USER_AGENT})
 
 
 def conditional_headers(source: Source) -> dict[str, str]:
@@ -452,7 +467,7 @@ def _record_failure(conn: Connection, source: Source, error: str) -> tuple[int, 
 # ── The stage ───────────────────────────────────────────────────────────────
 
 
-async def _fetch_all(
+async def fetch_all(
     client: httpx.AsyncClient,
     sources: Sequence[Source],
     *,
@@ -498,7 +513,7 @@ async def ingest(
     if not sources:
         return IngestReport()
 
-    results = await _fetch_all(client, sources, retry=retry, concurrency=concurrency)
+    results = await fetch_all(client, sources, retry=retry, concurrency=concurrency)
 
     outcomes = []
     for source in sources:

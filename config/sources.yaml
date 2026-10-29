@@ -1,0 +1,270 @@
+# The v0 source allowlist (DESIGN.md §3). Nothing is fetched unless it is here.
+#
+# Every entry is hand-added and hand-scored. Trust scores are the class defaults
+# from §3 (wire 0.95, outlet 0.80, primary 0.90, reporter and newsletter 0.70);
+# move one only with a reason written next to it. Topics are drawn from the
+# Topics list in config/interests.md.
+#
+# Verify after any edit:  uv run python -m earbrief.sources check
+#
+# Rules for adding a source:
+#   - The publisher's own feed only. No third-party feed generators, no
+#     aggregators, no social platforms. A feed rebuilt by someone else from a
+#     site's HTML is that someone else's content, not the publisher's.
+#   - kind must be one ingest fetches (today: rss, which covers Atom too). An
+#     api or sitemap source would be skipped every night without a word, so the
+#     check refuses it until ingest learns the kind.
+#
+# Wire gap: AP and Reuters are the §3 wire examples, but neither publishes an
+# official public feed. Reuters retired its RSS in 2020 (the old outbound URL
+# now 404s) and apnews.com answers its feed path with 403; the AP feeds that do
+# circulate are third-party generators, which the first rule forbids. Wire copy
+# still arrives through outlets that run it under their own byline (WTOP's
+# business and national pages are largely AP), but it is counted at outlet
+# trust, so no item currently reaches the single-source threshold of 0.85 on
+# wire trust alone.
+#
+# Feeds tried and left out (2026-10-29):
+#   - Washington Capitals, nhl.com/capitals/rss/news: 200 with zero entries
+#   - Washington Wizards, nba.com/wizards/rss.xml: 403
+#   - D.C. United, dcunited.com/rss/news: 404
+#   - Washington Post local: 502 and timeouts from both of its feed hosts
+#   - Anthropic, NIH news releases, White House, Supreme Court: no feed at the
+#     published path (404)
+#   - DC.gov newsroom: 200 with zero entries
+#   - Also tried for the three teams: nhl.com/capitals/news/rss and
+#     nhl.com/rss/news (200, zero entries), espn.com/espn/rss/mls/news,
+#     mlssoccer.com and dcunited.com/feeds/news/rss.xml (404), Monumental
+#     Sports and NBC Sports Washington (200, zero entries), WTOP's per-team
+#     feeds (answer, but years stale), CBS Sports NHL/NBA (live, but mostly
+#     betting odds and picks).
+#
+# Team coverage that leaves: the Capitals and Wizards reach us only through
+# ESPN NHL and ESPN NBA, a single outlet at 0.80, so under the single-source
+# rule their stories cannot run until someone else corroborates them. D.C.
+# United has no coverage at all — ESPN Soccer is overwhelmingly European.
+# Finding the teams' own feeds is EAR-B15.
+
+sources:
+  # ── World and national ────────────────────────────────────────────────────
+  - name: NPR News
+    kind: rss
+    class: outlet
+    url: https://feeds.npr.org/1001/rss.xml
+    trust_score: 0.80
+    topics: [world news, US national politics and policy]
+
+  - name: BBC News World
+    kind: rss
+    class: outlet
+    url: https://feeds.bbci.co.uk/news/world/rss.xml
+    trust_score: 0.80
+    topics: [world news]
+
+  - name: The Guardian World
+    kind: rss
+    class: outlet
+    url: https://www.theguardian.com/world/rss
+    trust_score: 0.80
+    topics: [world news]
+
+  - name: PBS NewsHour Politics
+    kind: rss
+    class: outlet
+    url: https://www.pbs.org/newshour/feeds/rss/politics
+    trust_score: 0.80
+    topics: [US national politics and policy]
+
+  - name: NPR Science
+    kind: rss
+    class: outlet
+    url: https://feeds.npr.org/1007/rss.xml
+    trust_score: 0.80
+    topics: [science and health]
+
+  # ── Washington DC ─────────────────────────────────────────────────────────
+  - name: WTOP Local
+    kind: rss
+    class: outlet
+    url: https://wtop.com/local/feed/
+    trust_score: 0.80
+    topics: [Washington DC local news]
+
+  - name: WAMU
+    kind: rss
+    class: outlet
+    url: https://wamu.org/feed/
+    trust_score: 0.80
+    topics: [Washington DC local news]
+
+  # ── US major-league sports ────────────────────────────────────────────────
+  - name: ESPN NFL
+    kind: rss
+    class: outlet
+    url: https://www.espn.com/espn/rss/nfl/news
+    trust_score: 0.80
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: ESPN NBA
+    kind: rss
+    class: outlet
+    url: https://www.espn.com/espn/rss/nba/news
+    trust_score: 0.80
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: ESPN MLB
+    kind: rss
+    class: outlet
+    url: https://www.espn.com/espn/rss/mlb/news
+    trust_score: 0.80
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: ESPN NHL
+    kind: rss
+    class: outlet
+    url: https://www.espn.com/espn/rss/nhl/news
+    trust_score: 0.80
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: Baltimore Ravens
+    kind: rss
+    class: primary
+    url: https://www.baltimoreravens.com/rss/news
+    trust_score: 0.90
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: Baltimore Orioles (MLB.com)
+    kind: rss
+    class: primary
+    url: https://www.mlb.com/orioles/feeds/news/rss.xml
+    trust_score: 0.90
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  # ── Soccer, tennis, golf, F1 ──────────────────────────────────────────────
+  - name: ESPN Soccer
+    kind: rss
+    class: outlet
+    url: https://www.espn.com/espn/rss/soccer/news
+    trust_score: 0.80
+    topics: [soccer]
+
+  - name: BBC Sport Football
+    kind: rss
+    class: outlet
+    url: https://feeds.bbci.co.uk/sport/football/rss.xml
+    trust_score: 0.80
+    topics: [soccer]
+
+  - name: BBC Sport Tennis
+    kind: rss
+    class: outlet
+    url: https://feeds.bbci.co.uk/sport/tennis/rss.xml
+    trust_score: 0.80
+    topics: ["tennis, golf, Formula 1"]
+
+  - name: BBC Sport Golf
+    kind: rss
+    class: outlet
+    url: https://feeds.bbci.co.uk/sport/golf/rss.xml
+    trust_score: 0.80
+    topics: ["tennis, golf, Formula 1"]
+
+  - name: Formula 1
+    kind: rss
+    class: primary
+    url: https://www.formula1.com/content/fom-website/en/latest/all.xml
+    trust_score: 0.90
+    topics: ["tennis, golf, Formula 1"]
+
+  # ── Tech ──────────────────────────────────────────────────────────────────
+  - name: Ars Technica
+    kind: rss
+    class: outlet
+    url: https://feeds.arstechnica.com/arstechnica/index
+    trust_score: 0.80
+    topics: [AI, big tech business, software engineering and cloud infrastructure]
+
+  - name: The Verge
+    kind: rss
+    class: outlet
+    url: https://www.theverge.com/rss/index.xml
+    trust_score: 0.80
+    topics: [AI, big tech business]
+
+  - name: OpenAI News
+    kind: rss
+    class: primary
+    url: https://openai.com/news/rss.xml
+    trust_score: 0.90
+    topics: [AI]
+
+  - name: Google AI Blog
+    kind: rss
+    class: primary
+    url: https://blog.google/technology/ai/rss/
+    trust_score: 0.90
+    topics: [AI]
+
+  - name: AWS News Blog
+    kind: rss
+    class: primary
+    url: https://aws.amazon.com/blogs/aws/feed/
+    trust_score: 0.90
+    topics: [software engineering and cloud infrastructure]
+
+  - name: The GitHub Blog
+    kind: rss
+    class: primary
+    url: https://github.blog/feed/
+    trust_score: 0.90
+    topics: [software engineering and cloud infrastructure]
+
+  - name: The Cloudflare Blog
+    kind: rss
+    class: primary
+    url: https://blog.cloudflare.com/rss/
+    trust_score: 0.90
+    topics: [software engineering and cloud infrastructure]
+
+  # ── Markets and the economy ───────────────────────────────────────────────
+  - name: CNBC Top News
+    kind: rss
+    class: outlet
+    url: https://www.cnbc.com/id/100003114/device/rss/rss.html
+    trust_score: 0.80
+    topics: ["stock market, earnings and macroeconomics", big tech business]
+
+  - name: CNBC Earnings
+    kind: rss
+    class: outlet
+    url: https://www.cnbc.com/id/10001147/device/rss/rss.html
+    trust_score: 0.80
+    topics: ["stock market, earnings and macroeconomics"]
+
+  - name: MarketWatch Top Stories
+    kind: rss
+    class: outlet
+    url: https://feeds.content.dowjones.io/public/rss/mw_topstories
+    trust_score: 0.80
+    topics: ["stock market, earnings and macroeconomics"]
+
+  - name: Federal Reserve press releases
+    kind: rss
+    class: primary
+    url: https://www.federalreserve.gov/feeds/press_all.xml
+    trust_score: 0.90
+    topics: ["stock market, earnings and macroeconomics"]
+
+  - name: BLS latest numbers
+    kind: rss
+    class: primary
+    url: https://www.bls.gov/feed/bls_latest.rss
+    trust_score: 0.90
+    topics: ["stock market, earnings and macroeconomics"]
+
+  - name: SEC press releases
+    kind: rss
+    class: primary
+    url: https://www.sec.gov/news/pressreleases.rss
+    trust_score: 0.90
+    topics: ["stock market, earnings and macroeconomics", big tech business]

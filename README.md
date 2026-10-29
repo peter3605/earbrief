@@ -52,8 +52,8 @@ It never fetches anything but the feed URL. No article scraping, by design
 ranking rather than papered over.
 
 Which sources exist is not this module's business — it reads the `sources`
-table. Curating the allowlist, and the email-in path for newsletters, are
-separate stories.
+table. The allowlist is curated below; the email-in path for newsletters is a
+separate story.
 
 ```sh
 uv run pytest tests/test_ingest.py
@@ -63,6 +63,25 @@ The tests drive the real fetch code through an `httpx.MockTransport` over
 trimmed recordings of real feeds in `tests/fixtures/`, so the conditional-GET
 headers and the retry loop are exercised rather than stubbed. Nothing in the
 suite touches the network.
+
+### The source allowlist
+
+`config/sources.yaml` is the hand-curated allowlist of design section 3: every
+source with its `kind`, `class`, `trust_score` and `topics`. The header of the
+file records the rules for adding one, the feeds that were tried and left out,
+and the wire gap — AP and Reuters publish no official feed, so nothing is at
+wire trust yet.
+
+```sh
+uv run python -m earbrief.sources check
+```
+
+fetches every enabled source once and exits 0 only if each returns a 200 that
+parses to at least one item. It goes through ingest's own `new_client`,
+`fetch_all` and `parse_feed`, so passing means ingest would get items from it
+too. It also refuses an enabled `api` or `sitemap` source, which ingest would
+otherwise skip without a word. The file is validated against the `sources`
+table's constraints; the tests insert it into the real table to prove that.
 
 Two entry points ship from the one package:
 
