@@ -4,29 +4,37 @@ The checked-in ``config/sources.yaml`` is tested as data: it must load, satisfy
 the real ``sources`` table's constraints, and use only topics from
 ``config/interests.md``. The check command is tested against an
 ``httpx.MockTransport`` serving the recorded fixtures, so nothing here touches
-the network — the live run is the command itself.
+the network — the live run is the command itself. The sync is tested against
+the real Postgres, inside the rolled-back ``conn``.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
 import pytest
 import yaml
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from earbrief import sources as sources_module
-from earbrief.ingest import USER_AGENT, RetryPolicy, new_client
+from earbrief.ingest import FAILURES_BEFORE_DISABLE, USER_AGENT, RetryPolicy, new_client
 from earbrief.sources import (
     DEFAULT_PATH,
     SourceConfigError,
     SourceSpec,
+    SyncError,
+    SyncReport,
     check_sources,
     load_sources,
     main,
     parse_sources,
+    sync_sources,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -82,27 +90,24 @@ def test_every_allowlist_topic_comes_from_the_interests_file() -> None:
 
 
 def test_every_allowlist_entry_satisfies_the_sources_table(conn: Connection) -> None:
-    # The loader restates the table's CHECK constraints; inserting the real file
+    # The loader restates the table's CHECK constraints; syncing the real file
     # into the real table is what proves the restatement has not drifted.
-    for spec in load_sources():
-        conn.execute(
-            text("""
-                INSERT INTO sources (name, kind, class, url, trust_score, topics, enabled)
-                VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled)
-            """),
-            {
-                "name": spec.name,
-                "kind": spec.kind,
-                "class": spec.source_class,
-                "url": spec.url,
-                "trust_score": spec.trust_score,
-                "topics": list(spec.topics),
-                "enabled": spec.enabled,
-            },
-        )
+    specs = load_sources()
 
+    report = sync_sources(conn, specs)
+
+    assert len(report.inserted) == len(specs)
     stored = conn.execute(text("SELECT count(*) FROM sources")).scalar_one()
-    assert stored >= len(load_sources())
+    assert stored == len(specs)
+
+
+def test_syncing_the_allowlist_twice_changes_nothing_the_second_time(conn: Connection) -> None:
+    sync_sources(conn, load_sources())
+
+    again = sync_sources(conn, load_sources())
+
+    assert again.changed == 0
+    assert again == SyncReport()
 
 
 # ── Validation ──────────────────────────────────────────────────────────────
@@ -287,3 +292,215 @@ def test_the_command_exits_two_on_a_malformed_file(
     assert main(["check", "--config", config]) == 2
     assert "class 'blog'" in capsys.readouterr().err
     assert served.requested == []
+
+
+# ── Syncing ─────────────────────────────────────────────────────────────────
+
+
+def stored(conn: Connection, name: str) -> dict[str, object]:
+    return dict(
+        conn.execute(
+            text("""
+                SELECT id, kind, class, url, trust_score, topics, enabled,
+                       etag, last_modified, last_ok_at, fail_count
+                FROM sources WHERE name = :name
+            """),
+            {"name": name},
+        )
+        .mappings()
+        .one()
+    )
+
+
+def specs(*entries: dict[str, object]) -> list[SourceSpec]:
+    return parse_sources(document(*entries))
+
+
+def fetched_once(conn: Connection, name: str, *, fail_count: int = 0, enabled: bool = True) -> None:
+    """Give a row the fetch state ingest would have left on it."""
+    conn.execute(
+        text("""
+            UPDATE sources
+            SET etag = 'W/"abc"', last_modified = 'Tue, 27 Oct 2026 04:00:00 GMT',
+                last_ok_at = '2026-10-27T04:00:00Z', fail_count = :fail_count,
+                enabled = :enabled
+            WHERE name = :name
+        """),
+        {"name": name, "fail_count": fail_count, "enabled": enabled},
+    )
+
+
+def test_a_new_entry_inserts_a_row(conn: Connection) -> None:
+    report = sync_sources(conn, specs(entry(name="Example")))
+
+    assert report.inserted == ("Example",)
+    row = stored(conn, "Example")
+    assert row["class"] == "outlet"
+    assert row["url"] == GOOD_FEED
+    assert str(row["trust_score"]) == "0.80"
+    assert row["topics"] == ["world news"]
+    assert row["enabled"] is True
+    assert row["fail_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "column", "expected"),
+    [
+        ({"trust_score": 0.65}, "trust_score", Decimal("0.65")),
+        ({"topics": ["tech", "AI"]}, "topics", ["tech", "AI"]),
+        ({"url": "https://moved.example/feed"}, "url", "https://moved.example/feed"),
+        ({"class": "primary"}, "class", "primary"),
+    ],
+)
+def test_an_edited_entry_updates_its_row_in_place_and_keeps_fetch_state(
+    conn: Connection, change: dict[str, object], column: str, expected: object
+) -> None:
+    sync_sources(conn, specs(entry(name="Example")))
+    fetched_once(conn, "Example", fail_count=2)
+    before = stored(conn, "Example")
+
+    report = sync_sources(conn, specs(entry(name="Example", **change)))
+
+    assert report.updated == ("Example",)
+    after = stored(conn, "Example")
+    assert after[column] == expected
+    # Same row, so raw_items.source_id still points at this source's history.
+    assert after["id"] == before["id"]
+    for owned_by_ingest in ("etag", "last_modified", "last_ok_at", "fail_count"):
+        assert after[owned_by_ingest] == before[owned_by_ingest], owned_by_ingest
+
+
+def test_an_entry_removed_from_the_file_is_disabled_not_deleted(conn: Connection) -> None:
+    sync_sources(conn, specs(entry(name="Kept"), entry(name="Dropped", url=EMPTY_FEED)))
+    dropped_id = stored(conn, "Dropped")["id"]
+
+    report = sync_sources(conn, specs(entry(name="Kept")))
+
+    assert report.removed == ("Dropped",)
+    assert stored(conn, "Dropped")["id"] == dropped_id
+    assert stored(conn, "Dropped")["enabled"] is False
+    assert stored(conn, "Kept")["enabled"] is True
+    # And it stays that way: it is already off, so a re-run has nothing to do.
+    assert sync_sources(conn, specs(entry(name="Kept"))).changed == 0
+
+
+def test_an_auto_disabled_source_stays_disabled_while_the_file_says_enabled(
+    conn: Connection,
+) -> None:
+    sync_sources(conn, specs(entry(name="Dead")))
+    fetched_once(conn, "Dead", fail_count=FAILURES_BEFORE_DISABLE, enabled=False)
+
+    report = sync_sources(conn, specs(entry(name="Dead", enabled=True)))
+
+    assert report.changed == 0
+    assert report.held_off == (("Dead", FAILURES_BEFORE_DISABLE),)
+    assert stored(conn, "Dead")["enabled"] is False
+    assert stored(conn, "Dead")["fail_count"] == FAILURES_BEFORE_DISABLE
+
+
+def test_an_auto_disabled_source_stays_disabled_through_an_edit(conn: Connection) -> None:
+    # A moved feed is the likeliest reason a source died, and the likeliest edit
+    # to follow. The edit lands; switching it back on is still a separate act.
+    sync_sources(conn, specs(entry(name="Dead")))
+    fetched_once(conn, "Dead", fail_count=FAILURES_BEFORE_DISABLE, enabled=False)
+
+    report = sync_sources(conn, specs(entry(name="Dead", url="https://moved.example/feed")))
+
+    assert report.updated == ("Dead",)
+    assert stored(conn, "Dead")["url"] == "https://moved.example/feed"
+    assert stored(conn, "Dead")["enabled"] is False
+
+
+def test_reenable_resets_failures_and_switches_the_source_back_on(conn: Connection) -> None:
+    sync_sources(conn, specs(entry(name="Dead")))
+    fetched_once(conn, "Dead", fail_count=FAILURES_BEFORE_DISABLE, enabled=False)
+
+    report = sync_sources(conn, specs(entry(name="Dead")), reenable=["Dead"])
+
+    assert report.reenabled == ("Dead",)
+    assert report.updated == ("Dead",)
+    assert report.held_off == ()
+    assert stored(conn, "Dead")["enabled"] is True
+    assert stored(conn, "Dead")["fail_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("entries", "name", "message"),
+    [
+        ((entry(name="Example"),), "Typo", "no source by that name"),
+        ((entry(name="Example", enabled=False),), "Example", "says enabled: false"),
+    ],
+)
+def test_reenable_refuses_what_the_file_does_not_want_on(
+    conn: Connection, entries: tuple[dict[str, object], ...], name: str, message: str
+) -> None:
+    with pytest.raises(SyncError, match=message):
+        sync_sources(conn, specs(*entries), reenable=[name])
+
+
+def test_the_file_can_switch_a_healthy_source_off_and_on(conn: Connection) -> None:
+    sync_sources(conn, specs(entry(name="Example")))
+
+    off = sync_sources(conn, specs(entry(name="Example", enabled=False)))
+    assert off.updated == ("Example",)
+    assert stored(conn, "Example")["enabled"] is False
+
+    on = sync_sources(conn, specs(entry(name="Example", enabled=True)))
+    assert on.updated == ("Example",)
+    assert stored(conn, "Example")["enabled"] is True
+
+
+def test_an_empty_allowlist_is_refused_rather_than_disabling_everything(
+    conn: Connection,
+) -> None:
+    sync_sources(conn, specs(entry(name="Example")))
+
+    with pytest.raises(SyncError, match="no sources"):
+        sync_sources(conn, [])
+
+    assert stored(conn, "Example")["enabled"] is True
+
+
+def test_two_rows_cannot_share_a_name(conn: Connection) -> None:
+    sync_sources(conn, specs(entry(name="Example")))
+
+    with pytest.raises(IntegrityError, match="sources_name_key"):
+        conn.execute(
+            text("""
+                INSERT INTO sources (name, kind, class, url, trust_score)
+                VALUES ('Example', 'rss', 'outlet', 'https://other.example/feed', 0.5)
+            """)
+        )
+
+
+@pytest.fixture
+def in_test_transaction(conn: Connection, monkeypatch: pytest.MonkeyPatch) -> Connection:
+    """Point the command's transaction at the test's, so its writes roll back too."""
+
+    @contextmanager
+    def begin() -> Iterator[Connection]:
+        yield conn
+
+    monkeypatch.setattr(sources_module, "_begin", begin)
+    return conn
+
+
+def test_the_sync_command_reports_changes_then_none(
+    in_test_transaction: Connection, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write(tmp_path, entry(name="Good", url=GOOD_FEED))
+
+    assert main(["sync", "--config", config]) == 0
+    assert "1 rows changed: 1 inserted" in capsys.readouterr().out
+
+    assert main(["sync", "--config", config]) == 0
+    assert "0 rows changed" in capsys.readouterr().out
+
+
+def test_the_sync_command_exits_two_on_a_bad_reenable(
+    in_test_transaction: Connection, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write(tmp_path, entry(name="Good", url=GOOD_FEED))
+
+    assert main(["sync", "--config", config, "--reenable", "Typo"]) == 2
+    assert "no source by that name" in capsys.readouterr().err

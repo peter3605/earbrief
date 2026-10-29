@@ -66,9 +66,16 @@ def conn(engine: Engine) -> Iterator[Connection]:
 
     Every test that uses this writes, so each gets the schema back in the state
     the migration left it, and the order tests run in cannot matter.
+
+    It also starts from that state. The dev database holds whatever
+    ``sources sync`` and real runs have put there, and tests that assert
+    "ingest loaded exactly these sources" would otherwise see them too.
+    TRUNCATE is transactional in Postgres, so the rollback puts it all back.
+    CASCADE reaches every table that hangs off ``sources``.
     """
     connection = engine.connect()
     transaction = connection.begin()
+    connection.execute(text("TRUNCATE sources CASCADE"))
     try:
         yield connection
     finally:

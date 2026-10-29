@@ -1,4 +1,5 @@
-"""The source allowlist: ``config/sources.yaml`` and the command that checks it.
+"""The source allowlist: ``config/sources.yaml``, and the commands that check it
+and load it into the ``sources`` table.
 
 Design section 3 makes the allowlist the whole credibility model — nothing enters
 the system unless it was added by hand with a trust score — so the file is
@@ -10,14 +11,19 @@ The check does not have its own HTTP or parsing code. It calls ingest's
 passed" means "ingest would have got items from this source", not that some
 other fetcher could.
 
+Ingest reads ``sources``, not the file, so ``sync`` is what turns an edit to the
+allowlist into a change to what tonight's run fetches.
+
     uv run python -m earbrief.sources check [--config PATH]
+    uv run python -m earbrief.sources sync [--config PATH] [--reenable NAME ...]
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -26,9 +32,14 @@ from typing import Any
 import anyio
 import httpx
 import yaml
+from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.pool import NullPool
 
+from earbrief.db import database_url
 from earbrief.ingest import (
     DEFAULT_RETRY,
+    FAILURES_BEFORE_DISABLE,
     FETCHABLE_KINDS,
     MAX_CONCURRENCY,
     Failed,
@@ -240,6 +251,183 @@ async def check_sources(
     return [results[index] for index in sorted(results)]
 
 
+# ── Syncing ─────────────────────────────────────────────────────────────────
+
+
+class SyncError(ValueError):
+    """The sync was asked to do something the file does not support."""
+
+
+# Matched by name (UNIQUE since migration 0002). The fetch state — etag,
+# last_modified, last_ok_at, fail_count — is ingest's, so it is never in SET.
+#
+# ``enabled`` is the file's word only while the row is healthy. Ingest disables
+# a source after FAILURES_BEFORE_DISABLE straight failures, which the file has
+# no way to know about; taking ``enabled: true`` at its word would resurrect
+# every dead feed on every deploy. Re-enabling one is ``--reenable NAME``.
+#
+# The WHERE makes an unchanged entry a no-op rather than a rewrite, which is
+# what lets a second sync report — and be asserted to make — zero changes.
+_UPSERT_SOURCE = text("""
+    INSERT INTO sources AS s (name, kind, class, url, trust_score, topics, enabled)
+    VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled)
+    ON CONFLICT (name) DO UPDATE
+    SET kind = excluded.kind,
+        class = excluded.class,
+        url = excluded.url,
+        trust_score = excluded.trust_score,
+        topics = excluded.topics,
+        enabled = excluded.enabled AND s.fail_count < :limit
+    WHERE (s.kind, s.class, s.url, s.trust_score, s.topics, s.enabled)
+          IS DISTINCT FROM
+          (excluded.kind, excluded.class, excluded.url, excluded.trust_score, excluded.topics,
+           excluded.enabled AND s.fail_count < :limit)
+    RETURNING (xmax = 0) AS inserted
+""")
+
+# Never DELETE: raw_items references sources and is append-only, so a source
+# dropped from the file keeps its row and its history, switched off.
+_DISABLE_REMOVED = text("""
+    UPDATE sources
+    SET enabled = false
+    WHERE enabled AND NOT (name = ANY(:names))
+    RETURNING name
+""")
+
+_REENABLE = text("""
+    UPDATE sources
+    SET fail_count = 0
+    WHERE name = ANY(:names) AND fail_count <> 0
+    RETURNING name
+""")
+
+_HELD_OFF = text("""
+    SELECT name, fail_count
+    FROM sources
+    WHERE name = ANY(:names) AND NOT enabled
+    ORDER BY name
+""")
+
+
+@dataclass(frozen=True)
+class SyncReport:
+    """What one sync changed, by source name."""
+
+    inserted: tuple[str, ...] = ()
+    updated: tuple[str, ...] = ()
+    removed: tuple[str, ...] = ()
+    reenabled: tuple[str, ...] = ()
+    # Enabled in the file, left disabled because ingest gave up on them.
+    held_off: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def changed(self) -> int:
+        return len(self.inserted) + len(self.updated) + len(self.removed) + len(self.reenabled)
+
+
+def sync_sources(
+    conn: Connection, specs: Sequence[SourceSpec], *, reenable: Collection[str] = ()
+) -> SyncReport:
+    """Make ``sources`` match the allowlist, without touching ingest's state.
+
+    ``reenable`` names auto-disabled sources to give another chance: their
+    ``fail_count`` goes back to zero, so the upsert switches them back on.
+    """
+    if not specs:
+        # Every row would be disabled as "removed from the file". An empty
+        # allowlist is far likelier to be a mistake than an intent.
+        raise SyncError("the allowlist has no sources; refusing to disable every row")
+
+    by_name = {spec.name: spec for spec in specs}
+    for name in reenable:
+        if name not in by_name:
+            raise SyncError(f"--reenable {name}: no source by that name in the allowlist")
+        if not by_name[name].enabled:
+            raise SyncError(f"--reenable {name}: the allowlist itself says enabled: false")
+
+    reenabled = conn.execute(_REENABLE, {"names": list(reenable)}).scalars().all()
+
+    inserted: list[str] = []
+    updated: list[str] = []
+    for spec in specs:
+        row = conn.execute(
+            _UPSERT_SOURCE,
+            {
+                "name": spec.name,
+                "kind": spec.kind,
+                "class": spec.source_class,
+                "url": spec.url,
+                "trust_score": spec.trust_score,
+                "topics": list(spec.topics),
+                "enabled": spec.enabled,
+                "limit": FAILURES_BEFORE_DISABLE,
+            },
+        ).scalar()
+        if row is not None:
+            (inserted if row else updated).append(spec.name)
+
+    removed = conn.execute(_DISABLE_REMOVED, {"names": list(by_name)}).scalars().all()
+    wanted_on = [spec.name for spec in specs if spec.enabled]
+    held_off = conn.execute(_HELD_OFF, {"names": wanted_on}).tuples().all()
+
+    return SyncReport(
+        inserted=tuple(inserted),
+        updated=tuple(updated),
+        removed=tuple(sorted(removed)),
+        reenabled=tuple(sorted(reenabled)),
+        held_off=tuple((name, fail_count) for name, fail_count in held_off),
+    )
+
+
+def _sync_report(report: SyncReport) -> str:
+    lines = [f"inserted  {name}" for name in report.inserted]
+    lines += [f"updated   {name}" for name in report.updated]
+    lines += [f"disabled  {name} (no longer in the allowlist)" for name in report.removed]
+    lines += [f"reenabled {name}" for name in report.reenabled]
+    lines += [
+        f"held off  {name} (auto-disabled after {fail_count} failures; --reenable {name!r})"
+        for name, fail_count in report.held_off
+    ]
+    lines.append(
+        f"\n{report.changed} rows changed: {len(report.inserted)} inserted, "
+        f"{len(report.updated)} updated, {len(report.removed)} disabled, "
+        f"{len(report.reenabled)} reenabled"
+    )
+    return "\n".join(lines)
+
+
+@contextmanager
+def _begin() -> Iterator[Connection]:
+    """One transaction for the whole sync: the table never holds half a file."""
+    engine = create_engine(database_url(), poolclass=NullPool)
+    try:
+        with engine.begin() as conn:
+            yield conn
+    finally:
+        engine.dispose()
+
+
+def _sync(path: Path, reenable: Sequence[str]) -> int:
+    try:
+        specs = load_sources(path)
+    except (OSError, SourceConfigError) as exc:
+        print(f"{path}: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        with _begin() as conn:
+            report = sync_sources(conn, specs, reenable=reenable)
+    except SyncError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except OperationalError as exc:
+        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        return 1
+
+    print(_sync_report(report))
+    return 0
+
+
 def _report(results: Sequence[CheckResult]) -> str:
     width = max((len(result.spec.name) for result in results), default=0)
     lines = []
@@ -273,10 +461,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="fetch every enabled source and report")
     check.add_argument("--config", type=Path, default=DEFAULT_PATH, help="allowlist file")
+    sync = commands.add_parser("sync", help="load the allowlist into the sources table")
+    sync.add_argument("--config", type=Path, default=DEFAULT_PATH, help="allowlist file")
+    sync.add_argument(
+        "--reenable",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="reset an auto-disabled source's failures so it is fetched again (repeatable)",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "check":
         return anyio.run(_check, args.config)
+    if args.command == "sync":
+        return _sync(args.config, args.reenable)
     raise AssertionError(f"unhandled command {args.command}")  # argparse rejects others
 
 
