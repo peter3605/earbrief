@@ -39,11 +39,33 @@
 #     feeds (answer, but years stale), CBS Sports NHL/NBA (live, but mostly
 #     betting odds and picks).
 #
+# Second search for the three teams' own feeds (EAR-B15, 2026-10-29). No team
+# home page or news page advertises a feed (no rss/atom <link rel=alternate>).
+#   - Washington Capitals: nhl.com/capitals/rss, /capitals/rss.xml,
+#     /capitals/news/feed, nhl.com/rss/capitals, /feeds/capitals/news.xml all
+#     redirect to an HTML not-found page; monumentalsportsnetwork.com/feed/ and
+#     /capitals/feed/ answer 200 with HTML, not a feed. What does exist is
+#     NHL's league-wide Google News sitemap, nhl.com/sitemap/sitemap-stories.xml:
+#     live (publication dates within the last day) and it carries the
+#     Capitals' own nhl.com/capitals/news stories (3 of its 100 URLs when
+#     checked). That is kind sitemap, which ingest does not fetch, so it is
+#     recorded here and not added.
+#   - Washington Wizards: nba.com/wizards/rss, /wizards/news/rss.xml,
+#     /wizards/feed and nba.com/rss/nba_rss.xml all 404. nba.com's news
+#     sitemap (nba.com/sitemap_news.xml) is league-wide editorial, not the
+#     club's, and is kind sitemap as well.
+#   - D.C. United: dcunited.com/feeds/news.rss, /rss, /news/rss, /rss.xml,
+#     /rss/en.xml, /news/feed, and mlssoccer.com/rss and /rss/en.xml all 404.
+#     dcunited.com/sitemap.xml lists site pages and news index pages only, with
+#     no news entries, so it is not a source even once ingest reads sitemaps.
+# Conclusion: none of the three teams publishes a usable publisher-owned RSS
+# or Atom feed. The only live publisher-owned source found is NHL's stories
+# sitemap for the Capitals, which needs ingest to learn kind sitemap first.
+#
 # Team coverage that leaves: the Capitals and Wizards reach us only through
 # ESPN NHL and ESPN NBA, a single outlet at 0.80, so under the single-source
 # rule their stories cannot run until someone else corroborates them. D.C.
 # United has no coverage at all — ESPN Soccer is overwhelmingly European.
-# Finding the teams' own feeds is EAR-B15.
 
 sources:
   # ── World and national ────────────────────────────────────────────────────
