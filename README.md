@@ -117,6 +117,38 @@ There is deliberately no default provider. Falling back to the fake would
 publish a fabricated episode, and falling back to a live provider would spend
 money nobody approved.
 
+### Stage 5: script
+
+`src/earbrief/script.py` writes one episode's script into `segments`: an open,
+5-7 story segments and a sign-off. Each is its own row, with `kind`
+(`open | story | signoff`) and `est_seconds`.
+
+```sh
+LLM_PROVIDER=fake uv run python -m earbrief.script --date 2026-11-08
+uv run pytest tests/test_script.py
+```
+
+- **Selection (v0, no ranking).** Items from the 48 hours ending at the close
+  of the episode date (UTC). The top 7 by `importance` are taken, after
+  dropping near-duplicate titles, `speculation`, any second `analysis`, and
+  anything an episode in the past week already aired.
+- **One story per item.** Clustering (EAR-19) is not built yet, so each picked
+  item gets its own `stories` row, reused on a re-run. EAR-19 replaces this.
+- **One call.** The prompt is the factual rules in the module plus
+  `prompts/voice.md`, read on every run, so the voice changes without a
+  deploy. The reply is validated outside the model. A segment with a bad
+  `story_id`, empty text or `est_seconds` outside 45-95 is dropped. A draft
+  with no open, no sign-off or fewer than five segments gets one retry. If that
+  also fails, the episode is marked `failed` and nothing is written.
+- Re-running a date replaces its script. Once the episode is `rendered` or
+  `published`, it refuses.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCRIPT_MODEL` | `large` | Script model |
+| `SCRIPT_LENGTH_S` | `420` | Target episode length sent to the model |
+| `SCRIPT_VOICE_PATH` | `prompts/voice.md` | Voice guide |
+
 ### Production database (RDS)
 
 Production runs on Postgres 18 on RDS. The app's own login cannot
