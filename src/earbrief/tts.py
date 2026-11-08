@@ -150,13 +150,14 @@ class CharacterBudget:
         self.used += characters
 
 
-def _ffmpeg_args(*args: str) -> list[str]:
+def _ffmpeg_args(*args: str, id3v2_version: int = 0) -> list[str]:
     # -bitexact keeps the encoder's version string out of the output, so the
-    # same input gives the same bytes on every machine. No Xing/Info frame and
-    # no ID3 tag: the file is MPEG frames only, so byte offsets map to time.
+    # same input gives the same bytes on every machine. No Xing/Info frame and,
+    # by default, no ID3 tag: the file is MPEG frames only, so byte offsets map
+    # to time. Publish asks for a tag, for its chapters.
     return [
         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *args,
-        "-write_xing", "0", "-id3v2_version", "0",
+        "-write_xing", "0", "-id3v2_version", str(id3v2_version),
         "-fflags", "+bitexact", "-flags:a", "+bitexact", "-f", "mp3", "pipe:1",
     ]  # fmt: skip
 
