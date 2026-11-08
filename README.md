@@ -83,6 +83,55 @@ too. It also refuses an enabled `api` or `sitemap` source, which ingest would
 otherwise skip without a word. The file is validated against the `sources`
 table's constraints; the tests insert it into the real table to prove that.
 
+### Stage 2 — normalize
+
+`src/earbrief/normalize.py` turns `raw_items` into `items`: a clean title, a
+two-sentence summary, topics, entities, event type, `claim_type`,
+`cites_source` and importance, plus an embedding of `title + summary`.
+
+```sh
+LLM_PROVIDER=fake uv run python -m earbrief.normalize --limit 10
+uv run pytest tests/test_normalize.py
+```
+
+- Ten items per call to the small model. Every entry is validated outside the
+  model. An invalid entry gets one retry and is then dropped.
+- Results are cached in `normalize_cache` by `content_hash` + `model_version`
+  (the extraction model, embedding model and prompt version together). A
+  re-run makes no calls, including for entries already dropped. The same text
+  in two feeds costs one extraction.
+- Newest items first, a page at a time, committing after each batch. When the
+  token cap stops a run, today's news is what got done, and an interrupted run
+  keeps what it paid for.
+
+Configuration, all from the environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | *(none: required)* | `fake` runs offline with deterministic answers. Live providers arrive with EAR-34. |
+| `NORMALIZE_MODEL` | `small` | Extraction model |
+| `EMBED_MODEL` | `embed` | Embedding model (must return 1536 dimensions) |
+| `LLM_TOKEN_CAP` | `400000` | Tokens one run may spend across all LLM calls |
+
+There is deliberately no default provider. Falling back to the fake would
+publish a fabricated episode, and falling back to a live provider would spend
+money nobody approved.
+
+### Production database (RDS)
+
+Production runs on Postgres 18 on RDS. The app's own login cannot
+`CREATE EXTENSION`, so **before the first migration, the RDS master user
+enables pgvector once** on the earbrief database:
+
+```sh
+psql "postgresql://<master>@<rds-host>/earbrief" -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+DATABASE_URL=postgresql+psycopg://<app-login>@<rds-host>/earbrief uv run alembic upgrade head
+```
+
+Migration 0001 also says `CREATE EXTENSION IF NOT EXISTS vector`. Once the
+extension exists, that is a no-op for the app login, because Postgres checks
+for the extension before it checks privileges.
+
 Two entry points ship from the one package:
 
 ```sh

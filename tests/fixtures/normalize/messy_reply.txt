@@ -1,0 +1,50 @@
+```json
+{
+  "items": [
+    {
+      "raw_item_id": "#0",
+      "title": "EU agrees new sanctions package on Russia",
+      "summary": "EU ambassadors approved a fifteenth sanctions package on Wednesday. It targets shipping firms accused of moving Russian oil.",
+      "topics": ["geopolitics", "eu"],
+      "entities": [{"name": "European Union", "type": "org"}, {"name": "Russia", "type": "place"}],
+      "event_type": "sanctions",
+      "claim_type": "reported_fact",
+      "cites_source": "Reuters",
+      "importance": 4
+    },
+    {
+      "raw_item_id": "#1",
+      "title": "Why the chip export rules may backfire",
+      "summary": "An analysis of new US export controls on advanced chips. It argues the rules may accelerate domestic alternatives.",
+      "topics": ["technology"],
+      "entities": [{"name": "United States", "type": "place"}],
+      "event_type": "policy",
+      "claim_type": "analysis",
+      "cites_source": null,
+      "importance": 7
+    },
+    {
+      "raw_item_id": "#0",
+      "title": "A second entry for the same id, which must be ignored",
+      "summary": "Ignored.",
+      "topics": ["ignored"],
+      "entities": [],
+      "event_type": "ignored",
+      "claim_type": "opinion",
+      "cites_source": null,
+      "importance": 1
+    },
+    {
+      "raw_item_id": 999999999,
+      "title": "An id nobody sent",
+      "summary": "Ignored.",
+      "topics": ["ignored"],
+      "entities": [],
+      "event_type": "ignored",
+      "claim_type": "opinion",
+      "cites_source": null,
+      "importance": 1
+    }
+  ]
+}
+```
