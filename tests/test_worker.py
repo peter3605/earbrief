@@ -1,14 +1,12 @@
-"""The pipeline's shape is fixed by design section 7."""
+"""The pipeline's shape is fixed by design section 7.
+
+What the run does with that shape is tested in ``test_run.py``.
+"""
 
 from __future__ import annotations
 
-import pytest
-
-from earbrief.llm import FakeLLMClient
-from earbrief.tts import FakeTTSClient
-from earbrief.worker import STAGES, run_pipeline
-
-pytestmark = pytest.mark.anyio
+from earbrief.worker import STAGES
+from earbrief.worker.pipeline import RESUME_AT
 
 
 def test_stages_are_the_seven_in_design_order() -> None:
@@ -23,16 +21,9 @@ def test_stages_are_the_seven_in_design_order() -> None:
     )
 
 
-async def test_run_pipeline_reports_the_stages_it_ran() -> None:
-    result = await run_pipeline(llm=FakeLLMClient(), tts=FakeTTSClient())
+def test_every_episode_status_has_a_place_to_resume() -> None:
+    # The statuses design section 6 gives episodes.status (the column has no CHECK).
+    statuses = {"pending", "scripted", "rendered", "published", "failed"}
 
-    assert result.stages_run == STAGES
-
-
-async def test_run_pipeline_spends_nothing_while_the_stages_are_empty() -> None:
-    llm, tts = FakeLLMClient(), FakeTTSClient()
-
-    await run_pipeline(llm=llm, tts=tts)
-
-    assert llm.requests == []
-    assert tts.requests == []
+    assert set(RESUME_AT) == statuses | {None}
+    assert all(stage is None or stage in STAGES for stage in RESUME_AT.values())

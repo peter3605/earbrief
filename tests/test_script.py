@@ -364,9 +364,27 @@ async def test_an_item_aired_yesterday_is_not_picked_again(conn: Connection, ite
     assert not set(shared) & set(fresh)
 
 
-async def test_too_few_stories_makes_no_call(conn: Connection, items: Items) -> None:
-    items.many(MIN_SEGMENTS - 1)
+async def test_a_thin_day_makes_a_short_episode(conn: Connection, items: Items) -> None:
+    items.many(MIN_SEGMENTS - 2)
 
+    report = await run(conn, FakeLLMClient([answer()]))
+
+    assert [r["kind"] for r in segments(conn)] == ["open", "story", "story", "story", "signoff"]
+    assert report.picked == MIN_SEGMENTS - 2
+    assert episode_status(conn) == "scripted"
+
+
+async def test_a_short_draft_must_keep_every_story_sent(conn: Connection, items: Items) -> None:
+    items.many(3)
+    client = FakeLLMClient([answer(lambda segs: segs[:2]), answer(lambda segs: segs[:2])])
+
+    with pytest.raises(ScriptError, match="two unusable drafts"):
+        await run(conn, client)
+
+    assert segments(conn) == []
+
+
+async def test_no_eligible_story_makes_no_call(conn: Connection, items: Items) -> None:
     with pytest.raises(NotEnoughStoriesError):
         await run(conn, FakeLLMClient([]))
 

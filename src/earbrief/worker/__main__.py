@@ -1,23 +1,16 @@
-"""Entry point for the ``worker`` console script."""
+"""Entry point for the ``worker`` console script: the daily run."""
 
 from __future__ import annotations
 
-import anyio
+import sys
 
-from earbrief.llm import FakeLLMClient
-from earbrief.tts import FakeTTSClient
-from earbrief.worker.pipeline import PipelineResult, run_pipeline
-
-
-async def _run() -> PipelineResult:
-    # Real providers arrive with the stages that need them; until then the
-    # entry point is wired to fakes so running it cannot spend money.
-    return await run_pipeline(llm=FakeLLMClient(), tts=FakeTTSClient())
+from earbrief.run import main as run_main
 
 
 def main() -> None:
-    result = anyio.run(_run)
-    print(f"pipeline finished: {len(result.stages_run)} stages")
+    # No provider is defaulted: the run refuses to start without LLM_PROVIDER
+    # and TTS_PROVIDER, so the worker cannot spend money nobody configured.
+    sys.exit(run_main())
 
 
 if __name__ == "__main__":

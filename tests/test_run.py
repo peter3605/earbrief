@@ -1,0 +1,363 @@
+"""The daily run: every stage wired, idempotent per date, resumable after a kill.
+
+Each run here is the real pipeline end to end: ingest against an
+``httpx.MockTransport`` serving a feed built for the test, normalize and script
+on the offline LLM client, TTS on the fake client (real CBR MP3), publish with
+real ffmpeg. Nothing is stubbed between the stages.
+
+A kill is modelled honestly. The command checkpoints by committing; here every
+checkpoint releases a SAVEPOINT and opens the next, and a kill rolls back to
+the last one, so the second run sees exactly what a crashed process would have
+left in the database: everything up to the last checkpoint and nothing after.
+
+Needs a database and ffmpeg: skips locally without them, fails in CI.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import os
+import shutil
+from dataclasses import dataclass
+from decimal import Decimal
+from email.utils import format_datetime
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import httpx
+import pytest
+from sqlalchemy import Connection, text
+
+from earbrief.llm import OfflineLLMClient, TokenBudget
+from earbrief.normalize import NormalizeConfig
+from earbrief.publish import PublishConfig
+from earbrief.run import RESPONDERS, main
+from earbrief.sources import SourceSpec
+from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
+from earbrief.worker import PipelineConfig, PipelineError, PipelineResult, run_pipeline
+from test_script import CONFIG as SCRIPT_CONFIG
+from test_script import DAY, TOPICS
+
+pytestmark = pytest.mark.anyio
+
+FEED_URL = "https://example.invalid/run/feed.xml"
+SOURCE = SourceSpec(
+    name="Run Test Wire",
+    kind="rss",
+    source_class="wire",
+    url=FEED_URL,
+    trust_score=Decimal("0.95"),
+    topics=("general",),
+)
+
+
+@pytest.fixture(autouse=True)
+def ffmpeg() -> None:
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if shutil.which(tool) is None]
+    if missing:
+        if os.environ.get("CI"):
+            pytest.fail(f"CI must test real audio; missing {missing}")
+        pytest.skip(f"needs {' and '.join(missing)}. Run: brew install ffmpeg")
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> PipelineConfig:
+    return PipelineConfig(
+        normalize=NormalizeConfig(model="small", embed_model="embed"),
+        script=SCRIPT_CONFIG,
+        tts=TTSConfig(voice="narrator", model="fake", settings={}, audio_dir=tmp_path),
+        publish=PublishConfig(audio_dir=tmp_path),
+    )
+
+
+def rss(stories: int) -> bytes:
+    """A feed of ``stories`` distinct items, all inside ``DAY``'s window."""
+    noon = dt.datetime.combine(DAY, dt.time(12), dt.UTC)
+    items = "".join(
+        f"""
+        <item>
+          <title>{escape(TOPICS[n])}</title>
+          <link>https://example.invalid/run/{n}</link>
+          <guid>run-{n}</guid>
+          <description>{escape(TOPICS[n])}. Officials confirmed it on Sunday.</description>
+          <pubDate>{format_datetime(noon - dt.timedelta(minutes=n))}</pubDate>
+        </item>"""
+        for n in range(stories)
+    )
+    return f"""<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Run test</title>
+<link>https://example.invalid/run</link><description>t</description>{items}
+</channel></rss>""".encode()
+
+
+class Feed:
+    """Serves one feed and counts every request made to it."""
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+        self.requests: list[httpx.Request] = []
+
+    def client(self) -> httpx.AsyncClient:
+        def handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            return httpx.Response(200, content=self.body)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+class Checkpoints:
+    """``checkpoint`` for a test: commit a SAVEPOINT, as the command commits."""
+
+    def __init__(self, conn: Connection) -> None:
+        self.conn = conn
+        self.savepoint = conn.begin_nested()
+
+    def __call__(self) -> None:
+        self.savepoint.commit()
+        self.savepoint = self.conn.begin_nested()
+
+    def kill(self) -> None:
+        """Lose everything since the last checkpoint, as a dead process would."""
+        self.savepoint.rollback()
+        self.savepoint = self.conn.begin_nested()
+
+
+class Killed(Exception):  # noqa: N818 - it is an event, not an error
+    """The process died. Nothing in the stages catches this."""
+
+
+class DiesAfter(FakeTTSClient):
+    """Voices ``calls`` segments, then the process dies mid-TTS."""
+
+    def __init__(self, calls: int) -> None:
+        super().__init__()
+        self.calls = calls
+
+    async def synthesize(self, request: SpeechRequest) -> Speech:
+        if len(self.requests) >= self.calls:
+            raise Killed
+        return await super().synthesize(request)
+
+
+@dataclass
+class Run:
+    result: PipelineResult
+    llm: OfflineLLMClient
+    tts: FakeTTSClient
+    feed: Feed
+
+
+async def run(
+    conn: Connection,
+    config: PipelineConfig,
+    checkpoints: Checkpoints,
+    *,
+    stories: int = 6,
+    tts_client: FakeTTSClient | None = None,
+) -> Run:
+    feed = Feed(rss(stories))
+    llm = OfflineLLMClient(RESPONDERS)
+    tts_client = tts_client or FakeTTSClient()
+    async with feed.client() as http:
+        result = await run_pipeline(
+            conn,
+            episode_date=DAY,
+            llm=llm,
+            tts_client=tts_client,
+            http=http,
+            sources=[SOURCE],
+            config=config,
+            tokens=TokenBudget(limit=10_000_000),
+            characters=CharacterBudget(limit=10_000_000),
+            checkpoint=checkpoints,
+        )
+    return Run(result, llm, tts_client, feed)
+
+
+def episodes(conn: Connection) -> list[dict]:
+    rows = conn.execute(
+        text("SELECT id, status, audio_url FROM episodes WHERE episode_date = :d"), {"d": DAY}
+    ).mappings()
+    return [dict(r) for r in rows]
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# ── Idempotence ────────────────────────────────────────────────────────────
+
+
+async def test_a_run_takes_the_feed_to_a_published_episode(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    first = await run(conn, config, Checkpoints(conn))
+
+    assert first.result.started_from is None
+    assert first.result.stages_run == ["ingest", "normalize", "script", "tts", "publish"]
+    assert len(first.feed.requests) == 1
+    assert first.feed.requests[0].url == FEED_URL
+    (episode,) = episodes(conn)
+    assert episode["status"] == "published"
+    assert episode["audio_url"] == f"/audio/{episode['id']}.mp3"
+    assert first.result.publish is not None
+    assert first.result.publish.path == config.publish.episode_path(episode["id"])
+    assert first.result.script is not None and first.result.script.picked == 6
+
+
+async def test_two_runs_make_one_episode_and_the_same_audio(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    checkpoints = Checkpoints(conn)
+    first = await run(conn, config, checkpoints)
+    assert first.result.publish is not None and first.result.publish.path is not None
+    path = first.result.publish.path
+    before = sha256(path)
+
+    second = await run(conn, config, checkpoints)
+
+    assert len(episodes(conn)) == 1
+    assert sha256(path) == before
+    assert second.result.already_published
+    assert second.result.stages_run == []
+    assert second.feed.requests == []
+    assert second.llm.requests == []
+    assert second.tts.requests == []
+
+
+# ── Resuming ───────────────────────────────────────────────────────────────
+
+
+async def test_a_run_killed_during_tts_resumes_without_re_ingesting(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    checkpoints = Checkpoints(conn)
+    with pytest.raises(Killed):
+        await run(conn, config, checkpoints, tts_client=DiesAfter(calls=3))
+    checkpoints.kill()
+    (episode,) = episodes(conn)
+    assert episode["status"] == "scripted"
+    raw_items = conn.execute(text("SELECT count(*) FROM raw_items")).scalar_one()
+
+    resumed = await run(conn, config, checkpoints)
+
+    assert resumed.result.started_from == "scripted"
+    assert resumed.result.stages_run == ["tts", "publish"]
+    assert resumed.feed.requests == [], "the resumed run fetched a feed"
+    assert resumed.llm.requests == [], "the resumed run called the model"
+    assert conn.execute(text("SELECT count(*) FROM raw_items")).scalar_one() == raw_items
+    # The three segments voiced before the kill are paid for; only the rest are new.
+    assert resumed.result.tts is not None
+    assert resumed.result.tts.cache_hits == 3
+    assert resumed.result.tts.synthesized == resumed.result.tts.segments - 3
+    assert [e["status"] for e in episodes(conn)] == ["published"]
+
+
+async def test_a_run_killed_during_publish_resumes_at_publish(
+    conn: Connection, config: PipelineConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoints = Checkpoints(conn)
+
+    async def die(*args: object, **kwargs: object) -> None:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr("earbrief.worker.pipeline.publish", die)
+        with pytest.raises(Killed):
+            await run(conn, config, checkpoints)
+    checkpoints.kill()
+    assert [e["status"] for e in episodes(conn)] == ["rendered"]
+
+    resumed = await run(conn, config, checkpoints)
+
+    assert resumed.result.stages_run == ["publish"]
+    assert resumed.tts.requests == []
+    assert [e["status"] for e in episodes(conn)] == ["published"]
+
+
+async def test_a_run_killed_during_normalize_starts_again_at_ingest(
+    conn: Connection, config: PipelineConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoints = Checkpoints(conn)
+
+    async def die(*args: object, **kwargs: object) -> None:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr("earbrief.worker.pipeline.normalize", die)
+        with pytest.raises(Killed):
+            await run(conn, config, checkpoints)
+    checkpoints.kill()
+    # Ingest was checkpointed before normalize began, so its rows survive.
+    assert conn.execute(text("SELECT count(*) FROM raw_items")).scalar_one() == 6
+    assert episodes(conn) == []
+
+    resumed = await run(conn, config, checkpoints)
+
+    assert resumed.result.stages_run[0] == "ingest"
+    assert [e["status"] for e in episodes(conn)] == ["published"]
+
+
+# ── Thin days ──────────────────────────────────────────────────────────────
+
+
+async def test_fewer_than_five_stories_is_a_shorter_episode(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    result = (await run(conn, config, Checkpoints(conn), stories=3)).result
+
+    assert result.script is not None and result.script.picked == 3
+    assert result.tts is not None and result.tts.segments == 3 + 2  # open and sign-off
+    assert [e["status"] for e in episodes(conn)] == ["published"]
+
+
+async def test_a_day_with_nothing_eligible_fails_and_keeps_the_failure(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    checkpoints = Checkpoints(conn)
+
+    with pytest.raises(PipelineError) as raised:
+        await run(conn, config, checkpoints, stories=0)
+    checkpoints.kill()  # the failure was checkpointed before the error escaped
+
+    assert raised.value.stage == "script"
+    assert raised.value.result.stages_run == ["ingest", "normalize"]
+    assert [e["status"] for e in episodes(conn)] == ["failed"]
+
+
+# ── Sources ────────────────────────────────────────────────────────────────
+
+
+async def test_the_allowlist_is_synced_before_ingest(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    result = (await run(conn, config, Checkpoints(conn))).result
+
+    assert result.sync is not None and result.sync.inserted == (SOURCE.name,)
+    assert conn.execute(text("SELECT name FROM sources")).scalars().all() == [SOURCE.name]
+
+
+# ── Command ────────────────────────────────────────────────────────────────
+
+
+def test_the_command_refuses_to_guess_a_provider(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+
+    assert main(["--date", DAY.isoformat()]) == 2
+    assert "LLM_PROVIDER" in capsys.readouterr().err
+
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.delenv("TTS_PROVIDER")
+
+    assert main(["--date", DAY.isoformat()]) == 2
+    assert "TTS_PROVIDER" in capsys.readouterr().err
+
+
+def test_the_command_rejects_a_bad_date(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--date", "yesterday"])
+    assert "invalid" in capsys.readouterr().err

@@ -17,9 +17,13 @@ v0 cuts this down, per section 15:
   clusters.
 - **One script call, no judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
-  dropped. A draft left with fewer than five segments, or with no open or no
-  sign-off, gets one retry. If that also fails, the episode is marked
-  ``failed`` and nothing is written ("no garbage episodes", section 11).
+  dropped. A draft left with fewer than five segments (or, on a thin day, fewer
+  than every story sent), or with no open or no sign-off, gets one retry. If
+  that also fails, the episode is marked ``failed`` and nothing is written
+  ("no garbage episodes", section 11).
+- **A thin day is a short episode.** Five to seven stories is the aim, but
+  fewer than five eligible items gives a shorter episode, never a failed run
+  (section 11). Only a day with no eligible item at all has no episode.
 
 The prompt's factual rules are in this module and the voice is in
 ``prompts/voice.md``, read on every run. That way the voice can change without
@@ -62,6 +66,8 @@ from earbrief.llm import (
 log = logging.getLogger(__name__)
 
 TASK = "script"
+#: The story segments a draft must keep, when at least this many were sent.
+#: On a thin day the floor is every story sent instead (see :func:`required`).
 MIN_SEGMENTS = 5
 MAX_SEGMENTS = 7
 #: Accepted ``est_seconds`` for a story segment. Section 4 says 45-90 seconds
@@ -180,7 +186,7 @@ class ScriptError(RuntimeError):
 
 
 class NotEnoughStoriesError(ScriptError):
-    """Fewer than five eligible items in the window. No model call was made."""
+    """No eligible item in the window, so no episode. No model call was made."""
 
 
 class EpisodeLockedError(ScriptError):
@@ -302,7 +308,7 @@ def parse_reply(reply: str, sent: Sequence[int]) -> tuple[Draft | None, int]:
     second segment for one story, empty text, or an ``est_seconds`` outside
     45-95 is dropped. Segments come back in running order whatever order the
     model used. The draft is usable only with an open, a sign-off and at least
-    five segments.
+    :func:`required` segments.
     """
     try:
         document = json.loads(_strip_fence(reply))
@@ -325,9 +331,18 @@ def parse_reply(reply: str, sent: Sequence[int]) -> tuple[Draft | None, int]:
     opening = _text(document.get("open"), 1000)
     signoff = _text(document.get("signoff"), 600)
     segments = [by_story[i] for i in sent if i in by_story]
-    if not (opening and signoff) or len(segments) < MIN_SEGMENTS:
+    if not (opening and signoff) or len(segments) < required(len(sent)):
         return None, dropped
     return Draft(opening, segments, signoff), dropped
+
+
+def required(stories_sent: int) -> int:
+    """How many story segments a draft must keep to be usable.
+
+    Five, or every story when fewer than five were sent: a thin day makes a
+    short episode, but the model does not get to make it shorter still.
+    """
+    return min(MIN_SEGMENTS, stories_sent)
 
 
 def _segment(entry: Any, sent: Sequence[int]) -> Segment | None:
@@ -549,11 +564,11 @@ async def script(
 
     picks = select(_candidates(conn, episode_date))
     report.picked = len(picks)
-    if len(picks) < MIN_SEGMENTS:
+    if not picks:
         _mark_failed(conn, episode_id)
-        raise NotEnoughStoriesError(
-            f"{len(picks)} eligible items for {episode_date}; an episode needs {MIN_SEGMENTS}"
-        )
+        raise NotEnoughStoriesError(f"no eligible items for {episode_date}; no episode")
+    if len(picks) < MIN_SEGMENTS:
+        log.info("script: only %d eligible items; a short episode", len(picks))
 
     stories = [(_story_for(conn, p.item_id, report), p) for p in picks]
     sent = [story_id for story_id, _ in stories]
