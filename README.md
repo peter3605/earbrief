@@ -149,6 +149,45 @@ uv run pytest tests/test_script.py
 | `SCRIPT_LENGTH_S` | `420` | Target episode length sent to the model |
 | `SCRIPT_VOICE_PATH` | `prompts/voice.md` | Voice guide |
 
+### Stage 6: TTS
+
+`src/earbrief/tts.py` voices every segment of a `scripted` episode, including
+the open and the sign-off, into one CBR MP3 per segment at
+`$AUDIO_DIR/segments/<episode_id>/<position>.mp3`. It needs `ffmpeg` and
+`ffprobe` on the PATH (`brew install ffmpeg`).
+
+```sh
+TTS_PROVIDER=fake uv run python -m earbrief.tts --date 2026-11-08
+uv run pytest tests/test_tts.py
+```
+
+- **Cached by text hash.** The key is `sha256` of the text, voice, settings
+  (bitrate included) and model. Audio is cached as files in `$AUDIO_DIR/cache/`,
+  so a re-run makes no TTS calls, and a run that dies halfway keeps what it
+  already paid for.
+- **CBR only.** v1 listening data maps byte offsets to time, so audio that is
+  not constant-bitrate is re-encoded. Files carry no Xing frame or ID3 tag.
+- **Failures.** A story segment the provider fails on is dropped and the later
+  segments renumbered. A failed open or sign-off, or hitting the character cap,
+  fails the run and leaves the episode `scripted` for a retry.
+- `ffprobe` measures each file. `start_ms`/`end_ms` place segments on the
+  episode timeline with 0.6s gaps, as publish lays them out. When it finishes,
+  the episode is `rendered`.
+- The fake provider makes a sine tone as long as the text takes to read aloud,
+  so publish can be checked with `ffprobe` and `ebur128` offline.
+- Audio stays on local disk. A timer on the box, outside the container, copies
+  it to S3, so the app has no AWS code.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TTS_PROVIDER` | *(none: required)* | `fake` runs offline. Live providers arrive with EAR-34. |
+| `AUDIO_DIR` | `var/audio` | Where segment audio and the cache live |
+| `TTS_VOICE` | `narrator` | Voice id |
+| `TTS_MODEL` | `default` | TTS model |
+| `TTS_SETTINGS` | `{}` | Provider voice settings, as JSON |
+| `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
+| `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
+
 ### Production database (RDS)
 
 Production runs on Postgres 18 on RDS. The app's own login cannot

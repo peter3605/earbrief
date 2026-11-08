@@ -8,3 +8,4 @@ __pycache__/
 .claude/.nudged
 .claude/lc-plan/
 .claude/_pre-plugin/
+var/
