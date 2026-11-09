@@ -7,10 +7,8 @@ its own ``segments`` row, so TTS and listening data can work per segment later.
 v0 cuts this down, per section 15:
 
 - **No ranking.** Take the top stories from the cluster stage by their canonical
-  item's ``importance``, in the episode's window. Two hard rules from section 3
-  are cheap enough to apply now because ``claim_type`` already exists: no
-  ``speculation``, and at most one ``analysis``. Stories an earlier episode
-  already aired are skipped.
+  item's ``importance``, in the episode's window, among those the credibility
+  rules in :mod:`earbrief.eligibility` allow.
 - **One script call, no judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
   dropped. A draft left with fewer than five segments (or, on a thin day, fewer
@@ -50,6 +48,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
+from earbrief.eligibility import Story, select
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -73,12 +72,6 @@ MAX_SEGMENT_SECONDS = 95
 #: Speaking rate used to estimate the open and sign-off, which the model does
 #: not time. 150 words a minute is a normal broadcast pace.
 WORDS_PER_SECOND = 2.5
-#: Candidates read from the database before the policy rules. Far more than
-#: seven so that skipped stories cannot leave the episode short, and still only
-#: titles and summaries, never vectors.
-CANDIDATE_POOL = 200
-#: A story aired in an episode up to this many days earlier is not picked again.
-AIRED_LOOKBACK_DAYS = 7
 #: The two episode statuses after scripting. A script cannot be replaced once
 #: its audio exists.
 LOCKED_STATUSES = frozenset({"rendered", "published"})
@@ -89,7 +82,8 @@ RULES = f"""\
 You write the script for one episode of a private daily news podcast.
 
 Input is JSON: {{"date", "length_budget_s", "stories": [{{"story_id", "title",
-"summary", "entities", "claim_type", "source", "cites_source"}}]}}.
+"summary", "entities", "claim_type", "source", "cites_source",
+"needs_attribution"}}]}}.
 The stories are in running order. Cover each in its own segment, in that order.
 
 Reply with JSON only, no prose and no code fence:
@@ -105,6 +99,8 @@ Rules:
   analysis or opinion as fact.
 - If cites_source is set, the reporting is that outlet's. Credit it, not only
   the source.
+- If needs_attribution is true, only one outlet has this story. Never state it
+  as fact: name the outlet as the one reporting it ("Reuters is reporting").
 - Each segment is one story, {MIN_SEGMENT_SECONDS}-90 seconds read aloud at about 150 words
   a minute. est_seconds is your estimate of that, as an integer.
 - The open is about 15 seconds and the sign-off about 10. They contain no news
@@ -136,17 +132,15 @@ class ScriptConfig:
 
 
 @dataclass(frozen=True)
-class Pick:
+class Pick(Story):
     """A selected story, carrying what the prompt needs and nothing heavier.
 
     The text fields are those of the story's canonical item.
     """
 
-    story_id: int
     title: str
     summary: str
     entities: list[dict[str, str]]
-    claim_type: str
     cites_source: str | None
     importance: int
     source: str
@@ -189,21 +183,6 @@ class EpisodeLockedError(ScriptError):
 
 
 # ── Selection ──────────────────────────────────────────────────────────────
-
-
-def select(candidates: Sequence[Pick], limit: int = MAX_SEGMENTS) -> list[Pick]:
-    """Up to ``limit`` picks in candidate order, with at most one analysis.
-
-    ``candidates`` arrive best first and with speculation already excluded.
-    """
-    picks: list[Pick] = []
-    for candidate in candidates:
-        if len(picks) >= limit:
-            break
-        if candidate.claim_type == "analysis" and any(p.claim_type == "analysis" for p in picks):
-            continue
-        picks.append(candidate)
-    return picks
 
 
 def window(episode_date: dt.date) -> tuple[dt.datetime, dt.datetime]:
@@ -315,6 +294,7 @@ def build_prompt(episode_date: dt.date, length_budget_s: int, stories: Sequence[
                     "claim_type": pick.claim_type,
                     "source": pick.source,
                     "cites_source": pick.cites_source,
+                    "needs_attribution": pick.needs_attribution,
                 }
                 for pick in stories
             ],
@@ -333,23 +313,19 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # Best first.
 _SELECT_CANDIDATES = text("""
     SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
-           i.cites_source, i.importance, s.name AS source
+           i.cites_source, i.importance, s.name AS source,
+           st.independent_source_count, st.max_trust, st.parent_story_id, st.last_seen_at,
+           (SELECT max(e.episode_date)
+            FROM segments g
+            JOIN episodes e ON e.id = g.episode_id
+            WHERE g.story_id = st.id AND e.episode_date < :date) AS last_aired_on
     FROM stories st
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
     WHERE st.last_seen_at >= :start
       AND st.last_seen_at < :end
-      AND i.claim_type <> 'speculation'
-      AND NOT EXISTS (
-            SELECT 1
-            FROM segments g
-            JOIN episodes e ON e.id = g.episode_id
-            WHERE g.story_id = st.id
-              AND e.episode_date < :date
-              AND e.episode_date >= :aired_since)
     ORDER BY i.importance DESC, st.last_seen_at DESC, st.id DESC
-    LIMIT :pool
 """)
 
 _UPSERT_EPISODE = text("""
@@ -365,16 +341,15 @@ _INSERT_SEGMENT = text("""
 
 
 def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
+    """Every story in the window, best first, before the credibility rules.
+
+    Unlimited on purpose: a limit here would count stories the rules go on to
+    exclude, and could leave the episode short. These are text columns only, for
+    48 hours of stories.
+    """
     start, end = window(episode_date)
     rows = conn.execute(
-        _SELECT_CANDIDATES,
-        {
-            "start": start,
-            "end": end,
-            "date": episode_date,
-            "aired_since": episode_date - dt.timedelta(days=AIRED_LOOKBACK_DAYS),
-            "pool": CANDIDATE_POOL,
-        },
+        _SELECT_CANDIDATES, {"start": start, "end": end, "date": episode_date}
     ).mappings()
     return [Pick(**row) for row in rows]
 
@@ -461,7 +436,7 @@ async def script(
     if status in LOCKED_STATUSES:
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
-    picks = select(_candidates(conn, episode_date))
+    picks = select(_candidates(conn, episode_date), episode_date, MAX_SEGMENTS)
     report.picked = len(picks)
     if not picks:
         _mark_failed(conn, episode_id)

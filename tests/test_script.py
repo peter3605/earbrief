@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
 from earbrief.cluster import cluster
+from earbrief.eligibility import select
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import (
     MAX_SEGMENT_SECONDS,
@@ -36,7 +38,6 @@ from earbrief.script import (
     parse_reply,
     prompt_payload,
     script,
-    select,
     window,
 )
 
@@ -126,7 +127,8 @@ class Items:
 
 @pytest.fixture
 def items(conn: Connection, new_source: NewSource) -> Items:
-    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.8))
+    # Above the single-source threshold, so these tests are about the script stage.
+    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.9))
 
 
 def story_ids(request: LLMRequest) -> list[int]:
@@ -278,7 +280,8 @@ async def test_the_prompt_carries_the_voice_guide_rules_and_payload(
     assert cited["cites_source"] == "Nature"
     assert cited["source"] == "Guardian"
     assert set(cited) == {
-        "story_id", "title", "summary", "entities", "claim_type", "source", "cites_source"
+        "story_id", "title", "summary", "entities", "claim_type", "source", "cites_source",
+        "needs_attribution",
     }  # fmt: skip
 
 
@@ -585,11 +588,25 @@ def test_parse_reply_accepts_a_fenced_reply_and_the_range_edges() -> None:
 
 
 def pick(story_id: int, title: str, claim_type: str = "reported_fact") -> Pick:
-    return Pick(story_id, title, "s", [], claim_type, None, 3, "src")
+    return Pick(
+        story_id=story_id,
+        claim_type=claim_type,
+        independent_source_count=2,
+        max_trust=Decimal("0.90"),
+        parent_story_id=None,
+        last_seen_at=NOON,
+        last_aired_on=None,
+        title=title,
+        summary="s",
+        entities=[],
+        cites_source=None,
+        importance=3,
+        source="src",
+    )
 
 
 def test_select_caps_at_seven_and_keeps_order() -> None:
-    picks = select([pick(i, t) for i, t in enumerate(TOPICS)])
+    picks = select([pick(i, t) for i, t in enumerate(TOPICS)], DAY, MAX_SEGMENTS)
 
     assert [p.story_id for p in picks] == list(range(MAX_SEGMENTS))
 
