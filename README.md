@@ -165,6 +165,12 @@ uv run pytest tests/test_script.py
   `story_id`, empty text or `est_seconds` outside 45-95 is dropped. A draft
   with no open, no sign-off or fewer than five segments gets one retry. If that
   also fails, the episode is marked `failed` and nothing is written.
+- **Grounding** (`earbrief/grounding.py`) then checks each segment against its
+  own story: numbers exact-match the payload, whether written or spoken, names
+  fuzzy-match it, a `needs_attribution` segment names the outlet, and the length
+  is within 25% of a 70-second budget. A failing draft gets one regeneration,
+  told why. A segment that still fails is dropped and the episode runs shorter;
+  only a draft with no segment left fails it. The rejection rate is logged.
 - Re-running a date replaces its script. Once the episode is `rendered` or
   `published`, it refuses.
 

@@ -21,7 +21,12 @@ v0 cuts this down, per section 15:
 The prompt's factual rules are in this module and the voice is in
 ``prompts/voice.md``, read on every run. That way the voice can change without
 a deploy, and editing the voice file cannot loosen the "only facts in the
-payload" rule. The deterministic grounding check comes in a later story.
+payload" rule.
+
+**Grounding** (:mod:`earbrief.grounding`) checks each surviving segment against
+its own story. A draft with a failing segment gets one regeneration, told why,
+and any segment that still fails is dropped: the episode runs shorter rather
+than not at all. Only a draft with no story segment left fails the episode.
 
 As with normalize, **the caller owns the transaction**.
 """
@@ -35,6 +40,7 @@ import logging
 import os
 import re
 import sys
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -47,6 +53,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
+from earbrief.grounding import MAX_BUDGET_SECONDS, MIN_BUDGET_SECONDS, spoken_seconds, violations
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -65,13 +72,10 @@ TASK = "script"
 #: On a thin day the floor is every story sent instead (see :func:`required`).
 MIN_SEGMENTS = 5
 MAX_SEGMENTS = 7
-#: Accepted ``est_seconds`` for a story segment. Section 4 says 45-90 seconds
-#: and the prompt asks for that; validation allows a little over.
+#: The ``est_seconds`` a segment may have at all. This is a shape check, and
+#: grounding then holds it to the tighter per-segment budget.
 MIN_SEGMENT_SECONDS = 45
 MAX_SEGMENT_SECONDS = 95
-#: Speaking rate used to estimate the open and sign-off, which the model does
-#: not time. 150 words a minute is a normal broadcast pace.
-WORDS_PER_SECOND = 2.5
 #: The two episode statuses after scripting. A script cannot be replaced once
 #: its audio exists.
 LOCKED_STATUSES = frozenset({"rendered", "published"})
@@ -83,7 +87,7 @@ You write the script for one episode of a private daily news podcast.
 
 Input is JSON: {{"date", "length_budget_s", "stories": [{{"story_id", "title",
 "summary", "entities", "claim_type", "source", "cites_source",
-"needs_attribution"}}]}}.
+"needs_attribution"}}], "rejected"?: [{{"story_id", "reasons"}}]}}.
 The stories are in running order. Cover each in its own segment, in that order.
 
 Reply with JSON only, no prose and no code fence:
@@ -101,11 +105,14 @@ Rules:
   the source.
 - If needs_attribution is true, only one outlet has this story. Never state it
   as fact: name the outlet as the one reporting it ("Reuters is reporting").
-- Each segment is one story, {MIN_SEGMENT_SECONDS}-90 seconds read aloud at about 150 words
-  a minute. est_seconds is your estimate of that, as an integer.
+- Each segment is one story, {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS} seconds read aloud at about
+  150 words a minute. est_seconds is your estimate of that, as an integer.
 - The open is about 15 seconds and the sign-off about 10. They contain no news
   beyond naming stories that are in the payload.
 - Use each story_id once, exactly as given.
+- If "rejected" is present, an earlier draft of those stories failed a check for
+  the reasons given. Rewrite them to fix it: remove a number or name the story's
+  entry does not have, rather than rewording it. Write every story again.
 
 How the show sounds:
 
@@ -168,7 +175,17 @@ class ScriptReport:
     completions: int = 0
     #: Story segments a reply contained that validation threw out, over all attempts.
     dropped_segments: int = 0
+    #: Segments grounding looked at and failed, counted per attempt.
+    grounding_checked: int = 0
+    grounding_rejected: int = 0
+    #: Stories that lost their segment because no attempt passed grounding.
+    grounding_dropped: int = 0
     segments_written: int = 0
+
+    @property
+    def grounding_rejection_rate(self) -> float:
+        """The share of checked segments rejected. Zero if none were checked."""
+        return self.grounding_rejected / self.grounding_checked if self.grounding_checked else 0.0
 
 
 class ScriptError(RuntimeError):
@@ -273,15 +290,21 @@ def _segment(entry: Any, sent: Sequence[int]) -> Segment | None:
     return Segment(story_id, body, est)
 
 
-def spoken_seconds(script_text: str) -> int:
-    """A rough read-aloud length, for the parts the model does not time."""
-    return max(1, round(len(script_text.split()) / WORDS_PER_SECOND))
-
-
 # ── Prompt ─────────────────────────────────────────────────────────────────
 
 
-def build_prompt(episode_date: dt.date, length_budget_s: int, stories: Sequence[Pick]) -> str:
+def build_prompt(
+    episode_date: dt.date,
+    length_budget_s: int,
+    stories: Sequence[Pick],
+    rejected: Mapping[int, Sequence[str]] | None = None,
+) -> str:
+    """The request payload. ``rejected`` carries the reasons into a regeneration."""
+    feedback = (
+        {"rejected": [{"story_id": i, "reasons": list(why)} for i, why in rejected.items()]}
+        if rejected
+        else {}
+    )
     return json.dumps(
         {
             "date": episode_date.isoformat(),
@@ -299,6 +322,7 @@ def build_prompt(episode_date: dt.date, length_budget_s: int, stories: Sequence[
                 }
                 for pick in stories
             ],
+            **feedback,
         },
         ensure_ascii=False,
     )
@@ -417,6 +441,39 @@ async def _ask(
     return draft
 
 
+def _ground(
+    draft: Draft,
+    picks: Mapping[int, Pick],
+    report: ScriptReport,
+    reasons: Counter[str],
+) -> tuple[dict[int, Segment], dict[int, list[str]]]:
+    """Split a draft's segments into those that may air and why the rest may not."""
+    passed: dict[int, Segment] = {}
+    failed: dict[int, list[str]] = {}
+    for segment in draft.segments:
+        found = violations(segment.text, segment.est_seconds, picks[segment.story_id])
+        report.grounding_checked += 1
+        if found:
+            report.grounding_rejected += 1
+            failed[segment.story_id] = found
+            reasons.update(reason.split(":", 1)[0] for reason in found)
+            log.info("grounding: story %d rejected: %s", segment.story_id, "; ".join(found))
+        else:
+            passed[segment.story_id] = segment
+    return passed, failed
+
+
+def _log_rejection_rate(report: ScriptReport, reasons: Counter[str]) -> None:
+    log.info(
+        "grounding: %d of %d segments rejected (%.1f%%), %d dropped (%s)",
+        report.grounding_rejected,
+        report.grounding_checked,
+        report.grounding_rejection_rate * 100,
+        report.grounding_dropped,
+        " ".join(f"{kind}:{n}" for kind, n in sorted(reasons.items())) or "none",
+    )
+
+
 async def script(
     conn: Connection,
     client: LLMClient,
@@ -455,21 +512,44 @@ async def script(
         log.info("script: only %d eligible stories; a short episode", len(picks))
 
     sent = [p.story_id for p in picks]
+    by_id = {p.story_id: p for p in picks}
     system = config.system_prompt()
     prompt = build_prompt(episode_date, config.length_budget_s, picks)
+    reasons: Counter[str] = Counter()
 
+    # One regeneration covers both an unusable draft and a failing segment. A
+    # segment that passed in the first draft is kept over its rewrite.
+    passed: dict[int, Segment] = {}
+    failed: dict[int, list[str]] = {}
     try:
-        draft = await _ask(client, config, budget, system, prompt, sent, report)
-        if draft is None:
-            log.info("script: draft unusable, retrying once")
-            draft = await _ask(client, config, budget, system, prompt, sent, report)
+        first = await _ask(client, config, budget, system, prompt, sent, report)
+        if first is not None:
+            passed, failed = _ground(first, by_id, report, reasons)
+        second = None
+        if first is None or failed:
+            log.info("script: regenerating once (%d segments failed)", len(failed))
+            retry = build_prompt(episode_date, config.length_budget_s, picks, failed)
+            second = await _ask(client, config, budget, system, retry, sent, report)
+            if second is not None:
+                rewritten, still_failed = _ground(second, by_id, report, reasons)
+                passed = rewritten | passed
+                failed |= still_failed
     except BudgetExhaustedError as exc:
         _mark_failed(conn, episode_id)
         raise ScriptError(f"{exc}; no script for {episode_date}") from exc
-    if draft is None:
+
+    usable = first or second
+    if usable is None:
         _mark_failed(conn, episode_id)
         raise ScriptError(f"two unusable drafts for {episode_date}; publishing nothing")
 
+    report.grounding_dropped = len(failed.keys() - passed.keys())
+    _log_rejection_rate(report, reasons)
+    if not passed:
+        _mark_failed(conn, episode_id)
+        raise ScriptError(f"no segment passed grounding for {episode_date}; publishing nothing")
+
+    draft = Draft(usable.open, [passed[i] for i in sent if i in passed], usable.signoff)
     scores = {chosen.story.story_id: chosen.score for chosen in selection}
     report.segments_written = _write(conn, episode_id, draft, scores)
     return report
@@ -484,7 +564,7 @@ def offline_reply(request: LLMRequest) -> str:
     It lets ``python -m earbrief.script`` run end to end with no provider. Each
     segment is the story's own title and summary with a source credit, so it
     is grounded by construction and reads nothing like a real script. Its
-    ``est_seconds`` is the word-count estimate clamped into range, so the
+    ``est_seconds`` is the word-count estimate clamped into the budget, so the
     timing of fake segments is not real.
     """
     payload = prompt_payload(request)
@@ -492,7 +572,7 @@ def offline_reply(request: LLMRequest) -> str:
     segments = []
     for story in stories:
         body = f"{story['title']}. {story['summary']} That is from {story['source']}."
-        est = min(90, max(MIN_SEGMENT_SECONDS, spoken_seconds(body)))
+        est = min(MAX_BUDGET_SECONDS, max(MIN_BUDGET_SECONDS, spoken_seconds(body)))
         segments.append({"story_id": story["story_id"], "text": body, "est_seconds": est})
     headlines = "; ".join(s["title"] for s in stories[:3])
     return json.dumps(
@@ -524,6 +604,8 @@ def _summary(report: ScriptReport, budget: TokenBudget) -> str:
     return (
         f"episode {report.episode_id}: {report.picked} stories picked, "
         f"{report.segments_written} segments written, {report.dropped_segments} dropped\n"
+        f"grounding: {report.grounding_rejected} of {report.grounding_checked} rejected "
+        f"({report.grounding_rejection_rate:.1%}), {report.grounding_dropped} dropped\n"
         f"{report.completions} completions, {budget.used} of {budget.limit} tokens"
     )
 

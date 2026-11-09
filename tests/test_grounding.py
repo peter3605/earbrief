@@ -1,0 +1,428 @@
+"""Grounding: seeded bad scripts are rejected, and a failing segment costs only itself."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection
+
+from conftest import NewSource
+from earbrief.cluster import cluster
+from earbrief.grounding import (
+    MAX_BUDGET_SECONDS,
+    MIN_BUDGET_SECONDS,
+    SEGMENT_BUDGET_S,
+    outlet_names,
+    ungrounded_entities,
+    ungrounded_numbers,
+    violations,
+)
+from earbrief.llm import FakeLLMClient, LLMRequest, TokenBudget
+from earbrief.script import MIN_SEGMENTS, ScriptError, ScriptReport, prompt_payload, script
+from test_script import CONFIG, DAY, Items, answer, episode_status, grounded, segments, story_ids
+
+
+@dataclass(frozen=True)
+class Facts:
+    title: str = "Fed holds rates at 4.25 percent"
+    summary: str = "Jerome Powell said the Federal Reserve kept rates steady in Washington."
+    entities: list[dict[str, str]] = field(
+        default_factory=lambda: [
+            {"name": "Jerome Powell", "type": "person"},
+            {"name": "Federal Reserve", "type": "org"},
+        ]
+    )
+    source: str = "Reuters"
+    cites_source: str | None = None
+    needs_attribution: bool = False
+
+
+CLEAN = "Reuters reports Powell said rates stay at 4.25 percent."
+
+
+def kinds(found: list[str]) -> set[str]:
+    return {reason.split(":", 1)[0] for reason in found}
+
+
+# ── The four seeded failures ───────────────────────────────────────────────
+
+
+def test_a_grounded_segment_passes() -> None:
+    assert violations(CLEAN, SEGMENT_BUDGET_S, Facts()) == []
+
+
+def test_an_invented_number_is_rejected() -> None:
+    text = "Reuters reports Powell said rates stay at 4.75 percent."
+
+    assert violations(text, SEGMENT_BUDGET_S, Facts()) == ["number:4.75"]
+
+
+def test_an_entity_absent_from_the_payload_is_rejected() -> None:
+    text = "Reuters reports that Janet Yellen said rates stay at 4.25 percent."
+
+    assert violations(text, SEGMENT_BUDGET_S, Facts()) == ["entity:Janet Yellen"]
+
+
+def test_a_missing_attribution_is_rejected() -> None:
+    text = "Powell said rates stay at 4.25 percent."
+
+    assert violations(text, SEGMENT_BUDGET_S, Facts(needs_attribution=True)) == [
+        "attribution:Reuters"
+    ]
+
+
+def test_a_segment_40_percent_over_budget_is_rejected() -> None:
+    assert kinds(violations(CLEAN, round(SEGMENT_BUDGET_S * 1.4), Facts())) == {"length"}
+
+
+def test_a_segment_whose_words_run_40_percent_over_is_rejected_whatever_it_claims() -> None:
+    # 2.5 words a second, so 98 seconds is 245 words, under a claimed 70 seconds.
+    text = " ".join(["rates"] * 245)
+
+    found = violations(text, SEGMENT_BUDGET_S, Facts())
+
+    assert len(found) == 1 and found[0].startswith("length:reads 98s")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "ok"),
+    [
+        (MIN_BUDGET_SECONDS - 1, False),
+        (MIN_BUDGET_SECONDS, True),
+        (MAX_BUDGET_SECONDS, True),
+        (MAX_BUDGET_SECONDS + 1, False),
+    ],
+)
+def test_the_budget_is_within_a_quarter_either_way(seconds: int, ok: bool) -> None:
+    assert (violations(CLEAN, seconds, Facts()) == []) is ok
+
+
+def test_a_segment_in_the_voice_of_the_show_passes() -> None:
+    story = Facts(
+        title="Senate passes $48 billion transit funding bill",
+        summary=(
+            "The Senate voted 61-38 to fund transit systems including Metro in Washington. "
+            "The bill now goes to the House."
+        ),
+        entities=[{"name": "Senate", "type": "org"}, {"name": "Metro", "type": "org"}],
+        source="NPR News",
+        needs_attribution=True,
+    )
+    text = (
+        "NPR is reporting that the Senate has passed a forty-eight billion dollar transit bill. "
+        "The vote was sixty-one to thirty-eight. Supporters call it overdue. "
+        "For riders in Washington, Metro is in line for part of that money. "
+        "Opponents say the cost is too high. Next, the bill goes to the House. "
+        "Commuters will be watching closely. Nothing changes on the platform yet."
+    )
+
+    assert violations(text, SEGMENT_BUDGET_S, story) == []
+
+
+# ── Numbers ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "payload"),
+    [
+        ("three point one percent", "inflation was 3.1%"),
+        ("twenty-four to seventeen", "won 24-17"),
+        ("three point one billion dollars", "a $3.1 billion deal"),
+        ("3.1 billion", "three point one billion"),
+        ("about two hundred and forty people", "240 people"),
+        ("ten thousand homes", "10,000 homes"),
+        ("in twenty twenty-six", "in 2026"),
+        ("nineteen ninety", "since 1990"),
+        ("about two thirds of voters", "66% of voters"),
+        ("two thirds", "two-thirds of voters"),
+        ("five million", "raised $5m"),
+        ("5 metres", "a 5m wall"),
+        ("a million people", "1,000,000 people"),
+        ("one of the largest", "no figures here"),
+        ("the G7 met in 5G", "no figures here"),
+        ("the third time", "no figures here"),
+    ],
+)
+def test_numbers_that_are_grounded(text: str, payload: str) -> None:
+    assert ungrounded_numbers(text, payload) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "payload", "missing"),
+    [
+        ("forty-one people", "42 people", ["41"]),
+        ("about forty", "41 people", ["40"]),
+        ("three point two percent", "3.1%", ["3.2"]),
+        ("twenty-four to sixteen", "won 24-17", ["16"]),
+        ("two thirds of voters", "40% of voters", ["0.6666666666666666"]),
+        ("two people", "people were hurt", ["2"]),
+    ],
+)
+def test_numbers_that_are_not(text: str, payload: str, missing: list[str]) -> None:
+    assert ungrounded_numbers(text, payload) == missing
+
+
+# ── Entities ───────────────────────────────────────────────────────────────
+
+PHRASES = [
+    "World Health Organization warns on measles in Austria",
+    "Jerome Powell of the Federal Reserve spoke. Russian officials and the Steelers replied.",
+    "Guardian",
+]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Powell spoke.",  # a surname alone
+        "Jerome Powell's remarks.",  # a possessive
+        "It was the WHO that warned.",  # an acronym
+        "The Fed held.",  # a short form
+        "Then the Steeler replied.",  # a near match
+        "Russia replied.",  # a near match
+        "President Powell spoke.",  # an office is not part of the name
+        "Officials said so.",  # capitalized only by the sentence
+        "He said: The plan stands.",  # a quoted sentence
+        "the Guardian reports.",
+        "Supporters call it overdue.",  # a group, capitalized only by the sentence
+        "Nothing changes yet.",
+    ],
+)
+def test_entities_that_are_grounded(text: str) -> None:
+    assert ungrounded_entities(text, PHRASES) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        ("Biden spoke.", ["Biden"]),  # a name can start a sentence
+        ("It reached Australia today.", ["Australia"]),  # close to Austria, not it
+        ("Then Jerome Biden spoke.", ["Jerome Biden"]),  # every word has to be found
+        ("It happened on Tuesday.", ["Tuesday"]),  # an added date
+    ],
+)
+def test_entities_that_are_not(text: str, missing: list[str]) -> None:
+    assert ungrounded_entities(text, PHRASES) == missing
+
+
+# ── Attribution ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("source", "credit"),
+    [
+        ("The Guardian World", "the Guardian reports"),
+        ("BBC News World", "the BBC reports"),
+        ("ESPN NFL", "ESPN reports"),
+        ("NPR News", "NPR reports"),
+        ("PBS NewsHour Politics", "PBS reports"),
+        ("PBS NewsHour Politics", "PBS NewsHour reports"),
+        ("Baltimore Orioles (MLB.com)", "the Baltimore Orioles say"),
+        ("Federal Reserve press releases", "the Federal Reserve says"),
+        ("Google AI Blog", "Google says"),
+    ],
+)
+def test_an_outlet_can_be_credited_the_way_a_host_says_it(source: str, credit: str) -> None:
+    story = Facts(source=source, needs_attribution=True)
+
+    assert "attribution" not in kinds(violations(credit, SEGMENT_BUDGET_S, story))
+
+
+def test_a_feed_section_is_not_enough_to_credit_an_outlet() -> None:
+    story = Facts(source="ESPN NFL", needs_attribution=True)
+
+    assert "attribution" in kinds(violations("The NFL said so.", SEGMENT_BUDGET_S, story))
+
+
+def test_a_city_does_not_credit_a_team_named_after_it() -> None:
+    assert outlet_names("Baltimore Ravens") == ["Baltimore Ravens"]
+
+
+def test_the_cited_outlet_counts_as_the_attribution() -> None:
+    story = Facts(source="Reuters", cites_source="Nature", needs_attribution=True)
+
+    assert violations("Nature reports Powell spoke.", SEGMENT_BUDGET_S, story) == []
+
+
+def test_an_outlet_nobody_supplied_is_rejected_as_an_entity() -> None:
+    assert violations("Bloomberg reports Powell spoke.", SEGMENT_BUDGET_S, Facts()) == [
+        "entity:Bloomberg"
+    ]
+
+
+# ── The stage ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def items(conn: Connection, new_source: NewSource) -> Items:
+    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.9))
+
+
+async def run(
+    conn: Connection, client: FakeLLMClient, report: ScriptReport | None = None
+) -> ScriptReport:
+    cluster(conn, episode_date=DAY)
+    return await script(
+        conn,
+        client,
+        episode_date=DAY,
+        config=CONFIG,
+        budget=TokenBudget(limit=10_000_000),
+        report=report,
+    )
+
+
+def spoil(*positions: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Add an invented number to the segments at ``positions``."""
+
+    def edit(segs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for position in positions:
+            segs[position]["text"] += " It cost 987654 dollars."
+        return segs
+
+    return edit
+
+
+def aired(conn: Connection) -> list[dict[str, Any]]:
+    return [r for r in segments(conn) if r["kind"] == "story"]
+
+
+@pytest.mark.anyio
+async def test_a_clean_draft_takes_one_call(conn: Connection, items: Items) -> None:
+    items.many(6)
+
+    report = await run(conn, FakeLLMClient([answer()]))
+
+    assert report.completions == 1
+    assert report.grounding_checked == 6
+    assert report.grounding_rejected == 0
+    assert report.grounding_rejection_rate == 0
+    assert len(aired(conn)) == 6
+
+
+@pytest.mark.anyio
+async def test_a_failing_segment_is_regenerated_with_the_reason(
+    conn: Connection, items: Items
+) -> None:
+    items.many(6)
+    client = FakeLLMClient([answer(spoil(0)), answer()])
+
+    report = await run(conn, client)
+
+    assert report.completions == 2
+    assert report.grounding_rejected == 1
+    assert report.grounding_dropped == 0
+    assert len(aired(conn)) == 6
+    assert not any("987654" in r["script_text"] for r in aired(conn))
+    first, second = (prompt_payload(r) for r in client.requests)
+    assert "rejected" not in first
+    assert second["rejected"] == [
+        {"story_id": story_ids(client.requests[0])[0], "reasons": ["number:987654"]}
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_segment_failing_twice_is_dropped_and_the_episode_runs_short(
+    conn: Connection, items: Items
+) -> None:
+    items.many(MIN_SEGMENTS)
+    bad = answer(spoil(0, 1))
+
+    report = await run(conn, FakeLLMClient([bad, bad]))
+
+    assert report.completions == 2
+    assert report.grounding_dropped == 2
+    assert len(aired(conn)) == MIN_SEGMENTS - 2
+    assert episode_status(conn) == "scripted"
+    assert report.segments_written == MIN_SEGMENTS - 2 + 2
+
+
+@pytest.mark.anyio
+async def test_a_regeneration_never_loses_a_segment_that_passed(
+    conn: Connection, items: Items
+) -> None:
+    items.many(5)
+    client = FakeLLMClient([answer(spoil(0)), answer(spoil(1))])
+
+    report = await run(conn, client)
+
+    assert report.grounding_rejected == 2
+    assert report.grounding_dropped == 0
+    assert len(aired(conn)) == 5
+    assert not any("987654" in r["script_text"] for r in aired(conn))
+
+
+@pytest.mark.anyio
+async def test_an_unusable_regeneration_still_airs_what_passed(
+    conn: Connection, items: Items
+) -> None:
+    items.many(5)
+
+    report = await run(conn, FakeLLMClient([answer(spoil(0)), "not json"]))
+
+    assert report.completions == 2
+    assert report.grounding_dropped == 1
+    assert len(aired(conn)) == 4
+    assert episode_status(conn) == "scripted"
+
+
+@pytest.mark.anyio
+async def test_there_is_no_third_attempt_after_a_rescued_unusable_draft(
+    conn: Connection, items: Items
+) -> None:
+    items.many(5)
+
+    report = await run(conn, FakeLLMClient(["not json", answer(spoil(0))]))
+
+    assert report.completions == 2
+    assert report.grounding_dropped == 1
+    assert len(aired(conn)) == 4
+
+
+@pytest.mark.anyio
+async def test_nothing_left_after_grounding_fails_the_episode(
+    conn: Connection, items: Items
+) -> None:
+    items.many(5)
+    bad = answer(spoil(0, 1, 2, 3, 4))
+
+    with pytest.raises(ScriptError, match="no segment passed grounding"):
+        await run(conn, FakeLLMClient([bad, bad]))
+
+    assert segments(conn) == []
+    assert episode_status(conn) == "failed"
+
+
+@pytest.mark.anyio
+async def test_the_rejection_rate_is_logged(
+    conn: Connection, items: Items, caplog: pytest.LogCaptureFixture
+) -> None:
+    items.many(5)
+    caplog.set_level(logging.INFO, logger="earbrief.script")
+
+    report = await run(conn, FakeLLMClient([answer(spoil(0)), answer()]))
+
+    assert report.grounding_checked == 10
+    assert report.grounding_rejection_rate == pytest.approx(0.1)
+    assert "grounding: 1 of 10 segments rejected (10.0%), 0 dropped (number:1)" in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_single_source_story_needs_its_outlet_named(conn: Connection, items: Items) -> None:
+    items.many(5)
+
+    def uncredited(request: LLMRequest) -> str:
+        body = json.loads(answer()(request))
+        first = prompt_payload(request)["stories"][0]
+        body["segments"][0] = grounded(first) | {"text": f"{first['title']}."}
+        return json.dumps(body)
+
+    report = await run(conn, FakeLLMClient([uncredited, uncredited]))
+
+    assert report.grounding_dropped == 1
+    assert len(aired(conn)) == 4

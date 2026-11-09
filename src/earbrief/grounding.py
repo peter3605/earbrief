@@ -1,0 +1,743 @@
+"""Grounding: check a written segment against its own story (design section 7, stage 5).
+
+Goal G3 is that every factual claim traces to a source, and the prompt asking
+nicely is not a guarantee. So these are plain functions of a segment and the
+story it was written from, with four checks:
+
+- **Numbers exact-match** the story's payload. The voice guide tells the host to
+  say numbers aloud ("three point one percent", "twenty-four to seventeen"), so
+  numbers are compared as values, whichever way each side wrote them.
+- **Entities fuzzy-match** the payload. A capitalized run in the text has to be
+  found there, allowing for a surname alone, a plural or an acronym.
+- **Attribution.** A ``needs_attribution`` segment has to name the outlet.
+- **Length.** ``est_seconds`` is within 25% of the per-segment budget, and the
+  word count does not exceed it, since ``est_seconds`` is only the model's own
+  claim about its text.
+
+What this deliberately leaves alone:
+
+- A bare "one" is not a number. It is too often a pronoun ("one of the").
+- Spoken ordinals ("the third time") are not numbers either.
+- "About two thirds" is allowed for a percentage within two points of it, which
+  the voice guide asks for. Every other number is exact: "about forty" does not
+  ground a payload's 41.
+
+These rules favor rejecting: a false rejection costs one segment and shows up
+in the logged rate, while a false pass puts an invented fact on air.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from fractions import Fraction
+from typing import Protocol
+
+#: Speaking rate used for any estimate from word count. 150 words a minute is a
+#: normal broadcast pace.
+WORDS_PER_SECOND = 2.5
+#: The per-segment budget (section 7's ``profile.length_budget_s`` default). Not
+#: to be confused with ``ScriptConfig.length_budget_s``, the whole episode.
+SEGMENT_BUDGET_S = 70
+BUDGET_TOLERANCE = 0.25
+MIN_BUDGET_SECONDS = math.ceil(SEGMENT_BUDGET_S * (1 - BUDGET_TOLERANCE))
+MAX_BUDGET_SECONDS = math.floor(SEGMENT_BUDGET_S * (1 + BUDGET_TOLERANCE))
+
+#: High enough that Austria does not match Australia (0.875).
+FUZZY_MATCH = 0.9
+#: How far a spoken fraction may sit from a percentage in the payload.
+FRACTION_POINTS = 2
+
+
+class StoryFacts(Protocol):
+    """What a segment may draw on. :class:`earbrief.script.Pick` is one."""
+
+    @property
+    def title(self) -> str: ...
+    @property
+    def summary(self) -> str: ...
+    @property
+    def entities(self) -> Sequence[Mapping[str, str]]: ...
+    @property
+    def source(self) -> str: ...
+    @property
+    def cites_source(self) -> str | None: ...
+    @property
+    def needs_attribution(self) -> bool: ...
+
+
+def spoken_seconds(script_text: str) -> int:
+    """A rough read-aloud length, from the word count."""
+    return max(1, round(len(script_text.split()) / WORDS_PER_SECOND))
+
+
+# ── Numbers ────────────────────────────────────────────────────────────────
+
+_UNITS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9,
+}  # fmt: skip
+_TEENS = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}  # fmt: skip
+_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
+}  # fmt: skip
+_SCALES = {"thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12}
+_SUFFIXES = {"k": 10**3, "m": 10**6, "b": 10**9, "bn": 10**9, "tn": 10**12}
+_DENOMINATORS = {
+    "half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fifth": 5,
+    "fifths": 5, "tenth": 10, "tenths": 10,
+}  # fmt: skip
+_NUMBER_WORDS = {*_UNITS, *_TEENS, *_TENS, "hundred", *_SCALES}
+
+_NUMBER_TOKEN = re.compile(
+    r"(?<![\w.])(?P<digits>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    r"(?:(?:st|nd|rd|th)|(?P<suffix>bn|tn|b|m|k))?(?!\w)"
+    r"|(?P<word>[a-z]+)",
+    re.IGNORECASE,
+)
+_JOINED = re.compile(r"[\s-]+")
+
+
+@dataclass(frozen=True)
+class _Token:
+    word: str | None
+    value: Fraction | None
+    #: A digit form with a unit letter: "5m" may be 5 million or 5 metres.
+    bare: Fraction | None
+    #: Whether only whitespace or a hyphen separates it from the token before.
+    joined: bool
+
+
+def _tokens(text: str) -> list[_Token]:
+    tokens: list[_Token] = []
+    end = 0
+    for match in _NUMBER_TOKEN.finditer(text):
+        joined = bool(tokens) and _JOINED.fullmatch(text[end : match.start()]) is not None
+        end = match.end()
+        if match["word"]:
+            tokens.append(_Token(match["word"].lower(), None, None, joined))
+            continue
+        bare = Fraction(match["digits"].replace(",", ""))
+        suffix = match["suffix"]
+        if suffix:
+            tokens.append(_Token(None, bare * _SUFFIXES[suffix.lower()], bare, joined))
+        else:
+            tokens.append(_Token(None, bare, None, joined))
+    return tokens
+
+
+def _is_year_pair(values: Sequence[int]) -> bool:
+    return len(values) == 2 and all(10 <= v <= 99 for v in values)
+
+
+def _integers(words: Sequence[str]) -> list[int]:
+    """The integers a run of number words says: usually one, sometimes several."""
+    values: list[int] = []
+    total = current = 0
+    started = False
+
+    def flush() -> None:
+        nonlocal total, current, started
+        if started:
+            values.append(total + current)
+        total = current = 0
+        started = False
+
+    for word in words:
+        if word in _TENS:
+            if current % 100:
+                flush()
+            current += _TENS[word]
+        elif word in _TEENS:
+            if current % 100:
+                flush()
+            current += _TEENS[word]
+        elif word in _UNITS:
+            if current % 10 or 10 <= current % 100 < 20:
+                flush()
+            current += _UNITS[word]
+        elif word == "hundred":
+            current = (current or 1) * 100
+        else:
+            total += (current or 1) * _SCALES[word]
+            current = 0
+        started = True
+    flush()
+    # "Nineteen ninety", "twenty twenty-six".
+    return [values[0] * 100 + values[1]] if _is_year_pair(values) else values
+
+
+def _run_end(tokens: Sequence[_Token], start: int) -> int:
+    """One past the last number word of the run starting at ``start``."""
+    end = start + 1
+    while end < len(tokens) and tokens[end].joined:
+        word = tokens[end].word
+        if word in _NUMBER_WORDS:
+            end += 1
+        elif (
+            word == "and"
+            and tokens[end - 1].word in ("hundred", *_SCALES)
+            and end + 1 < len(tokens)
+            and tokens[end + 1].joined
+            and tokens[end + 1].word in _NUMBER_WORDS
+        ):
+            end += 2
+        else:
+            break
+    return end
+
+
+def _decimal_digits(tokens: Sequence[_Token], start: int) -> tuple[Fraction, int]:
+    """The value of "point one four" whose first digit is at ``start``, and its end."""
+    digits = ""
+    end = start
+    while end < len(tokens) and tokens[end].joined and tokens[end].word in _UNITS:
+        digits += str(_UNITS[tokens[end].word or ""])
+        end += 1
+    return Fraction(f"0.{digits}") if digits else Fraction(0), end
+
+
+def _scale_at(tokens: Sequence[_Token], index: int) -> int | None:
+    if index < len(tokens) and tokens[index].joined:
+        return _SCALES.get(tokens[index].word or "")
+    return None
+
+
+def _denominator_at(tokens: Sequence[_Token], index: int) -> int | None:
+    if index < len(tokens) and tokens[index].joined:
+        return _DENOMINATORS.get(tokens[index].word or "")
+    return None
+
+
+@dataclass(frozen=True)
+class _Number:
+    value: Fraction
+    is_fraction: bool = False
+    #: The same figure read without its unit letter, when it had one.
+    bare: Fraction | None = None
+    #: A lone "one", which is usually not a number at all.
+    lone_one: bool = False
+
+
+def _numbers(text: str) -> Iterator[_Number]:
+    tokens = _tokens(text)
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.value is not None:
+            scale = _scale_at(tokens, index + 1)
+            if scale:
+                yield _Number(token.value * scale)
+                index += 2
+            else:
+                yield _Number(token.value, bare=token.bare)
+                index += 1
+            continue
+
+        word = token.word
+        if word == "a" and _scale_at(tokens, index + 1):
+            yield _Number(Fraction(_SCALES[tokens[index + 1].word or ""]))
+            index += 2
+            continue
+        if word == "a" and index + 1 < len(tokens) and tokens[index + 1].word == "hundred":
+            yield _Number(Fraction(100))
+            index += 2
+            continue
+        if word not in _NUMBER_WORDS:
+            index += 1
+            continue
+
+        end = _run_end(tokens, index)
+        words = [t.word or "" for t in tokens[index:end] if t.word != "and"]
+        values = _integers(words)
+        *leading, last = values
+        for value in leading:
+            yield _Number(Fraction(value))
+
+        if end < len(tokens) and tokens[end].joined and tokens[end].word == "point":
+            fraction, after = _decimal_digits(tokens, end + 1)
+            if after > end + 1:
+                scale = _scale_at(tokens, after)
+                figure = Fraction(last) + fraction
+                yield _Number(figure * scale) if scale else _Number(figure)
+                index = after + 1 if scale else after
+                continue
+
+        denominator = _denominator_at(tokens, end)
+        if denominator:
+            yield _Number(Fraction(last, denominator), is_fraction=True)
+            index = end + 1
+            continue
+
+        yield _Number(Fraction(last), lone_one=words == ["one"])
+        index = end
+
+
+def _display(value: Fraction) -> str:
+    return str(int(value)) if value.denominator == 1 else str(float(value))
+
+
+def ungrounded_numbers(text: str, payload: str) -> list[str]:
+    """The numbers in ``text`` that ``payload`` does not contain, as display strings."""
+    known: set[Fraction] = set()
+    fractions: set[Fraction] = set()
+    for number in _numbers(payload):
+        (fractions if number.is_fraction else known).add(number.value)
+        if number.bare is not None:
+            known.add(number.bare)
+
+    missing: list[str] = []
+    for number in _numbers(text):
+        if number.lone_one:
+            continue
+        if number.is_fraction:
+            grounded = number.value in fractions or any(
+                abs(value - number.value * 100) <= FRACTION_POINTS for value in known
+            )
+        else:
+            grounded = number.value in known or number.value in fractions
+        if not grounded:
+            missing.append(_display(number.value))
+    return missing
+
+
+# ── Entities ───────────────────────────────────────────────────────────────
+
+#: Capitalized only because a sentence starts with them. Anything else in that
+#: position is treated as a name, so an invented "Biden said" is still caught.
+_SENTENCE_OPENERS = frozenset(
+    [
+        "a",
+        "about",
+        "according",
+        "across",
+        "after",
+        "again",
+        "against",
+        "all",
+        "also",
+        "although",
+        "among",
+        "an",
+        "and",
+        "another",
+        "any",
+        "are",
+        "around",
+        "as",
+        "at",
+        "authorities",
+        "back",
+        "be",
+        "because",
+        "been",
+        "before",
+        "behind",
+        "both",
+        "but",
+        "by",
+        "can",
+        "court",
+        "critics",
+        "despite",
+        "did",
+        "do",
+        "does",
+        "during",
+        "each",
+        "earlier",
+        "early",
+        "even",
+        "every",
+        "experts",
+        "few",
+        "first",
+        "following",
+        "for",
+        "from",
+        "further",
+        "had",
+        "has",
+        "have",
+        "he",
+        "her",
+        "here",
+        "his",
+        "how",
+        "however",
+        "if",
+        "in",
+        "instead",
+        "into",
+        "investigators",
+        "is",
+        "it",
+        "its",
+        "just",
+        "last",
+        "late",
+        "later",
+        "lawmakers",
+        "leaders",
+        "many",
+        "may",
+        "meanwhile",
+        "more",
+        "most",
+        "much",
+        "my",
+        "near",
+        "new",
+        "next",
+        "no",
+        "none",
+        "not",
+        "now",
+        "of",
+        "officials",
+        "on",
+        "once",
+        "one",
+        "only",
+        "or",
+        "other",
+        "others",
+        "our",
+        "out",
+        "over",
+        "overall",
+        "people",
+        "police",
+        "prosecutors",
+        "regulators",
+        "researchers",
+        "residents",
+        "scientists",
+        "she",
+        "similarly",
+        "since",
+        "so",
+        "some",
+        "soon",
+        "still",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "though",
+        "three",
+        "through",
+        "to",
+        "today",
+        "tomorrow",
+        "two",
+        "under",
+        "unlike",
+        "until",
+        "up",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "whether",
+        "which",
+        "while",
+        "who",
+        "why",
+        "will",
+        "with",
+        "within",
+        "without",
+        "workers",
+        "yesterday",
+        "yet",
+        "you",
+        "your",
+        "almost",
+        "americans",
+        "anyone",
+        "asked",
+        "banks",
+        "children",
+        "companies",
+        "democrats",
+        "either",
+        "elsewhere",
+        "employees",
+        "everyone",
+        "everything",
+        "families",
+        "men",
+        "negotiations",
+        "neither",
+        "nobody",
+        "nothing",
+        "part",
+        "prices",
+        "republicans",
+        "roughly",
+        "schools",
+        "separately",
+        "shares",
+        "someone",
+        "something",
+        "speaking",
+        "stocks",
+        "talks",
+        "together",
+        "women",
+    ]
+)
+#: A lone sentence-opening word with one of these endings is taken for a group
+#: of people ("Supporters", "Analysts"). A surname like Sanders slips through.
+_ROLE_PLURALS = ("ers", "ors", "ists", "ysts", "ents", "ants", "ians")
+#: Honorifics and offices lead a name without being part of it.
+_TITLES = frozenset(
+    [
+        "president",
+        "vice",
+        "senator",
+        "sen",
+        "representative",
+        "rep",
+        "congressman",
+        "congresswoman",
+        "mr",
+        "mrs",
+        "ms",
+        "dr",
+        "judge",
+        "justice",
+        "secretary",
+        "minister",
+        "prime",
+        "governor",
+        "gov",
+        "chairman",
+        "chairwoman",
+        "chair",
+        "mayor",
+        "chief",
+        "ceo",
+        "sir",
+        "lady",
+        "lord",
+        "king",
+        "queen",
+        "prince",
+        "princess",
+        "pope",
+    ]
+)
+_ACRONYM_FILLER = frozenset({"of", "the", "for", "and", "in", "on", "de"})
+_SENTENCE_BREAK = frozenset('.!?:;"“”')
+
+_WORD = re.compile(r"\w[\w'\u2019-]*(?:\.\w+)*\.?")
+_POSSESSIVE = re.compile(r"['\u2019]s?$", re.IGNORECASE)
+
+
+def _clean(word: str) -> str:
+    return _POSSESSIVE.sub("", word.rstrip(".")).replace(".", "")
+
+
+def _capitalized_runs(text: str) -> Iterator[tuple[list[str], bool]]:
+    """Each run of adjacent capitalized words, and whether a sentence starts with it."""
+    run: list[str] = []
+    initial = False
+    end = 0
+    for match in _WORD.finditer(text):
+        word = match.group()
+        gap = text[end : match.start()]
+        adjacent = bool(run) and gap == " " and not run[-1].endswith(".")
+        if run and (not word[0].isupper() or not adjacent):
+            yield run, initial
+            run = []
+        if word[0].isupper():
+            if not run:
+                before = text[: match.start()].rstrip()
+                initial = not before or before[-1] in _SENTENCE_BREAK
+            run.append(word)
+        end = match.end()
+    if run:
+        yield run, initial
+
+
+def _entity_candidates(text: str) -> Iterator[list[str]]:
+    """Each name ``text`` mentions, as cleaned words with openers and titles removed."""
+    for run, initial in _capitalized_runs(text):
+        words = [_clean(word) for word in run]
+        if (
+            initial
+            and words
+            and (
+                words[0].lower() in _SENTENCE_OPENERS
+                or (len(words) == 1 and words[0].lower().endswith(_ROLE_PLURALS))
+            )
+        ):
+            words = words[1:]
+        while words and words[0].lower() in _TITLES:
+            words = words[1:]
+        words = [word for word in words if len(word) > 1]
+        if words:
+            yield words
+
+
+def _word_set(text: str) -> set[str]:
+    return {
+        part
+        for match in _WORD.finditer(text)
+        for part in _clean(match.group()).lower().split("-")
+        if part
+    }
+
+
+def _acronyms(phrases: Sequence[str]) -> set[str]:
+    """The initials of each capitalized run: "Federal Reserve" gives "fr"."""
+    found: set[str] = set()
+    for phrase in phrases:
+        words = [
+            part
+            for match in _WORD.finditer(phrase)
+            for part in _clean(match.group()).split("-")
+            if part and part.lower() not in _ACRONYM_FILLER
+        ]
+        current = ""
+        for word in words:
+            if word[0].isupper():
+                current += word[0].lower()
+            else:
+                if len(current) > 1:
+                    found.add(current)
+                current = ""
+        if len(current) > 1:
+            found.add(current)
+    return found
+
+
+def _word_is_known(word: str, known: set[str], acronyms: set[str]) -> bool:
+    lowered = word.lower()
+    if lowered in known or lowered in acronyms:
+        return True
+    return any(
+        SequenceMatcher(None, lowered, candidate).ratio() >= FUZZY_MATCH
+        # "Fed" for "Federal": a short form, not merely a shared start.
+        or (len(lowered) >= 3 and len(candidate) >= 2 * len(lowered)
+            and candidate.startswith(lowered))
+        for candidate in known
+    )  # fmt: skip
+
+
+def ungrounded_entities(text: str, phrases: Sequence[str]) -> list[str]:
+    """The names in ``text`` found in none of ``phrases``."""
+    known = {word for phrase in phrases for word in _word_set(phrase)}
+    acronyms = _acronyms(phrases)
+    missing: list[str] = []
+    for words in _entity_candidates(text):
+        parts = [part for word in words for part in word.split("-") if part]
+        if not all(_word_is_known(part, known, acronyms) for part in parts):
+            missing.append(" ".join(words))
+    return missing
+
+
+# ── Attribution ────────────────────────────────────────────────────────────
+
+#: Trailing words that name a feed rather than an outlet: sources are stored as
+#: "The Guardian World" or "ESPN NFL", and a host says "the Guardian" or "ESPN".
+_FEED_WORDS = frozenset(
+    [
+        "news",
+        "world",
+        "politics",
+        "science",
+        "local",
+        "sport",
+        "sports",
+        "football",
+        "tennis",
+        "golf",
+        "soccer",
+        "nfl",
+        "nba",
+        "mlb",
+        "nhl",
+        "top",
+        "stories",
+        "earnings",
+        "blog",
+        "ai",
+        "press",
+        "releases",
+        "latest",
+        "numbers",
+    ]
+)
+_PARENTHETICAL = re.compile(r"\([^)]*\)")
+
+
+def outlet_names(outlet: str) -> list[str]:
+    """What a host could call ``outlet``: its name without the feed's section words.
+
+    An all-caps first word also counts on its own, so "PBS NewsHour Politics"
+    can be credited as "PBS".
+    """
+    words = _PARENTHETICAL.sub(" ", outlet).split()
+    if words and words[0].lower() == "the":
+        words = words[1:]
+    trimmed = list(words)
+    while trimmed and trimmed[-1].lower() in _FEED_WORDS:
+        trimmed.pop()
+    words = trimmed or words
+    if not words:
+        return []
+    names = [" ".join(words)]
+    if len(words) > 1 and words[0].isupper() and len(words[0]) >= 3:
+        names.append(words[0])
+    return names
+
+
+def names_outlet(text: str, outlet: str) -> bool:
+    """Whether ``text`` credits ``outlet`` by any name a host could use for it."""
+    return any(
+        re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
+        for name in outlet_names(outlet)
+    )
+
+
+# ── The check ──────────────────────────────────────────────────────────────
+
+
+def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
+    """Why this segment may not air, as ``kind:detail`` strings. Empty if it may."""
+    outlets = [story.source, *([story.cites_source] if story.cites_source else [])]
+    names = [str(entity.get("name", "")) for entity in story.entities]
+    phrases = [story.title, story.summary, *names, *outlets]
+    payload = " . ".join(phrases)
+
+    found = [f"number:{number}" for number in ungrounded_numbers(text, payload)]
+    found += [f"entity:{name}" for name in ungrounded_entities(text, phrases)]
+    if story.needs_attribution and not any(names_outlet(text, outlet) for outlet in outlets):
+        found.append(f"attribution:{story.source}")
+    if est_seconds < MIN_BUDGET_SECONDS:
+        found.append(f"length:est_seconds {est_seconds} under {MIN_BUDGET_SECONDS}")
+    elif est_seconds > MAX_BUDGET_SECONDS:
+        found.append(f"length:est_seconds {est_seconds} over {MAX_BUDGET_SECONDS}")
+    words_take = spoken_seconds(text)
+    if words_take > MAX_BUDGET_SECONDS:
+        found.append(f"length:reads {words_take}s, over {MAX_BUDGET_SECONDS}")
+    return found

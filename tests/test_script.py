@@ -138,6 +138,12 @@ def segment(story_id: int, **overrides: Any) -> dict[str, Any]:
     )
 
 
+def grounded(story: dict[str, Any]) -> dict[str, Any]:
+    """A segment that passes grounding: it says only what its story says."""
+    body = f"{story['title']}. {story['summary']} That is from {story['source']}."
+    return segment(story["story_id"], text=body)
+
+
 def answer(
     edit: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = lambda s: s,
     **document: Any,
@@ -147,7 +153,7 @@ def answer(
     def reply(request: LLMRequest) -> str:
         body = {
             "open": "Good morning. Here is the news.",
-            "segments": edit([segment(i) for i in story_ids(request)]),
+            "segments": edit([grounded(s) for s in prompt_payload(request)["stories"]]),
             "signoff": "That is all for today.",
         }
         return json.dumps(body | document)

@@ -63,7 +63,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
-from earbrief.script import WORDS_PER_SECOND
+from earbrief.grounding import WORDS_PER_SECOND
 
 log = logging.getLogger(__name__)
 
