@@ -1,0 +1,21 @@
+# Only what the image needs goes in the build context: the Dockerfile copies
+# pyproject.toml, uv.lock, README.md, alembic.ini, src, migrations, config and
+# prompts. Everything else is excluded so a local .venv, audio or secret cannot
+# leak into a layer.
+.git
+.github
+.claude
+.venv
+.env
+.env.*
+var
+tests
+docs
+**/__pycache__
+**/*.pyc
+.ruff_cache
+.pytest_cache
+.DS_Store
+Dockerfile
+.dockerignore
+docker-compose.yml

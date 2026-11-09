@@ -239,6 +239,22 @@ def test_without_the_token_the_feed_is_a_404(
     assert b"earbrief-episode" not in response.content
 
 
+@pytest.mark.parametrize("params", [{}, {"t": "wrong"}])
+def test_the_token_is_refused_before_a_connection_is_opened(
+    config: WebConfig, params: dict[str, str]
+) -> None:
+    app = create_app(config)
+
+    def _no_conn() -> Iterator[Connection]:
+        raise AssertionError("an unauthenticated request opened a connection")
+        yield  # pragma: no cover - makes this a generator like get_conn
+
+    app.dependency_overrides[get_conn] = _no_conn
+
+    with TestClient(app) as client:
+        assert client.get("/feed.xml", params=params).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("token", "base"),
     [(None, BASE), (TOKEN, None), (None, None)],

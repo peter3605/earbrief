@@ -217,10 +217,17 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @app.get("/feed.xml", include_in_schema=False)
-    def feed(conn: Conn, t: str | None = None) -> Response:
+    def require_token(t: str | None = None) -> None:
         if not config.token_ok(t):
             raise HTTPException(status_code=404)
+
+    # The token is a route-level dependency, which FastAPI resolves before the
+    # parameters' dependencies: a request without the token is refused before
+    # a connection is opened. Checked in the body instead, every
+    # unauthenticated hit would cost a connection, and with the database down
+    # it would be a 500 that admits the feed exists rather than the usual 404.
+    @app.get("/feed.xml", include_in_schema=False, dependencies=[Depends(require_token)])
+    def feed(conn: Conn) -> Response:
         return Response(
             build_feed(conn, config),
             media_type="application/rss+xml; charset=utf-8",

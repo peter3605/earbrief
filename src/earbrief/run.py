@@ -8,6 +8,9 @@ script is this command.
 Needs ``LLM_PROVIDER`` and ``TTS_PROVIDER`` (``fake`` for both runs offline,
 though ingest still fetches the real feeds), a database and ffmpeg.
 
+``--dry-run`` checks all of that (the database by connecting to it) and exits
+without running a stage; the container image uses it as its smoke test.
+
 Exit status: 0 when the episode is published (now or by an earlier run), 1 when
 a stage failed (what finished before it is kept for the next run), 2 when the
 run is not configured.
@@ -21,16 +24,17 @@ import logging
 import shutil
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import anyio
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief import llm, normalize, script, tts
 from earbrief.db import database_url
 from earbrief.ingest import new_client
-from earbrief.sources import SourceConfigError, load_sources
+from earbrief.sources import SourceConfigError, SourceSpec, load_sources
 from earbrief.worker.pipeline import (
     PipelineConfig,
     PipelineError,
@@ -80,21 +84,68 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
     return "\n".join(lines)
 
 
-async def _main(episode_date: dt.date) -> int:
+@dataclass(frozen=True)
+class Preflight:
+    """Everything a run needs before its first stage, already built."""
+
+    llm_client: llm.LLMClient
+    tts_client: tts.TTSClient
+    sources: list[SourceSpec]
+
+
+def preflight() -> Preflight | str:
+    """Build the clients, find ffmpeg and load the allowlist, or say what is missing.
+
+    A real run and ``--dry-run`` both start here, so the dry run cannot pass on a
+    configuration the real run would refuse.
+    """
     try:
         llm_client = llm.client_from_env(RESPONDERS)
         tts_client = tts.client_from_env()
     except (llm.ProviderNotConfiguredError, tts.ProviderNotConfiguredError) as exc:
-        print(exc, file=sys.stderr)
-        return 2
+        return str(exc)
     for tool in ("ffmpeg", "ffprobe"):
         if shutil.which(tool) is None:
-            print(f"{tool} is not on the PATH; the run needs it", file=sys.stderr)
-            return 2
+            return f"{tool} is not on the PATH; the run needs it"
     try:
         sources = load_sources()
     except SourceConfigError as exc:
-        print(exc, file=sys.stderr)
+        return str(exc)
+    return Preflight(llm_client=llm_client, tts_client=tts_client, sources=sources)
+
+
+def dry_run() -> int:
+    """Check the run is configured and the database answers, then stop.
+
+    Runs no stage: nothing is fetched, nothing is written and nothing is spent.
+    Exit status as for a real run: 2 when not configured, 1 when the database
+    cannot be reached, 0 when a real run could start.
+    """
+    ready = preflight()
+    if isinstance(ready, str):
+        print(ready, file=sys.stderr)
+        return 2
+    engine = create_engine(database_url(), poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except OperationalError as exc:
+        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    print(
+        f"dry run: {len(ready.sources)} sources, "
+        f"LLM {type(ready.llm_client).__name__}, TTS {type(ready.tts_client).__name__}, "
+        "ffmpeg and ffprobe found, database reachable; no stage run"
+    )
+    return 0
+
+
+async def _main(episode_date: dt.date) -> int:
+    ready = preflight()
+    if isinstance(ready, str):
+        print(ready, file=sys.stderr)
         return 2
 
     tokens = llm.TokenBudget.from_env()
@@ -107,10 +158,10 @@ async def _main(episode_date: dt.date) -> int:
                     result = await run_pipeline(
                         conn,
                         episode_date=episode_date,
-                        llm=llm_client,
-                        tts_client=tts_client,
+                        llm=ready.llm_client,
+                        tts_client=ready.tts_client,
                         http=http,
-                        sources=sources,
+                        sources=ready.sources,
                         config=PipelineConfig.from_env(),
                         tokens=tokens,
                         characters=chars,
@@ -139,8 +190,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=dt.datetime.now(dt.UTC).date(),
         help="episode date, YYYY-MM-DD (default: today, UTC)",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="check providers, ffmpeg, the allowlist and the database, then exit without "
+        "running a stage",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.dry_run:
+        return dry_run()
     return anyio.run(_main, args.date)
 
 

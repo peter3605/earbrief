@@ -361,3 +361,46 @@ def test_the_command_rejects_a_bad_date(capsys: pytest.CaptureFixture[str]) -> N
     with pytest.raises(SystemExit):
         main(["--date", "yesterday"])
     assert "invalid" in capsys.readouterr().err
+
+
+def test_a_dry_run_checks_everything_and_runs_no_stage(
+    conn: Connection, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+    episodes = conn.execute(text("SELECT count(*) FROM episodes")).scalar_one()
+
+    def no_network(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a dry run must not fetch anything")
+
+    monkeypatch.setattr("earbrief.run.new_client", no_network)
+
+    assert main(["--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "database reachable" in out
+    assert "no stage run" in out
+    assert conn.execute(text("SELECT count(*) FROM episodes")).scalar_one() == episodes
+
+
+def test_a_dry_run_refuses_what_a_real_run_refuses(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+
+    assert main(["--dry-run"]) == 2
+    assert "LLM_PROVIDER" in capsys.readouterr().err
+
+
+def test_a_dry_run_fails_when_the_database_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+    # Port 9 (discard) on loopback: refused at once, so the test does not wait.
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql+psycopg://earbrief:earbrief@127.0.0.1:9/earbrief"
+    )
+
+    assert main(["--dry-run"]) == 1
+    assert "cannot reach" in capsys.readouterr().err
