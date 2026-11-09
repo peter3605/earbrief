@@ -188,6 +188,37 @@ uv run pytest tests/test_tts.py
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
 
+### The web service: feed and audio
+
+`src/earbrief/web/app.py` serves the private podcast feed and the episode audio.
+
+```sh
+FEED_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))') \
+PUBLIC_BASE_URL=http://localhost:8000 uv run web
+curl "localhost:8000/feed.xml?t=$FEED_TOKEN"
+curl -H 'Range: bytes=0-1023' localhost:8000/audio/<id>.mp3 -o part.bin
+uv run pytest tests/test_web.py
+```
+
+- **`GET /feed.xml?t=<token>`** returns RSS 2.0 with the iTunes namespace and
+  `itunes:block`. It lists the latest 50 published episodes. Each item's
+  enclosure is `PUBLIC_BASE_URL` + `audio_url`, its length is the file's size
+  on disk, and `itunes:duration` comes from `duration_ms`. A published episode
+  whose file is missing is left out and logged.
+- **The token is the only access control.** A missing or wrong token gets 404,
+  the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
+  the app serves no feed at all.
+- **`GET /audio/<id>.mp3`** serves a published episode's file from
+  `$AUDIO_DIR/episodes/` as-is, as `audio/mpeg`. A `Range` request gets 206.
+  It goes through the app, not a storage URL, because v1 listen tracking needs
+  to see these requests.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FEED_TOKEN` | *(none: no feed)* | The feed's secret, 32 random bytes |
+| `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
+| `AUDIO_DIR` | `var/audio` | Where published episodes live |
+
 ### Production database (RDS)
 
 Production runs on Postgres 18 on RDS. The app's own login cannot

@@ -1,11 +1,33 @@
-"""The web surface is deployable from the first commit."""
+"""The web surface: health, the private feed, and range-served audio.
+
+The feed and audio tests run the real routes against the rolled-back test
+connection (handed in through ``dependency_overrides``) and real files under
+``tmp_path``. The audio is stand-in bytes: these routes serve a file as-is and
+never decode it, and the audio itself is tests/test_publish.py's business.
+"""
 
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
+import datetime as dt
+import secrets
+from collections.abc import Iterator
+from pathlib import Path
 
+import feedparser
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Connection, text
+
+from conftest import NewSource
 from earbrief import __version__
+from earbrief.publish import PublishConfig, episode_audio_url
 from earbrief.web import create_app
+from earbrief.web.app import FEED_LIMIT, WebConfig, get_conn
+from test_tts import scripted_episode
+
+BASE = "https://earbrief.example.test"
+TOKEN = secrets.token_urlsafe(32)
+DAY = dt.date(2026, 11, 6)
 
 
 def test_healthz_reports_ok_and_the_running_version() -> None:
@@ -18,3 +40,318 @@ def test_healthz_reports_ok_and_the_running_version() -> None:
 
 def test_create_app_returns_a_fresh_instance_each_call() -> None:
     assert create_app() is not create_app()
+
+
+# ── Fixtures ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> WebConfig:
+    return WebConfig(feed_token=TOKEN, public_base_url=BASE, audio_dir=tmp_path)
+
+
+def client_for(conn: Connection, config: WebConfig) -> TestClient:
+    app = create_app(config)
+
+    def _conn() -> Iterator[Connection]:
+        yield conn
+
+    app.dependency_overrides[get_conn] = _conn
+    return TestClient(app)
+
+
+@pytest.fixture
+def client(conn: Connection, config: WebConfig) -> Iterator[TestClient]:
+    with client_for(conn, config) as client:
+        yield client
+
+
+def published(
+    conn: Connection,
+    config: WebConfig,
+    day: dt.date = DAY,
+    *,
+    audio: bytes = b"ID3" + bytes(range(256)) * 40,
+    duration_ms: int = 129_593,
+    status: str = "published",
+    episode_id: int | None = None,
+) -> int:
+    """A published episode row and its file on disk, as publish leaves them."""
+    if episode_id is None:
+        episode_id = conn.execute(
+            text("""
+                INSERT INTO episodes (episode_date, status)
+                VALUES (:day, 'scripted') RETURNING id
+            """),
+            {"day": day},
+        ).scalar_one()
+    conn.execute(
+        text("""
+            UPDATE episodes
+            SET status = :status, audio_url = :url, duration_ms = :ms,
+                published_at = :at
+            WHERE id = :id
+        """),
+        {
+            "status": status,
+            "url": episode_audio_url(episode_id),
+            "ms": duration_ms,
+            "at": dt.datetime.combine(day, dt.time(5, 30), tzinfo=dt.UTC),
+            "id": episode_id,
+        },
+    )
+    path = PublishConfig(audio_dir=config.audio_dir).episode_path(episode_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(audio)
+    return episode_id
+
+
+def parse(client: TestClient) -> feedparser.FeedParserDict:
+    response = client.get("/feed.xml", params={"t": TOKEN})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/rss+xml")
+    return feedparser.parse(response.content)
+
+
+# ── The feed ───────────────────────────────────────────────────────────────
+
+
+def test_the_feed_parses_cleanly_with_one_item_per_published_episode(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    ids = [published(conn, config, DAY - dt.timedelta(days=n)) for n in range(3)]
+    published(conn, config, DAY - dt.timedelta(days=3), status="rendered")
+
+    feed = parse(client)
+
+    assert feed.bozo == 0, feed.get("bozo_exception")
+    assert feed.version == "rss20"
+    assert len(feed.entries) == 3
+    hrefs = [entry.enclosures[0].href for entry in feed.entries]
+    assert hrefs == [f"{BASE}/audio/{i}.mp3" for i in ids]
+
+
+def test_each_item_has_an_enclosure_with_the_files_size_and_its_duration(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    audio = b"ID3" + b"\xff\xfb" * 5000
+    episode_id = published(conn, config, audio=audio, duration_ms=428_400)
+
+    (entry,) = parse(client).entries
+
+    (enclosure,) = entry.enclosures
+    assert enclosure.href == f"{BASE}/audio/{episode_id}.mp3"
+    assert enclosure.type == "audio/mpeg"
+    assert int(enclosure.length) == len(audio)
+    assert entry.itunes_duration == "428"
+    assert entry.title == "Friday, 6 November 2026"
+    assert entry.id == f"earbrief-episode-{episode_id}"
+    assert entry.published_parsed[:5] == (2026, 11, 6, 5, 30)
+
+
+def test_the_channel_is_itunes_and_blocked_from_directories(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    published(conn, config)
+
+    feed = parse(client)
+
+    assert feed.namespaces.get("itunes") == "http://www.itunes.com/dtds/podcast-1.0.dtd"
+    assert feed.feed.itunes_block == 1  # feedparser reads "Yes" as 1
+    assert feed.feed.link == f"{BASE}/"
+
+
+def test_the_base_url_comes_from_config(conn: Connection, tmp_path: Path) -> None:
+    config = WebConfig(
+        feed_token=TOKEN, public_base_url="https://elsewhere.test/", audio_dir=tmp_path
+    )
+    episode_id = published(conn, config)
+
+    with client_for(conn, config) as client:
+        (entry,) = parse(client).entries
+
+    assert entry.enclosures[0].href == f"https://elsewhere.test/audio/{episode_id}.mp3"
+
+
+@pytest.mark.anyio
+async def test_the_description_lists_the_stories_with_source_links(
+    conn: Connection, new_source: NewSource, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = await scripted_episode(conn, new_source, stories=3)
+    published(conn, config, episode_id=episode_id)
+    titles = conn.execute(
+        text("""
+            SELECT i.title FROM segments s
+            JOIN stories st ON st.id = s.story_id
+            JOIN items i ON i.id = st.canonical_item_id
+            WHERE s.episode_id = :id ORDER BY s.position
+        """),
+        {"id": episode_id},
+    ).scalars()
+
+    (entry,) = parse(client).entries
+
+    for n, title in enumerate(titles, start=1):
+        assert f"{n}. {title}" in entry.summary
+    assert entry.summary.count("<a href=") == 3
+
+
+def test_a_published_episode_whose_file_is_missing_is_left_out(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    kept = published(conn, config)
+    gone = published(conn, config, DAY - dt.timedelta(days=1))
+    PublishConfig(audio_dir=config.audio_dir).episode_path(gone).unlink()
+
+    entries = parse(client).entries
+
+    assert [e.id for e in entries] == [f"earbrief-episode-{kept}"]
+
+
+def test_the_feed_lists_the_latest_episodes_only(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    for n in range(FEED_LIMIT + 2):
+        published(conn, config, DAY - dt.timedelta(days=n), audio=b"x")
+
+    entries = parse(client).entries
+
+    assert len(entries) == FEED_LIMIT
+    assert entries[0].title == "Friday, 6 November 2026"
+
+
+def test_an_empty_feed_is_still_valid_rss(client: TestClient) -> None:
+    feed = parse(client)
+
+    assert feed.bozo == 0
+    assert feed.entries == []
+
+
+@pytest.mark.parametrize("params", [{}, {"t": ""}, {"t": "wrong"}, {"t": TOKEN[:-1]}])
+def test_without_the_token_the_feed_is_a_404(
+    conn: Connection, client: TestClient, config: WebConfig, params: dict[str, str]
+) -> None:
+    published(conn, config)
+
+    response = client.get("/feed.xml", params=params)
+
+    assert response.status_code == 404
+    assert b"earbrief-episode" not in response.content
+
+
+@pytest.mark.parametrize(
+    ("token", "base"),
+    [(None, BASE), (TOKEN, None), (None, None)],
+    ids=["no-token", "no-base", "neither"],
+)
+def test_an_unconfigured_app_serves_no_feed(
+    conn: Connection, tmp_path: Path, token: str | None, base: str | None
+) -> None:
+    config = WebConfig(feed_token=token, public_base_url=base, audio_dir=tmp_path)
+
+    with client_for(conn, config) as client:
+        for params in ({}, {"t": ""}, {"t": TOKEN}):
+            assert client.get("/feed.xml", params=params).status_code == 404
+
+
+def test_config_reads_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("FEED_TOKEN", TOKEN)
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE)
+    monkeypatch.setenv("AUDIO_DIR", str(tmp_path))
+
+    assert WebConfig.from_env() == WebConfig(
+        feed_token=TOKEN, public_base_url=BASE, audio_dir=tmp_path
+    )
+
+
+# ── Audio ──────────────────────────────────────────────────────────────────
+
+
+AUDIO = b"ID3\x03\x00" + bytes(range(256)) * 64
+
+
+def test_a_range_request_gets_206_and_exactly_those_bytes(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO)
+
+    response = client.get(f"/audio/{episode_id}.mp3", headers={"Range": "bytes=1000-4999"})
+
+    assert response.status_code == 206
+    assert response.content == AUDIO[1000:5000]
+    assert response.headers["content-range"] == f"bytes 1000-4999/{len(AUDIO)}"
+    assert response.headers["content-type"] == "audio/mpeg"
+
+
+def test_an_open_ended_and_a_suffix_range_are_served(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO)
+    url = f"/audio/{episode_id}.mp3"
+
+    tail = client.get(url, headers={"Range": f"bytes={len(AUDIO) - 10}-"})
+    suffix = client.get(url, headers={"Range": "bytes=-100"})
+
+    assert (tail.status_code, tail.content) == (206, AUDIO[-10:])
+    assert (suffix.status_code, suffix.content) == (206, AUDIO[-100:])
+
+
+def test_without_a_range_the_whole_file_is_served_as_is(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO)
+
+    response = client.get(f"/audio/{episode_id}.mp3")
+
+    assert response.status_code == 200
+    assert response.content == AUDIO
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-type"] == "audio/mpeg"
+
+
+def test_a_range_past_the_end_is_416(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO)
+
+    response = client.get(
+        f"/audio/{episode_id}.mp3", headers={"Range": f"bytes={len(AUDIO) + 10}-"}
+    )
+
+    assert response.status_code == 416
+
+
+def test_the_audio_url_in_the_feed_is_the_one_that_serves_the_file(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    published(conn, config, audio=AUDIO)
+    (entry,) = parse(client).entries
+
+    path = entry.enclosures[0].href.removeprefix(BASE)
+    response = client.get(path, headers={"Range": "bytes=0-2"})
+
+    assert (response.status_code, response.content) == (206, b"ID3")
+
+
+def test_audio_of_an_episode_that_is_not_published_is_a_404(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO, status="rendered")
+
+    assert client.get(f"/audio/{episode_id}.mp3").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "name", ["999999.mp3", "abc.mp3", "1.wav", "..%2F..%2Fetc%2Fpasswd", "1.mp3.bak"]
+)
+def test_anything_but_a_published_episode_id_is_a_404(client: TestClient, name: str) -> None:
+    assert client.get(f"/audio/{name}").status_code == 404
+
+
+def test_a_published_row_without_its_file_is_a_404(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, audio=AUDIO)
+    PublishConfig(audio_dir=config.audio_dir).episode_path(episode_id).unlink()
+
+    assert client.get(f"/audio/{episode_id}.mp3").status_code == 404

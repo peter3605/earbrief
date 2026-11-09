@@ -1,27 +1,247 @@
-"""The FastAPI application.
+"""The FastAPI application: health, the private feed, and the episode audio.
 
-``/healthz`` is here from the first commit because the deploy target needs
-something to probe before there is anything to serve. The feed and audio routes
-arrive with the stories that produce audio.
+- ``GET /healthz`` — for the deploy target to probe.
+- ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
+  published episode (the latest :data:`FEED_LIMIT`). The token is the only
+  access control (design section 12), so a missing or wrong token gets the
+  same 404 as a path that does not exist: the feed does not admit it is there.
+  An app with no token or no public base URL configured serves no feed at all
+  rather than an open one or one full of wrong links.
+- ``GET /audio/<id>.mp3`` — the published file from ``AUDIO_DIR``, as-is
+  (it starts with the ID3v2.3 tag publish wrote), with ``Range`` support.
+  Audio goes through the app rather than a direct storage URL because v1's
+  listen tracking (section 8) is built on seeing these requests.
+
+Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
+``audio_url``, so the box's hostname lives in config, not here.
 """
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import datetime as dt
+import hmac
+import logging
+import os
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from email.utils import format_datetime
+from html import escape
+from pathlib import Path
+from typing import Annotated
+from xml.etree import ElementTree as ET
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.pool import NullPool
 
 from earbrief import __version__
+from earbrief.db import database_url
+from earbrief.publish import PublishConfig, episode_title
+from earbrief.tts import DEFAULT_AUDIO_DIR
+
+log = logging.getLogger(__name__)
+
+#: How many episodes the feed lists (design section 7, stage 7).
+FEED_LIMIT = 50
+
+ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
+ET.register_namespace("itunes", ITUNES_NS)
+
+_AUDIO_NAME = re.compile(r"(\d{1,18})\.mp3")
 
 
-def create_app() -> FastAPI:
+@dataclass(frozen=True)
+class WebConfig:
+    #: The feed's secret. ``None`` means no feed is served.
+    feed_token: str | None
+    #: Where listeners reach the app, e.g. ``https://earbrief.peterho.dev``.
+    public_base_url: str | None
+    audio_dir: Path
+
+    @classmethod
+    def from_env(cls) -> WebConfig:
+        return cls(
+            feed_token=os.environ.get("FEED_TOKEN") or None,
+            public_base_url=os.environ.get("PUBLIC_BASE_URL") or None,
+            audio_dir=Path(os.environ.get("AUDIO_DIR") or DEFAULT_AUDIO_DIR),
+        )
+
+    @property
+    def serves_feed(self) -> bool:
+        return bool(self.feed_token and self.public_base_url)
+
+    def token_ok(self, token: str | None) -> bool:
+        if not (self.serves_feed and token):
+            return False
+        assert self.feed_token is not None
+        return hmac.compare_digest(token.encode(), self.feed_token.encode())
+
+    def absolute(self, path: str) -> str:
+        assert self.public_base_url is not None
+        return self.public_base_url.rstrip("/") + path
+
+
+# ── Database ───────────────────────────────────────────────────────────────
+
+
+def get_conn(request: Request) -> Iterator[Connection]:
+    """A read-only connection per request.
+
+    A dependency so tests can hand the routes their rolled-back connection
+    through ``app.dependency_overrides``.
+    """
+    engine: Engine = request.app.state.engine
+    with engine.connect() as conn:
+        yield conn
+
+
+Conn = Annotated[Connection, Depends(get_conn)]
+
+_PUBLISHED = text("""
+    SELECT id, episode_date, audio_url, duration_ms, published_at
+    FROM episodes
+    WHERE listener_id = 1 AND status = 'published' AND audio_url IS NOT NULL
+    ORDER BY episode_date DESC
+    LIMIT :limit
+""")
+
+_STORIES = text("""
+    SELECT s.episode_id, i.title, r.url
+    FROM segments s
+    JOIN stories st ON st.id = s.story_id
+    JOIN items i ON i.id = st.canonical_item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    WHERE s.episode_id = ANY(:ids) AND s.kind = 'story'
+    ORDER BY s.episode_id, s.position
+""")
+
+_IS_PUBLISHED = text("""
+    SELECT 1 FROM episodes WHERE id = :id AND status = 'published'
+""")
+
+
+# ── Feed ───────────────────────────────────────────────────────────────────
+
+
+def _sub(parent: ET.Element, tag: str, value: str | None = None, **attrs: str) -> ET.Element:
+    element = ET.SubElement(parent, tag, attrs)
+    if value is not None:
+        element.text = value
+    return element
+
+
+def _description(stories: list[tuple[str, str]]) -> str:
+    # Plain HTML in the item description; ElementTree escapes it, which is
+    # the RSS 2.0 way to carry markup (equivalent to CDATA for readers).
+    lines = [
+        f'{n}. {escape(title)} — <a href="{escape(url, quote=True)}">source</a>'
+        for n, (title, url) in enumerate(stories, start=1)
+    ]
+    return "<br/>\n".join(lines) or "Today's briefing."
+
+
+def build_feed(conn: Connection, config: WebConfig) -> bytes:
+    """The RSS document for every published episode with audio on disk."""
+    episodes = conn.execute(_PUBLISHED, {"limit": FEED_LIMIT}).mappings().all()
+    stories: dict[int, list[tuple[str, str]]] = {}
+    if episodes:
+        for row in conn.execute(_STORIES, {"ids": [e["id"] for e in episodes]}).mappings():
+            stories.setdefault(row["episode_id"], []).append((row["title"], row["url"]))
+
+    rss = ET.Element("rss", {"version": "2.0"})
+    channel = _sub(rss, "channel")
+    _sub(channel, "title", "earbrief")
+    _sub(channel, "link", config.absolute("/"))
+    _sub(channel, "description", "A private daily news briefing.")
+    _sub(channel, "language", "en")
+    _sub(channel, f"{{{ITUNES_NS}}}author", "earbrief")
+    _sub(channel, f"{{{ITUNES_NS}}}explicit", "false")
+    # Private feed: keep it out of any directory it is ever submitted to.
+    _sub(channel, f"{{{ITUNES_NS}}}block", "Yes")
+    if episodes and episodes[0]["published_at"] is not None:
+        _sub(channel, "lastBuildDate", format_datetime(episodes[0]["published_at"]))
+
+    publish = PublishConfig(audio_dir=config.audio_dir)
+    for episode in episodes:
+        path = publish.episode_path(episode["id"])
+        try:
+            length = path.stat().st_size
+        except FileNotFoundError:
+            # A published row whose file is gone would give the podcast app an
+            # enclosure that 404s. Leave it out and say so.
+            log.warning("episode %s is published but %s is missing", episode["id"], path)
+            continue
+
+        item = _sub(channel, "item")
+        _sub(item, "title", episode_title(episode["episode_date"]))
+        _sub(item, "description", _description(stories.get(episode["id"], [])))
+        _sub(item, "guid", f"earbrief-episode-{episode['id']}", isPermaLink="false")
+        published_at = episode["published_at"] or dt.datetime.combine(
+            episode["episode_date"], dt.time(), tzinfo=dt.UTC
+        )
+        _sub(item, "pubDate", format_datetime(published_at))
+        _sub(
+            item,
+            "enclosure",
+            url=config.absolute(episode["audio_url"]),
+            length=str(length),
+            type="audio/mpeg",
+        )
+        if episode["duration_ms"] is not None:
+            _sub(item, f"{{{ITUNES_NS}}}duration", str(round(episode["duration_ms"] / 1000)))
+
+    return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
+
+
+# ── App ────────────────────────────────────────────────────────────────────
+
+
+def create_app(config: WebConfig | None = None, engine: Engine | None = None) -> FastAPI:
     """Build the app.
 
     A factory rather than a module-level singleton so tests get a fresh
-    instance and so settings can be injected once there are any.
+    instance with their own config. The engine is created here but connects
+    lazily, so ``/healthz`` answers without a database.
     """
+    config = config or WebConfig.from_env()
+    if not config.serves_feed:
+        log.warning("FEED_TOKEN or PUBLIC_BASE_URL is unset: /feed.xml will 404")
+
     app = FastAPI(title="earbrief", version=__version__)
+    app.state.config = config
+    app.state.engine = engine or create_engine(database_url(), poolclass=NullPool)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
+
+    @app.get("/feed.xml", include_in_schema=False)
+    def feed(conn: Conn, t: str | None = None) -> Response:
+        if not config.token_ok(t):
+            raise HTTPException(status_code=404)
+        return Response(
+            build_feed(conn, config),
+            media_type="application/rss+xml; charset=utf-8",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+
+    @app.get("/audio/{name}", include_in_schema=False)
+    def audio(name: str, conn: Conn) -> FileResponse:
+        match = _AUDIO_NAME.fullmatch(name)
+        if match is None:
+            raise HTTPException(status_code=404)
+        episode_id = int(match.group(1))
+        if conn.execute(_IS_PUBLISHED, {"id": episode_id}).first() is None:
+            raise HTTPException(status_code=404)
+        path = PublishConfig(audio_dir=config.audio_dir).episode_path(episode_id)
+        if not path.is_file():
+            log.warning("episode %s is published but %s is missing", episode_id, path)
+            raise HTTPException(status_code=404)
+        # FileResponse answers Range with 206 and Content-Range, and sets
+        # Accept-Ranges on the full response. No long Cache-Control: a cache in
+        # front of the app would answer requests that v1 tracking needs to see.
+        return FileResponse(path, media_type="audio/mpeg")
 
     return app

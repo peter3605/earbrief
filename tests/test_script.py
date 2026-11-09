@@ -330,17 +330,31 @@ async def test_no_speculation_and_at_most_one_analysis(conn: Connection, items: 
 async def test_only_the_episode_window_is_used(conn: Connection, items: Items) -> None:
     stale = items.add(importance=5, published_at=NOON - dt.timedelta(days=3))
     tomorrow = items.add(importance=5, published_at=NOON + dt.timedelta(days=1))
-    undated = items.add(importance=5, published_at=None)  # counts from fetched_at
+    # Undated items count from fetched_at. It is pinned rather than left at
+    # now(), so the result does not depend on the day the suite runs.
+    undated = items.add(importance=5, published_at=None)
+    undated_stale = items.add(importance=5, published_at=None)
+    fetched(conn, undated, NOON)
+    fetched(conn, undated_stale, NOON - dt.timedelta(days=3))
     items.many(5)
 
-    # fetched_at is now(), so the undated item lands in today's window only.
-    today = dt.datetime.now(dt.UTC).date()
     await run(conn, FakeLLMClient([answer()]))
 
     aired = {r["item_id"] for r in segments(conn)}
     assert stale not in aired
     assert tomorrow not in aired
-    assert (undated in aired) == (today in (DAY, DAY + dt.timedelta(days=1)))
+    assert undated in aired
+    assert undated_stale not in aired
+
+
+def fetched(conn: Connection, item_id: int, at: dt.datetime) -> None:
+    conn.execute(
+        text("""
+            UPDATE raw_items r SET fetched_at = :at
+            FROM items i WHERE i.raw_item_id = r.id AND i.id = :id
+        """),
+        {"at": at, "id": item_id},
+    )
 
 
 async def test_an_item_aired_yesterday_is_not_picked_again(conn: Connection, items: Items) -> None:
