@@ -48,6 +48,13 @@ from dataclasses import dataclass, field
 import httpx
 from sqlalchemy import Connection, text
 
+from earbrief.guards import (
+    SPEND_CAP_STAGE,
+    SpendCapExceededError,
+    SpendConfig,
+    SpendGuard,
+    uncached_tts_characters,
+)
 from earbrief.ingest import IngestReport, ingest
 from earbrief.llm import LLMClient, TokenBudget
 from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
@@ -89,6 +96,7 @@ class PipelineConfig:
     script: ScriptConfig
     tts: TTSConfig
     publish: PublishConfig
+    spend: SpendConfig = field(default_factory=SpendConfig)
 
     @classmethod
     def from_env(cls) -> PipelineConfig:
@@ -97,6 +105,7 @@ class PipelineConfig:
             script=ScriptConfig.from_env(),
             tts=TTSConfig.from_env(),
             publish=PublishConfig.from_env(),
+            spend=SpendConfig.from_env(),
         )
 
 
@@ -155,6 +164,8 @@ async def run_pipeline(
 
     Raises :class:`PipelineError` when a stage fails, after checkpointing what
     that stage leaves behind (a failed script marks the episode ``failed``).
+    Before each paid stage the day's projected spend is checked, and a breach
+    raises it with ``stage`` set to ``SPEND_CAP_STAGE`` before that stage starts.
     """
     status = conn.execute(_EPISODE_STATUS, {"date": episode_date}).scalar()
     result = PipelineResult(episode_date=episode_date, started_from=status)
@@ -167,6 +178,24 @@ async def run_pipeline(
     if start != "ingest":
         log.info("run %s: episode is %s; resuming at %s", episode_date, status, start)
     todo = STAGES[STAGES.index(start) :]
+
+    spend = SpendGuard.load(
+        conn,
+        config=config.spend,
+        episode_date=episode_date,
+        tokens=tokens,
+        characters=characters,
+    )
+
+    def save() -> None:
+        spend.record(conn)
+        checkpoint()
+
+    def guard(stage: str, *, tokens: int = 0, characters: int = 0) -> None:
+        try:
+            spend.check(stage, tokens=tokens, characters=characters)
+        except SpendCapExceededError as exc:
+            raise PipelineError(SPEND_CAP_STAGE, result, exc) from exc
 
     if "ingest" in todo:
         result.sync = sync_sources(conn, sources)
@@ -188,14 +217,16 @@ async def run_pipeline(
         )
 
     if "normalize" in todo:
+        guard("normalize", tokens=config.spend.normalize_tokens)
         result.normalize = await normalize(
-            conn, llm, config=config.normalize, budget=tokens, on_batch=checkpoint
+            conn, llm, config=config.normalize, budget=tokens, on_batch=save
         )
         result.stages_run.append("normalize")
-        checkpoint()
+        save()
         log.info("normalize: %d items written", result.normalize.written)
 
     if "script" in todo:
+        guard("script", tokens=config.spend.script_tokens)
         result.script = ScriptReport()
         try:
             await script(
@@ -207,12 +238,16 @@ async def run_pipeline(
                 report=result.script,
             )
         except ScriptError as exc:
-            checkpoint()  # keeps the 'failed' status and any stories made
+            save()  # keeps the 'failed' status and any stories made
             raise PipelineError("script", result, exc) from exc
         result.stages_run.append("script")
-        checkpoint()
+        save()
 
     if "tts" in todo:
+        guard(
+            "tts",
+            characters=uncached_tts_characters(conn, episode_date=episode_date, config=config.tts),
+        )
         result.tts = TTSReport()
         try:
             await tts(
@@ -224,9 +259,10 @@ async def run_pipeline(
                 report=result.tts,
             )
         except TTSError as exc:
+            save()  # the stage writes nothing when it fails, but the characters are paid for
             raise PipelineError("tts", result, exc) from exc
         result.stages_run.append("tts")
-        checkpoint()
+        save()
 
     result.publish = PublishReport()
     try:
@@ -234,5 +270,7 @@ async def run_pipeline(
     except PublishError as exc:
         raise PipelineError("publish", result, exc) from exc
     result.stages_run.append("publish")
+    spend.record(conn)
+    spend.write_episode_cost(conn)
     checkpoint()
     return result

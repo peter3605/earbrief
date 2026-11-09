@@ -219,6 +219,36 @@ uv run pytest tests/test_web.py
 | `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 
+### Alarms: spend cap and missed publish
+
+`src/earbrief/guards.py` holds both alarms from design section 11.
+
+Before each paid stage (normalize, script, TTS) the run adds that stage's estimate
+to the day's spend so far. If the total is over the cap, the run stops before the
+stage, exits 1 and sends a push notification. The day's usage is stored in
+`daily_spend`, so retries count against the same cap, and the total is written to
+`episodes.cost_cents` at publish.
+
+The missed-publish check needs a scheduler entry at 06:00 alongside the run:
+
+```sh
+python -m earbrief.guards check-published   # --date YYYY-MM-DD, default today (UTC)
+```
+
+It sends one notification unless the day's episode is `published`. It exits 0 when
+it ran, 1 when the alert could not be delivered or the database could not be read,
+and 2 when `NTFY_TOPIC` is unset.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
+| `LLM_CENTS_PER_MILLION_TOKENS` | `200` | Placeholder until a live provider is chosen |
+| `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Placeholder until a live provider is chosen |
+| `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
+| `NTFY_SERVER` | `https://ntfy.sh` | The ntfy server |
+
+To receive alerts, install the ntfy app and subscribe to the topic.
+
 ### Production database (RDS)
 
 Production runs on Postgres 18 on RDS. The app's own login cannot

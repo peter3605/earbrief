@@ -71,14 +71,14 @@ def conn(engine: Engine) -> Iterator[Connection]:
     ``sources sync`` and real runs have put there, and tests that assert
     "ingest loaded exactly these sources" would otherwise see them too.
     TRUNCATE is transactional in Postgres, so the rollback puts it all back.
-    CASCADE reaches every table that hangs off ``sources``. ``normalize_cache``
-    and ``episodes`` hang off nothing, so they are named. A cached extraction
+    CASCADE reaches every table that hangs off ``sources``. ``normalize_cache``,
+    ``episodes`` and ``daily_spend`` hang off nothing, so they are named. A cached extraction
     from a local run must not turn a test's expected model call into a cache
     hit, and a local episode must not collide with a test's episode date.
     """
     connection = engine.connect()
     transaction = connection.begin()
-    connection.execute(text("TRUNCATE sources, normalize_cache, episodes CASCADE"))
+    connection.execute(text("TRUNCATE sources, normalize_cache, episodes, daily_spend CASCADE"))
     try:
         yield connection
     finally:

@@ -28,6 +28,7 @@ V0_TABLES = frozenset(
         "story_items",
         "episodes",
         "segments",
+        "daily_spend",
     }
 )
 

@@ -33,6 +33,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief import llm, normalize, script, tts
 from earbrief.db import database_url
+from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
 from earbrief.sources import SourceConfigError, SourceSpec, load_sources
 from earbrief.worker.pipeline import (
@@ -169,6 +170,8 @@ async def _main(episode_date: dt.date) -> int:
                     )
                 except PipelineError as exc:
                     print(f"{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
+                    if exc.stage == SPEND_CAP_STAGE:
+                        await alert_best_effort(http, str(exc), title="earbrief: spend cap reached")
                     return 1
     except OperationalError as exc:
         print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
