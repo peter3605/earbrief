@@ -195,7 +195,7 @@ async def test_a_run_takes_the_feed_to_a_published_episode(
     first = await run(conn, config, Checkpoints(conn))
 
     assert first.result.started_from is None
-    assert first.result.stages_run == ["ingest", "normalize", "script", "tts", "publish"]
+    assert first.result.stages_run == ["ingest", "normalize", "cluster", "script", "tts", "publish"]
     assert len(first.feed.requests) == 1
     assert first.feed.requests[0].url == FEED_URL
     (episode,) = episodes(conn)
@@ -322,7 +322,7 @@ async def test_a_day_with_nothing_eligible_fails_and_keeps_the_failure(
     checkpoints.kill()  # the failure was checkpointed before the error escaped
 
     assert raised.value.stage == "script"
-    assert raised.value.result.stages_run == ["ingest", "normalize"]
+    assert raised.value.result.stages_run == ["ingest", "normalize", "cluster"]
     assert [e["status"] for e in episodes(conn)] == ["failed"]
 
 

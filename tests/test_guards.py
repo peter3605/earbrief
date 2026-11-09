@@ -91,7 +91,7 @@ async def test_the_cap_stops_a_run_before_script(conn: Connection, config: Pipel
     error = await halted(conn, replace(config, spend=spend))
 
     assert error.stage == SPEND_CAP_STAGE
-    assert error.result.stages_run == ["ingest", "normalize"]
+    assert error.result.stages_run == ["ingest", "normalize", "cluster"]
     assert error.result.script is None
     assert episodes(conn) == []
 
@@ -105,7 +105,7 @@ async def test_the_cap_stops_a_run_before_tts(conn: Connection, config: Pipeline
     error = await halted(conn, replace(config, spend=spend), client)
 
     assert error.stage == SPEND_CAP_STAGE
-    assert error.result.stages_run == ["ingest", "normalize", "script"]
+    assert error.result.stages_run == ["ingest", "normalize", "cluster", "script"]
     assert client.requests == [], "the halted run paid for audio"
     assert [e["status"] for e in episodes(conn)] == ["scripted"]
 

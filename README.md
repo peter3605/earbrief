@@ -117,6 +117,32 @@ There is deliberately no default provider. Falling back to the fake would
 publish a fabricated episode, and falling back to a live provider would spend
 money nobody approved.
 
+### Stage 3: cluster
+
+`src/earbrief/cluster.py` groups the items from the 48 hours ending at the close
+of the episode date (UTC) into `stories`.
+
+```sh
+uv run python -m earbrief.cluster --date 2026-11-08
+uv run pytest tests/test_cluster.py
+```
+
+- **Greedy, oldest first.** An item joins the most similar story in the window
+  at or above `CLUSTER_THRESHOLD`, or starts a new one.
+- **`independent_source_count`** is the number of distinct originating outlets:
+  an item's `cites_source` if it has one, otherwise its own source. Two outlets
+  repeating one report count once.
+- **Canonical item** is the highest `trust_score`, then the longest summary.
+- **Follow-ups.** A new story similar to one last seen in the 7 days before the
+  window gets it as `parent_story_id`.
+- Each run logs the distribution of best-match similarities, for tuning the
+  threshold. A re-run changes nothing, because items already in a story are
+  skipped.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLUSTER_THRESHOLD` | `0.82` | Cosine similarity needed to join a story or link a parent |
+
 ### Stage 5: script
 
 `src/earbrief/script.py` writes one episode's script into `segments`: an open,
@@ -128,12 +154,11 @@ LLM_PROVIDER=fake uv run python -m earbrief.script --date 2026-11-08
 uv run pytest tests/test_script.py
 ```
 
-- **Selection (v0, no ranking).** Items from the 48 hours ending at the close
-  of the episode date (UTC). The top 7 by `importance` are taken, after
-  dropping near-duplicate titles, `speculation`, any second `analysis`, and
-  anything an episode in the past week already aired.
-- **One story per item.** Clustering (EAR-19) is not built yet, so each picked
-  item gets its own `stories` row, reused on a re-run. EAR-19 replaces this.
+- **Selection (v0, no ranking).** Stories from stage 3 last seen in the 48 hours
+  ending at the close of the episode date (UTC). The top 7 by their canonical
+  item's `importance` are taken, after dropping `speculation`, any second
+  `analysis`, and anything an episode in the past week already aired. Run the
+  cluster stage first when running this on its own.
 - **One call.** The prompt is the factual rules in the module plus
   `prompts/voice.md`, read on every run, so the voice changes without a
   deploy. The reply is validated outside the model. A segment with a bad

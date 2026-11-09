@@ -29,9 +29,8 @@ run behaves when it is repeated or killed:
   there are, from one up). Only a day with nothing eligible, or a script that
   fails twice, ends without an episode, and then the episode is ``failed``.
 
-Cluster and rank are named here because the design orders them, but they are
-not built yet: the script stage does v0's selection itself, and clustering
-lands with EAR-19. A run reports them as skipped, not as run.
+Rank is named here because the design orders it, but it is not built yet: the
+script stage does v0's selection itself. A run reports it as skipped, not as run.
 
 As with the stages, the caller owns the connection. Every client (LLM, TTS,
 HTTP) is passed in, which is what lets the tests bind fakes and what makes the
@@ -48,6 +47,7 @@ from dataclasses import dataclass, field
 import httpx
 from sqlalchemy import Connection, text
 
+from earbrief.cluster import ClusterConfig, ClusterReport, cluster
 from earbrief.guards import (
     SPEND_CAP_STAGE,
     SpendCapExceededError,
@@ -97,6 +97,7 @@ class PipelineConfig:
     tts: TTSConfig
     publish: PublishConfig
     spend: SpendConfig = field(default_factory=SpendConfig)
+    cluster: ClusterConfig = field(default_factory=ClusterConfig)
 
     @classmethod
     def from_env(cls) -> PipelineConfig:
@@ -106,6 +107,7 @@ class PipelineConfig:
             tts=TTSConfig.from_env(),
             publish=PublishConfig.from_env(),
             spend=SpendConfig.from_env(),
+            cluster=ClusterConfig.from_env(),
         )
 
 
@@ -120,6 +122,7 @@ class PipelineResult:
     sync: SyncReport | None = None
     ingest: IngestReport | None = None
     normalize: NormalizeReport | None = None
+    cluster: ClusterReport | None = None
     script: ScriptReport | None = None
     tts: TTSReport | None = None
     publish: PublishReport | None = None
@@ -225,6 +228,16 @@ async def run_pipeline(
         save()
         log.info("normalize: %d items written", result.normalize.written)
 
+    if "cluster" in todo:
+        result.cluster = cluster(conn, episode_date=episode_date, config=config.cluster)
+        result.stages_run.append("cluster")
+        checkpoint()
+        log.info(
+            "cluster: %d new stories, %d items joined existing ones",
+            result.cluster.stories_created,
+            result.cluster.items_joined,
+        )
+
     if "script" in todo:
         guard("script", tokens=config.spend.script_tokens)
         result.script = ScriptReport()
@@ -238,7 +251,7 @@ async def run_pipeline(
                 report=result.script,
             )
         except ScriptError as exc:
-            save()  # keeps the 'failed' status and any stories made
+            save()  # keeps the 'failed' status
             raise PipelineError("script", result, exc) from exc
         result.stages_run.append("script")
         save()

@@ -66,6 +66,11 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
             f"normalize: {result.normalize.written} items "
             f"({result.normalize.cache_hits} from cache)"
         )
+    if result.cluster is not None:
+        lines.append(
+            f"cluster: {result.cluster.stories_created} new stories, "
+            f"{result.cluster.items_joined} items joined existing ones"
+        )
     if result.script is not None:
         lines.append(
             f"script: episode {result.script.episode_id}, "

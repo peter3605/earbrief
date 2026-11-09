@@ -6,15 +6,11 @@ its own ``segments`` row, so TTS and listening data can work per segment later.
 
 v0 cuts this down, per section 15:
 
-- **No ranking.** Take the top items by ``importance`` from the episode's
-  window and drop near-duplicate titles. Two hard rules from section 3 are
-  cheap enough to apply now because ``claim_type`` already exists: no
-  ``speculation``, and at most one ``analysis``. Items an earlier episode
+- **No ranking.** Take the top stories from the cluster stage by their canonical
+  item's ``importance``, in the episode's window. Two hard rules from section 3
+  are cheap enough to apply now because ``claim_type`` already exists: no
+  ``speculation``, and at most one ``analysis``. Stories an earlier episode
   already aired are skipped.
-- **One story per item.** Clustering (EAR-19) does not exist yet, but
-  ``segments.story_id`` must point at a story. Each selected item gets a story
-  of its own, reused if it already has one. EAR-19 replaces this with real
-  clusters.
 - **One script call, no judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
   dropped. A draft left with fewer than five segments (or, on a thin day, fewer
@@ -22,8 +18,8 @@ v0 cuts this down, per section 15:
   that also fails, the episode is marked ``failed`` and nothing is written
   ("no garbage episodes", section 11).
 - **A thin day is a short episode.** Five to seven stories is the aim, but
-  fewer than five eligible items gives a shorter episode, never a failed run
-  (section 11). Only a day with no eligible item at all has no episode.
+  fewer than five eligible stories gives a shorter episode, never a failed run
+  (section 11). Only a day with no eligible story at all has no episode.
 
 The prompt's factual rules are in this module and the voice is in
 ``prompts/voice.md``, read on every run. That way the voice can change without
@@ -77,14 +73,11 @@ MAX_SEGMENT_SECONDS = 95
 #: Speaking rate used to estimate the open and sign-off, which the model does
 #: not time. 150 words a minute is a normal broadcast pace.
 WORDS_PER_SECOND = 2.5
-#: Candidates read from the database before dedup and the policy rules. Far
-#: more than seven so that duplicates and skipped items cannot leave the
-#: episode short, and still only titles and summaries, never vectors.
+#: Candidates read from the database before the policy rules. Far more than
+#: seven so that skipped stories cannot leave the episode short, and still only
+#: titles and summaries, never vectors.
 CANDIDATE_POOL = 200
-#: Two titles are near-duplicates at or above this Jaccard similarity of their
-#: content words.
-DUPLICATE_THRESHOLD = 0.6
-#: An item aired in an episode up to this many days earlier is not picked again.
+#: A story aired in an episode up to this many days earlier is not picked again.
 AIRED_LOOKBACK_DAYS = 7
 #: The two episode statuses after scripting. A script cannot be replaced once
 #: its audio exists.
@@ -144,9 +137,12 @@ class ScriptConfig:
 
 @dataclass(frozen=True)
 class Pick:
-    """A selected item, carrying what the prompt needs and nothing heavier."""
+    """A selected story, carrying what the prompt needs and nothing heavier.
 
-    item_id: int
+    The text fields are those of the story's canonical item.
+    """
+
+    story_id: int
     title: str
     summary: str
     entities: list[dict[str, str]]
@@ -174,7 +170,6 @@ class Draft:
 class ScriptReport:
     episode_id: int | None = None
     picked: int = 0
-    stories_created: int = 0
     completions: int = 0
     #: Story segments a reply contained that validation threw out, over all attempts.
     dropped_segments: int = 0
@@ -186,7 +181,7 @@ class ScriptError(RuntimeError):
 
 
 class NotEnoughStoriesError(ScriptError):
-    """No eligible item in the window, so no episode. No model call was made."""
+    """No eligible story in the window, so no episode. No model call was made."""
 
 
 class EpisodeLockedError(ScriptError):
@@ -195,70 +190,9 @@ class EpisodeLockedError(ScriptError):
 
 # ── Selection ──────────────────────────────────────────────────────────────
 
-_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "by",
-        "for",
-        "from",
-        "has",
-        "have",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "of",
-        "on",
-        "or",
-        "over",
-        "says",
-        "said",
-        "than",
-        "that",
-        "the",
-        "their",
-        "this",
-        "to",
-        "up",
-        "was",
-        "were",
-        "will",
-        "with",
-        "after",
-        "amid",
-        "new",
-    }
-)
-_WORD = re.compile(r"[a-z0-9]+")
-
-
-def title_words(title: str) -> frozenset[str]:
-    """The content words of a title, lowercased."""
-    return frozenset(w for w in _WORD.findall(title.lower()) if w not in _STOPWORDS)
-
-
-def near_duplicate(a: str, b: str) -> bool:
-    """Whether two titles describe the same story, judged by their words.
-
-    Jaccard similarity on content words. It catches the same wire story under
-    two outlets' headlines without needing embeddings. Clustering (EAR-19) does
-    this properly.
-    """
-    wa, wb = title_words(a), title_words(b)
-    if not wa or not wb:
-        return a.strip().lower() == b.strip().lower()
-    return len(wa & wb) / len(wa | wb) >= DUPLICATE_THRESHOLD
-
 
 def select(candidates: Sequence[Pick], limit: int = MAX_SEGMENTS) -> list[Pick]:
-    """Up to ``limit`` picks in candidate order: no near-duplicates, one analysis.
+    """Up to ``limit`` picks in candidate order, with at most one analysis.
 
     ``candidates`` arrive best first and with speculation already excluded.
     """
@@ -268,8 +202,6 @@ def select(candidates: Sequence[Pick], limit: int = MAX_SEGMENTS) -> list[Pick]:
             break
         if candidate.claim_type == "analysis" and any(p.claim_type == "analysis" for p in picks):
             continue
-        if any(near_duplicate(candidate.title, p.title) for p in picks):
-            continue
         picks.append(candidate)
     return picks
 
@@ -277,8 +209,8 @@ def select(candidates: Sequence[Pick], limit: int = MAX_SEGMENTS) -> list[Pick]:
 def window(episode_date: dt.date) -> tuple[dt.datetime, dt.datetime]:
     """The 48 hours of news an episode draws on: the day before, and the day itself.
 
-    Matches clustering's rolling 48-hour window (section 7, stage 3). Items an
-    earlier episode already aired are excluded separately, so the overlap
+    This is also clustering's rolling 48-hour window (section 7, stage 3). Stories
+    an earlier episode already aired are excluded separately, so the overlap
     between consecutive days does not repeat a story.
     """
     end = dt.datetime.combine(episode_date + dt.timedelta(days=1), dt.time(), dt.UTC)
@@ -369,16 +301,14 @@ def spoken_seconds(script_text: str) -> int:
 # ── Prompt ─────────────────────────────────────────────────────────────────
 
 
-def build_prompt(
-    episode_date: dt.date, length_budget_s: int, stories: Sequence[tuple[int, Pick]]
-) -> str:
+def build_prompt(episode_date: dt.date, length_budget_s: int, stories: Sequence[Pick]) -> str:
     return json.dumps(
         {
             "date": episode_date.isoformat(),
             "length_budget_s": length_budget_s,
             "stories": [
                 {
-                    "story_id": story_id,
+                    "story_id": pick.story_id,
                     "title": pick.title,
                     "summary": pick.summary,
                     "entities": pick.entities,
@@ -386,7 +316,7 @@ def build_prompt(
                     "source": pick.source,
                     "cites_source": pick.cites_source,
                 }
-                for story_id, pick in stories
+                for pick in stories
             ],
         },
         ensure_ascii=False,
@@ -400,25 +330,25 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 
 # ── Database ───────────────────────────────────────────────────────────────
 
-# Best first. A raw item with no published_at counts from when it was fetched.
+# Best first.
 _SELECT_CANDIDATES = text("""
-    SELECT i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
+    SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, s.name AS source
-    FROM items i
+    FROM stories st
+    JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
-    WHERE COALESCE(r.published_at, r.fetched_at) >= :start
-      AND COALESCE(r.published_at, r.fetched_at) < :end
+    WHERE st.last_seen_at >= :start
+      AND st.last_seen_at < :end
       AND i.claim_type <> 'speculation'
       AND NOT EXISTS (
             SELECT 1
-            FROM story_items si
-            JOIN segments g ON g.story_id = si.story_id
+            FROM segments g
             JOIN episodes e ON e.id = g.episode_id
-            WHERE si.item_id = i.id
+            WHERE g.story_id = st.id
               AND e.episode_date < :date
               AND e.episode_date >= :aired_since)
-    ORDER BY i.importance DESC, COALESCE(r.published_at, r.fetched_at) DESC, i.id DESC
+    ORDER BY i.importance DESC, st.last_seen_at DESC, st.id DESC
     LIMIT :pool
 """)
 
@@ -426,28 +356,6 @@ _UPSERT_EPISODE = text("""
     INSERT INTO episodes (episode_date, status) VALUES (:date, 'pending')
     ON CONFLICT (listener_id, episode_date) DO UPDATE SET status = episodes.status
     RETURNING id, status
-""")
-
-_EXISTING_STORY = text("""
-    SELECT id FROM stories WHERE canonical_item_id = :item_id ORDER BY id LIMIT 1
-""")
-
-# The embedding is copied in SQL, so the vector is never read into Python.
-_INSERT_STORY = text("""
-    INSERT INTO stories (canonical_item_id, first_seen_at, last_seen_at,
-                         independent_source_count, max_trust, embedding)
-    SELECT i.id, COALESCE(r.published_at, r.fetched_at),
-           COALESCE(r.published_at, r.fetched_at), 1, s.trust_score, i.embedding
-    FROM items i
-    JOIN raw_items r ON r.id = i.raw_item_id
-    JOIN sources s ON s.id = r.source_id
-    WHERE i.id = :item_id
-    RETURNING id
-""")
-
-_LINK_STORY = text("""
-    INSERT INTO story_items (story_id, item_id) VALUES (:story_id, :item_id)
-    ON CONFLICT DO NOTHING
 """)
 
 _INSERT_SEGMENT = text("""
@@ -469,15 +377,6 @@ def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
         },
     ).mappings()
     return [Pick(**row) for row in rows]
-
-
-def _story_for(conn: Connection, item_id: int, report: ScriptReport) -> int:
-    story_id = conn.execute(_EXISTING_STORY, {"item_id": item_id}).scalar()
-    if story_id is None:
-        story_id = conn.execute(_INSERT_STORY, {"item_id": item_id}).scalar_one()
-        report.stories_created += 1
-    conn.execute(_LINK_STORY, {"story_id": story_id, "item_id": item_id})
-    return story_id
 
 
 def _write(conn: Connection, episode_id: int, draft: Draft) -> int:
@@ -566,14 +465,13 @@ async def script(
     report.picked = len(picks)
     if not picks:
         _mark_failed(conn, episode_id)
-        raise NotEnoughStoriesError(f"no eligible items for {episode_date}; no episode")
+        raise NotEnoughStoriesError(f"no eligible stories for {episode_date}; no episode")
     if len(picks) < MIN_SEGMENTS:
-        log.info("script: only %d eligible items; a short episode", len(picks))
+        log.info("script: only %d eligible stories; a short episode", len(picks))
 
-    stories = [(_story_for(conn, p.item_id, report), p) for p in picks]
-    sent = [story_id for story_id, _ in stories]
+    sent = [p.story_id for p in picks]
     system = config.system_prompt()
-    prompt = build_prompt(episode_date, config.length_budget_s, stories)
+    prompt = build_prompt(episode_date, config.length_budget_s, picks)
 
     try:
         draft = await _ask(client, config, budget, system, prompt, sent, report)
@@ -638,9 +536,8 @@ def _connect() -> Iterator[Connection]:
 
 def _summary(report: ScriptReport, budget: TokenBudget) -> str:
     return (
-        f"episode {report.episode_id}: {report.picked} stories picked "
-        f"({report.stories_created} new), {report.segments_written} segments written, "
-        f"{report.dropped_segments} dropped\n"
+        f"episode {report.episode_id}: {report.picked} stories picked, "
+        f"{report.segments_written} segments written, {report.dropped_segments} dropped\n"
         f"{report.completions} completions, {budget.used} of {budget.limit} tokens"
     )
 
@@ -665,7 +562,7 @@ async def _main(episode_date: dt.date) -> int:
                     report=report,
                 )
             except ScriptError as exc:
-                conn.commit()  # keeps the 'failed' status and any stories made
+                conn.commit()  # keeps the 'failed' status
                 print(f"{exc}\n{_summary(report, budget)}", file=sys.stderr)
                 return 1
             conn.commit()

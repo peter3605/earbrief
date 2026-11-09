@@ -24,6 +24,7 @@ import pytest
 from sqlalchemy import Connection, text
 
 from conftest import NewSource
+from earbrief.cluster import cluster
 from earbrief.llm import OfflineLLMClient, TokenBudget
 from earbrief.script import RESPONDERS, script
 from earbrief.tts import (
@@ -75,6 +76,7 @@ def ffprobe(path: Path) -> dict[str, Any]:
 
 async def scripted_episode(conn: Connection, new_source: NewSource, stories: int = 6) -> int:
     Items(conn, new_source()).many(stories)
+    cluster(conn, episode_date=DAY)
     report = await script(
         conn,
         OfflineLLMClient(RESPONDERS),

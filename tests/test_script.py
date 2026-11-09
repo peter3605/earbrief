@@ -18,6 +18,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
+from earbrief.cluster import cluster
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import (
     MAX_SEGMENT_SECONDS,
@@ -32,7 +33,6 @@ from earbrief.script import (
     ScriptError,
     ScriptReport,
     main,
-    near_duplicate,
     parse_reply,
     prompt_payload,
     script,
@@ -47,7 +47,6 @@ NOON = dt.datetime(2026, 11, 8, 12, tzinfo=dt.UTC)
 VOICE = Path(__file__).resolve().parents[1] / "prompts" / "voice.md"
 CONFIG = ScriptConfig(model="large", length_budget_s=420, voice_path=VOICE)
 
-# Distinct enough that no two are near-duplicates of each other.
 TOPICS = [
     "Senate passes transit funding bill",
     "Ravens beat Steelers in overtime",
@@ -78,7 +77,9 @@ class Items:
         claim_type: str = "reported_fact",
         published_at: dt.datetime | None = NOON,
         cites_source: str | None = None,
+        axis: int | None = None,
     ) -> int:
+        """Insert an item. Items cluster together only if given the same ``axis``."""
         self.n += 1
         raw_id = self.conn.execute(
             text("""
@@ -103,7 +104,9 @@ class Items:
                 VALUES (:raw_id, :title, :summary, '{general}',
                         '[{"name": "Somewhere", "type": "place"}]', 'news', :claim_type,
                         :cites_source, :importance,
-                        array_fill(0.1::real, ARRAY[1536])::vector, 'test')
+                        (SELECT array_agg(CASE WHEN g = :axis THEN 1.0 ELSE 0.0 END
+                                          ORDER BY g)::real[]::vector
+                         FROM generate_series(1, 1536) g), 'test')
                 RETURNING id
             """),
             {
@@ -113,6 +116,7 @@ class Items:
                 "claim_type": claim_type,
                 "cites_source": cites_source,
                 "importance": importance,
+                "axis": axis if axis is not None else self.n,
             },
         ).scalar_one()
 
@@ -160,6 +164,7 @@ async def run(
     tokens: TokenBudget | None = None,
     report: ScriptReport | None = None,
 ) -> ScriptReport:
+    cluster(conn, episode_date=date)
     return await script(
         conn,
         client,
@@ -225,22 +230,20 @@ async def test_takes_the_top_seven_by_importance(conn: Connection, items: Items)
     assert not aired & set(low)
 
 
-async def test_one_story_per_item_is_created_and_reused(conn: Connection, items: Items) -> None:
-    ids = items.many(5)
+async def test_items_of_one_story_air_once_as_its_canonical_item(
+    conn: Connection, new_source: NewSource, items: Items
+) -> None:
+    wire = Items(conn, new_source("Reuters", trust_score=0.95))
+    wire.n = 100  # keeps its external ids and axes clear of ``items``
+    items.add("Fed raises interest rates", axis=1000)
+    canonical = wire.add("Federal Reserve raises rates", axis=1000)
+    items.add("Ravens beat Steelers", axis=1001)
 
-    first = await run(conn, FakeLLMClient([answer()]))
-    second = await run(conn, FakeLLMClient([answer()]))
+    await run(conn, FakeLLMClient([answer()]))
 
-    assert first.stories_created == 5
-    assert second.stories_created == 0
-    links = conn.execute(
-        text("""
-            SELECT st.canonical_item_id, si.item_id, st.independent_source_count, st.max_trust
-            FROM stories st JOIN story_items si ON si.story_id = st.id
-        """)
-    ).all()
-    assert sorted(row[0] for row in links) == sorted(ids)
-    assert all(row[0] == row[1] and row[2] == 1 and float(row[3]) == 0.8 for row in links)
+    aired = [r["item_id"] for r in segments(conn) if r["kind"] == "story"]
+    assert len(aired) == 2
+    assert canonical in aired
 
 
 async def test_a_rerun_replaces_the_script(conn: Connection, items: Items) -> None:
@@ -286,6 +289,7 @@ async def test_the_voice_guide_is_read_at_run_time(
     voice = tmp_path / "voice.md"
     voice.write_text("Speak like a lighthouse keeper.")
     client = FakeLLMClient([answer()])
+    cluster(conn, episode_date=DAY)
 
     await script(
         conn,
@@ -299,18 +303,6 @@ async def test_the_voice_guide_is_read_at_run_time(
 
 
 # ── Selection ──────────────────────────────────────────────────────────────
-
-
-async def test_near_duplicate_titles_air_once(conn: Connection, items: Items) -> None:
-    kept = items.add("Fed raises interest rates by a quarter point", importance=5)
-    dup = items.add("Fed raises rates by a quarter point", importance=4)
-    items.many(5)
-
-    await run(conn, FakeLLMClient([answer()]))
-
-    aired = {r["item_id"] for r in segments(conn)}
-    assert kept in aired
-    assert dup not in aired
 
 
 async def test_no_speculation_and_at_most_one_analysis(conn: Connection, items: Items) -> None:
@@ -592,28 +584,14 @@ def test_parse_reply_accepts_a_fenced_reply_and_the_range_edges() -> None:
     assert draft is not None and dropped == 0
 
 
-@pytest.mark.parametrize(
-    ("a", "b", "expected"),
-    [
-        ("Fed raises interest rates by a quarter point", "Fed raises rates by quarter point", True),
-        ("Ravens beat Steelers 24-17", "Ravens beat the Steelers, 24-17", True),
-        ("Apple unveils new iPhone", "Microsoft unveils new Surface", False),
-        ("Senate passes transit bill", "House passes farm bill", False),
-        ("The", "the", True),
-    ],
-)
-def test_near_duplicate(a: str, b: str, expected: bool) -> None:
-    assert near_duplicate(a, b) is expected
-
-
-def pick(item_id: int, title: str, claim_type: str = "reported_fact") -> Pick:
-    return Pick(item_id, title, "s", [], claim_type, None, 3, "src")
+def pick(story_id: int, title: str, claim_type: str = "reported_fact") -> Pick:
+    return Pick(story_id, title, "s", [], claim_type, None, 3, "src")
 
 
 def test_select_caps_at_seven_and_keeps_order() -> None:
     picks = select([pick(i, t) for i, t in enumerate(TOPICS)])
 
-    assert [p.item_id for p in picks] == list(range(MAX_SEGMENTS))
+    assert [p.story_id for p in picks] == list(range(MAX_SEGMENTS))
 
 
 def test_window_is_the_day_before_and_the_day_itself() -> None:
