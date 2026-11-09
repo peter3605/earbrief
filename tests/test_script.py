@@ -10,7 +10,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 from collections.abc import Callable
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +19,6 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
 from earbrief.cluster import cluster
-from earbrief.eligibility import select
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import (
     MAX_SEGMENT_SECONDS,
@@ -30,7 +28,6 @@ from earbrief.script import (
     RESPONDERS,
     EpisodeLockedError,
     NotEnoughStoriesError,
-    Pick,
     ScriptConfig,
     ScriptError,
     ScriptReport,
@@ -230,6 +227,16 @@ async def test_takes_the_top_seven_by_importance(conn: Connection, items: Items)
     aired = {r["item_id"] for r in segments(conn) if r["kind"] == "story"}
     assert aired == set(high)
     assert not aired & set(low)
+
+
+async def test_story_segments_record_their_predicted_score(conn: Connection, items: Items) -> None:
+    items.many(5)
+
+    await run(conn, FakeLLMClient([answer()]))
+
+    rows = conn.execute(text("SELECT kind, predicted_score FROM segments ORDER BY position")).all()
+    assert all((score is None) == (kind != "story") for kind, score in rows)
+    assert any(score is not None and score > 0 for _, score in rows)
 
 
 async def test_items_of_one_story_air_once_as_its_canonical_item(
@@ -585,30 +592,6 @@ def test_parse_reply_accepts_a_fenced_reply_and_the_range_edges() -> None:
     draft, dropped = parse_reply(f"```json\n{reply(segs)}\n```", SENT)
 
     assert draft is not None and dropped == 0
-
-
-def pick(story_id: int, title: str, claim_type: str = "reported_fact") -> Pick:
-    return Pick(
-        story_id=story_id,
-        claim_type=claim_type,
-        independent_source_count=2,
-        max_trust=Decimal("0.90"),
-        parent_story_id=None,
-        last_seen_at=NOON,
-        last_aired_on=None,
-        title=title,
-        summary="s",
-        entities=[],
-        cites_source=None,
-        importance=3,
-        source="src",
-    )
-
-
-def test_select_caps_at_seven_and_keeps_order() -> None:
-    picks = select([pick(i, t) for i, t in enumerate(TOPICS)], DAY, MAX_SEGMENTS)
-
-    assert [p.story_id for p in picks] == list(range(MAX_SEGMENTS))
 
 
 def test_window_is_the_day_before_and_the_day_itself() -> None:

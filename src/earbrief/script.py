@@ -6,9 +6,8 @@ its own ``segments`` row, so TTS and listening data can work per segment later.
 
 v0 cuts this down, per section 15:
 
-- **No ranking.** Take the top stories from the cluster stage by their canonical
-  item's ``importance``, in the episode's window, among those the credibility
-  rules in :mod:`earbrief.eligibility` allow.
+- **Selection is** :mod:`earbrief.rank`, over every story in the episode's
+  window. There is no profile yet, so it ranks without the similarity term.
 - **One script call, no judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
   dropped. A draft left with fewer than five segments (or, on a thin day, fewer
@@ -36,7 +35,7 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +47,6 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
-from earbrief.eligibility import Story, select
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -57,6 +55,8 @@ from earbrief.llm import (
     TokenBudget,
     client_from_env,
 )
+from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
+from earbrief.rank import Candidate, load_config, select
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +117,7 @@ class ScriptConfig:
     model: str
     length_budget_s: int
     voice_path: Path
+    ranking_path: Path = DEFAULT_RANKING_PATH
 
     @classmethod
     def from_env(cls) -> ScriptConfig:
@@ -124,6 +125,7 @@ class ScriptConfig:
             model=os.environ.get("SCRIPT_MODEL") or "large",
             length_budget_s=int(os.environ.get("SCRIPT_LENGTH_S") or 420),
             voice_path=Path(os.environ.get("SCRIPT_VOICE_PATH") or DEFAULT_VOICE_PATH),
+            ranking_path=Path(os.environ.get("RANKING_CONFIG_PATH") or DEFAULT_RANKING_PATH),
         )
 
     def system_prompt(self) -> str:
@@ -132,8 +134,8 @@ class ScriptConfig:
 
 
 @dataclass(frozen=True)
-class Pick(Story):
-    """A selected story, carrying what the prompt needs and nothing heavier.
+class Pick(Candidate):
+    """A candidate story, with what the prompt needs.
 
     The text fields are those of the story's canonical item.
     """
@@ -142,7 +144,6 @@ class Pick(Story):
     summary: str
     entities: list[dict[str, str]]
     cites_source: str | None
-    importance: int
     source: str
 
 
@@ -313,7 +314,8 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # Best first.
 _SELECT_CANDIDATES = text("""
     SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
-           i.cites_source, i.importance, s.name AS source,
+           i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
+           s.name AS source,
            st.independent_source_count, st.max_trust, st.parent_story_id, st.last_seen_at,
            (SELECT max(e.episode_date)
             FROM segments g
@@ -335,8 +337,10 @@ _UPSERT_EPISODE = text("""
 """)
 
 _INSERT_SEGMENT = text("""
-    INSERT INTO segments (episode_id, story_id, kind, position, script_text, est_seconds)
-    VALUES (:episode_id, :story_id, :kind, :position, :script_text, :est_seconds)
+    INSERT INTO segments (episode_id, story_id, kind, position, script_text, est_seconds,
+                          predicted_score)
+    VALUES (:episode_id, :story_id, :kind, :position, :script_text, :est_seconds,
+            :predicted_score)
 """)
 
 
@@ -344,8 +348,7 @@ def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
     Unlimited on purpose: a limit here would count stories the rules go on to
-    exclude, and could leave the episode short. These are text columns only, for
-    48 hours of stories.
+    exclude, and could leave the episode short. It is 48 hours of stories.
     """
     start, end = window(episode_date)
     rows = conn.execute(
@@ -354,17 +357,17 @@ def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     return [Pick(**row) for row in rows]
 
 
-def _write(conn: Connection, episode_id: int, draft: Draft) -> int:
+def _write(conn: Connection, episode_id: int, draft: Draft, scores: Mapping[int, float]) -> int:
     rows: list[dict[str, Any]] = [
         {"story_id": None, "kind": "open", "script_text": draft.open,
-         "est_seconds": spoken_seconds(draft.open)},
+         "est_seconds": spoken_seconds(draft.open), "predicted_score": None},
         *(
             {"story_id": s.story_id, "kind": "story", "script_text": s.text,
-             "est_seconds": s.est_seconds}
+             "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id]}
             for s in draft.segments
         ),
         {"story_id": None, "kind": "signoff", "script_text": draft.signoff,
-         "est_seconds": spoken_seconds(draft.signoff)},
+         "est_seconds": spoken_seconds(draft.signoff), "predicted_score": None},
     ]  # fmt: skip
     conn.execute(text("DELETE FROM segments WHERE episode_id = :id"), {"id": episode_id})
     for position, row in enumerate(rows):
@@ -436,7 +439,14 @@ async def script(
     if status in LOCKED_STATUSES:
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
-    picks = select(_candidates(conn, episode_date), episode_date, MAX_SEGMENTS)
+    selection = select(
+        _candidates(conn, episode_date),
+        episode_date,
+        target_seconds=config.length_budget_s,
+        limit=MAX_SEGMENTS,
+        config=load_config(config.ranking_path),
+    )
+    picks = [chosen.story for chosen in selection]
     report.picked = len(picks)
     if not picks:
         _mark_failed(conn, episode_id)
@@ -460,7 +470,8 @@ async def script(
         _mark_failed(conn, episode_id)
         raise ScriptError(f"two unusable drafts for {episode_date}; publishing nothing")
 
-    report.segments_written = _write(conn, episode_id, draft)
+    scores = {chosen.story.story_id: chosen.score for chosen in selection}
+    report.segments_written = _write(conn, episode_id, draft, scores)
     return report
 
 

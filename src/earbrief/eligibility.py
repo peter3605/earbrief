@@ -9,7 +9,9 @@ them before a prompt is built:
   At or above that it may run, flagged ``needs_attribution``.
 - A story an earlier episode covered in the last 7 days does not run again,
   unless it is a parent-story update.
-- An episode has at most one ``analysis`` story.
+
+An episode's cap of one ``analysis`` story is here too, as :data:`MAX_ANALYSIS`,
+and :mod:`earbrief.rank` applies it while selecting.
 
 The other section 3 rules are met upstream and reach this module as data: the
 allowlist at ingest, and no-laundering in ``independent_source_count``, which
@@ -28,7 +30,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -106,21 +108,3 @@ def eligible[S: Story](stories: Iterable[S], episode_date: dt.date) -> list[S]:
         " ".join(f"{reason}:{n}" for reason, n in sorted(excluded.items())) or "none",
     )
     return kept
-
-
-def select[S: Story](stories: Sequence[S], episode_date: dt.date, limit: int) -> list[S]:
-    """Up to ``limit`` eligible stories, best first, within the analysis cap.
-
-    ``stories`` arrive best first.
-    """
-    picks: list[S] = []
-    analysis = 0
-    for story in eligible(stories, episode_date):
-        if len(picks) >= limit:
-            break
-        if story.claim_type == "analysis":
-            if analysis >= MAX_ANALYSIS:
-                continue
-            analysis += 1
-        picks.append(story)
-    return picks

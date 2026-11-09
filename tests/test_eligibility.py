@@ -15,7 +15,7 @@ from sqlalchemy import Connection, text
 
 from conftest import NewSource
 from earbrief.eligibility import Story as EligibilityStory
-from earbrief.eligibility import eligible, exclusion, is_parent_story_update, select
+from earbrief.eligibility import eligible, exclusion, is_parent_story_update
 from earbrief.ingest import load_fetchable_sources
 from earbrief.llm import FakeLLMClient, LLMRequest
 from earbrief.script import RULES, NotEnoughStoriesError, prompt_payload
@@ -57,30 +57,6 @@ def test_other_claim_types_are_eligible(claim_type: str) -> None:
 )
 def test_speculation_is_never_eligible(overrides: dict[str, Any]) -> None:
     assert exclusion(story(claim_type="speculation", **overrides), DAY) == "speculation"
-
-
-def test_at_most_one_analysis_keeps_the_best() -> None:
-    stories = [
-        story(1, claim_type="analysis"),
-        story(2),
-        story(3, claim_type="analysis"),
-        story(4),
-    ]
-
-    assert [s.story_id for s in select(stories, DAY, limit=7)] == [1, 2, 4]
-
-
-def test_an_excluded_analysis_does_not_use_up_the_cap() -> None:
-    stories = [
-        story(1, claim_type="analysis", independent_source_count=1),
-        story(2, claim_type="analysis"),
-    ]
-
-    assert [s.story_id for s in select(stories, DAY, limit=7)] == [2]
-
-
-def test_select_stops_at_the_limit_and_keeps_order() -> None:
-    assert [s.story_id for s in select([story(3), story(1), story(2)], DAY, limit=2)] == [3, 1]
 
 
 # ── Single-source rule ─────────────────────────────────────────────────────

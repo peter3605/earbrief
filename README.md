@@ -173,6 +173,7 @@ uv run pytest tests/test_script.py
 | `SCRIPT_MODEL` | `large` | Script model |
 | `SCRIPT_LENGTH_S` | `420` | Target episode length sent to the model |
 | `SCRIPT_VOICE_PATH` | `prompts/voice.md` | Voice guide |
+| `RANKING_CONFIG_PATH` | `config/ranking.yaml` | Score weights, MMR λ and read-time estimates |
 
 ### Stage 6: TTS
 

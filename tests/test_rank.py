@@ -1,0 +1,294 @@
+"""Stage 4: the score, MMR selection and the episode policy. No database."""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import math
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from earbrief.rank import (
+    MIN_TOPICS,
+    Candidate,
+    Weights,
+    cosine,
+    load_config,
+    score,
+    select,
+    story_slots,
+)
+
+DAY = dt.date(2026, 11, 8)
+NOON = dt.datetime(2026, 11, 8, 12, tzinfo=dt.UTC)
+CONFIG = load_config()
+#: Exactly seven story slots.
+TARGET = CONFIG.open_signoff_seconds + 7 * CONFIG.seconds_per_story
+
+
+def unit(axis: int, size: int = 64) -> list[float]:
+    return [1.0 if i == axis else 0.0 for i in range(size)]
+
+
+def story(
+    story_id: int,
+    *,
+    topic: str | None = None,
+    claim_type: str = "reported_fact",
+    importance: int = 3,
+    trust: str = "0.90",
+    sources: int = 2,
+    seen: dt.datetime = NOON,
+    embedding: list[float] | None = None,
+) -> Candidate:
+    """A story on its own topic and axis, so by default nothing is redundant."""
+    return Candidate(
+        story_id=story_id,
+        claim_type=claim_type,
+        independent_source_count=sources,
+        max_trust=Decimal(trust),
+        parent_story_id=None,
+        last_seen_at=seen,
+        last_aired_on=None,
+        importance=importance,
+        embedding=embedding if embedding is not None else unit(story_id),
+        topics=[topic or f"topic_{story_id}"],
+    )
+
+
+def pick(stories: list[Candidate], target: int = TARGET, limit: int = 7) -> list[Candidate]:
+    chosen = select(stories, DAY, target_seconds=target, limit=limit, config=CONFIG)
+    return [c.story for c in chosen]
+
+
+def ids(stories: list[Candidate], **kwargs: int) -> list[int]:
+    return [s.story_id for s in pick(stories, **kwargs)]
+
+
+# ── Config ─────────────────────────────────────────────────────────────────
+
+
+def test_the_shipped_config_is_section_7() -> None:
+    assert CONFIG.weights == Weights(0.30, 0.20, 0.15, 0.15, 0.10)
+    assert CONFIG.mmr_lambda == 0.7
+
+
+def test_a_misspelled_weight_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_text(
+        "weights: {similarity: 1, importance: 1, recency: 1, trust: 1, corroboratoin: 1}\n"
+        "mmr_lambda: 0.7\nseconds_per_story: 55\nopen_signoff_seconds: 25\n"
+    )
+
+    with pytest.raises(TypeError):
+        load_config(path)
+
+
+def test_swapping_the_config_changes_the_selection(tmp_path: Path) -> None:
+    important = story(1, importance=5, trust="0.85")
+    trusted = story(2, importance=1, trust="1.00")
+    path = tmp_path / "candidate.yaml"
+    path.write_text(
+        "weights: {similarity: 0, importance: 0, recency: 0, trust: 1, corroboration: 0}\n"
+        "mmr_lambda: 0.7\nseconds_per_story: 55\nopen_signoff_seconds: 25\n"
+    )
+
+    swapped = select(
+        [important, trusted], DAY, target_seconds=TARGET, limit=1, config=load_config(path)
+    )
+
+    assert ids([important, trusted], limit=1) == [1]
+    assert [c.story.story_id for c in swapped] == [2]
+
+
+# ── Score ──────────────────────────────────────────────────────────────────
+
+
+def test_a_null_profile_redistributes_the_similarity_weight_proportionally() -> None:
+    weights = CONFIG.weights.without_similarity()
+
+    assert weights.similarity == 0
+    assert weights.importance == pytest.approx(0.30)
+    assert weights.recency == pytest.approx(0.225)
+    assert weights.trust == pytest.approx(0.225)
+    assert weights.corroboration == pytest.approx(0.15)
+
+
+def test_the_null_profile_score_uses_the_redistributed_weights() -> None:
+    subject = story(1, importance=5, trust="0.80", sources=4)
+
+    # Newest story, so recency is 1; four sources is full corroboration.
+    expected = 0.30 * 1 + 0.225 * 1 + 0.225 * 0.80 + 0.15 * 1
+    assert score(subject, CONFIG, newest=NOON) == pytest.approx(expected)
+
+
+def test_with_a_profile_similarity_counts_at_its_own_weight() -> None:
+    subject = story(1, importance=1, trust="0.00", sources=4, embedding=unit(1))
+
+    expected = 0.30 * 1 + 0.15 * 1 + 0.10 * 1  # similarity, recency, corroboration
+    assert score(subject, CONFIG, newest=NOON, profile=unit(1)) == pytest.approx(expected)
+
+
+def test_recency_halves_every_twelve_hours() -> None:
+    fresh = story(1, seen=NOON)
+    stale = story(2, seen=NOON - dt.timedelta(hours=12))
+    weight = CONFIG.weights.without_similarity().recency
+
+    difference = score(fresh, CONFIG, newest=NOON) - score(stale, CONFIG, newest=NOON)
+
+    assert difference == pytest.approx(weight * 0.5)
+
+
+def test_corroboration_is_capped_past_four_sources() -> None:
+    assert score(story(1, sources=9), CONFIG, newest=NOON) == pytest.approx(
+        score(story(1, sources=4), CONFIG, newest=NOON)
+    )
+
+
+def test_cosine_of_a_zero_vector_is_zero() -> None:
+    assert cosine([0.0, 0.0], [1.0, 0.0]) == 0.0
+    assert math.isclose(cosine([1.0, 0.0], [1.0, 0.0]), 1.0)
+
+
+# ── Selection ──────────────────────────────────────────────────────────────
+
+
+def test_the_profile_changes_what_is_picked_first() -> None:
+    stories = [story(1, importance=4), story(2, importance=3)]
+
+    chosen = select(stories, DAY, target_seconds=TARGET, limit=1, config=CONFIG, profile=unit(2))
+
+    assert chosen[0].story.story_id == 2
+
+
+def test_mmr_passes_over_a_near_duplicate_for_something_different() -> None:
+    same = unit(1)
+    stories = [
+        story(1, importance=5, embedding=same),
+        story(2, importance=5, embedding=same),
+        story(3, importance=1),
+    ]
+
+    assert ids(stories, limit=2) == [1, 3]
+
+
+def test_equal_stories_keep_the_order_given() -> None:
+    assert ids([story(3), story(1), story(2)], limit=2) == [3, 1]
+
+
+def test_the_recorded_score_is_the_story_score_not_the_mmr_value() -> None:
+    same = unit(1)
+    stories = [story(1, importance=5, embedding=same), story(2, importance=4, embedding=same)]
+
+    chosen = select(stories, DAY, target_seconds=TARGET, limit=7, config=CONFIG)
+
+    assert chosen[1].story.story_id == 2
+    assert chosen[1].score == pytest.approx(score(stories[1], CONFIG, newest=NOON))
+
+
+def test_ineligible_stories_are_never_picked() -> None:
+    rumour = story(1, claim_type="speculation", importance=5)
+    lone_outlet = story(2, sources=1, trust="0.80", importance=5)
+
+    assert ids([rumour, lone_outlet, story(3, importance=1)]) == [3]
+
+
+def test_no_eligible_story_selects_nothing() -> None:
+    assert ids([story(1, claim_type="speculation")]) == []
+
+
+# ── Read time ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("spare", "slots"),
+    [(-1, 2), (0, 3), (54, 3), (55, 4)],
+)
+def test_selection_stops_at_the_target_read_time(spare: int, slots: int) -> None:
+    target = CONFIG.open_signoff_seconds + 3 * CONFIG.seconds_per_story + spare
+    stories = [story(i) for i in range(10)]
+
+    assert len(pick(stories, target=target, limit=10)) == slots
+
+
+def test_the_segment_limit_applies_when_the_target_would_allow_more() -> None:
+    assert len(pick([story(i) for i in range(10)], target=10_000, limit=7)) == 7
+
+
+def test_a_tiny_target_still_gets_one_story() -> None:
+    assert story_slots(1, CONFIG) == 1
+
+
+# ── Episode policy ─────────────────────────────────────────────────────────
+
+
+def test_never_more_than_one_analysis_however_well_they_score() -> None:
+    stories = [story(i, claim_type="analysis", importance=5) for i in range(5)]
+    stories += [story(i, importance=1) for i in range(5, 10)]
+
+    chosen = pick(stories)
+
+    assert sum(s.claim_type == "analysis" for s in chosen) == 1
+    assert chosen[0].story_id == 0
+
+
+def test_an_excluded_analysis_does_not_use_up_the_cap() -> None:
+    excluded = story(1, claim_type="analysis", sources=1, trust="0.80", importance=5)
+    kept = story(2, claim_type="analysis")
+
+    assert ids([excluded, kept]) == [2]
+
+
+def test_at_least_three_topics_even_when_one_topic_scores_best() -> None:
+    stories = [story(i, topic="soccer", importance=5) for i in range(8)]
+    stories += [story(8, topic="markets", importance=1), story(9, topic="courts", importance=1)]
+
+    chosen = pick(stories)
+
+    assert len(chosen) == 7
+    assert len({s.topic for s in chosen}) >= MIN_TOPICS
+    assert {8, 9} <= {s.story_id for s in chosen}
+
+
+def test_three_slots_means_three_different_topics() -> None:
+    stories = [story(i, topic="soccer", importance=5) for i in range(4)]
+    stories += [story(4, topic="markets", importance=1), story(5, topic="courts", importance=1)]
+
+    assert {s.topic for s in pick(stories, limit=3)} == {"soccer", "markets", "courts"}
+
+
+def test_the_analysis_cap_is_not_spent_where_it_would_lose_a_topic() -> None:
+    """Courts is only reachable through analysis, so soccer's analysis must wait."""
+    stories = [
+        story(1, topic="soccer", claim_type="analysis", importance=5),
+        story(2, topic="courts", claim_type="analysis", importance=1),
+        story(3, topic="soccer", importance=4),
+        story(4, topic="markets", importance=1),
+    ]
+
+    chosen = pick(stories, limit=3)
+
+    assert {s.story_id for s in chosen} == {2, 3, 4}
+    assert sum(s.claim_type == "analysis" for s in chosen) == 1
+
+
+def test_only_the_main_topic_counts_toward_the_floor() -> None:
+    soccer = [
+        Candidate(**{**story(i, importance=5).__dict__, "topics": ["soccer", f"club_{i}"]})
+        for i in range(4)
+    ]
+    stories = [*soccer, story(4, topic="markets", importance=1), story(5, topic="courts")]
+
+    assert {s.topic for s in pick(stories, limit=3)} == {"soccer", "markets", "courts"}
+
+
+def test_a_thin_day_runs_with_the_topics_it_has(caplog: pytest.LogCaptureFixture) -> None:
+    stories = [story(1, topic="soccer"), story(2, topic="soccer"), story(3, topic="markets")]
+
+    with caplog.at_level(logging.INFO, logger="earbrief.rank"):
+        chosen = pick(stories)
+
+    assert len(chosen) == 3
+    assert "only 2 topics" in caplog.text

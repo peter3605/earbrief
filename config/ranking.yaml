@@ -1,0 +1,18 @@
+# How stories are scored and selected (design section 7, stage 4). Read on every
+# run. Offline replay can point RANKING_CONFIG_PATH at a candidate file.
+#
+# Section 7's follow_up_bonus (0.10) is not here yet: nothing can score it until
+# there is listening data.
+weights:
+  similarity: 0.30
+  importance: 0.20
+  recency: 0.15
+  trust: 0.15
+  corroboration: 0.10
+
+mmr_lambda: 0.7
+
+# Fill story slots until the estimate reaches SCRIPT_LENGTH_S. Segments are
+# 45-90 seconds, and the budget is what the model writes to.
+seconds_per_story: 55
+open_signoff_seconds: 25
