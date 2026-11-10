@@ -1,7 +1,6 @@
-"""The always-on service: RSS feed, range-served audio, feedback, admin.
+"""The always-on service: RSS feed, range-served audio, chapters, admin.
 
-Those surfaces land in later stories; this package exists now so the ``web``
-entry point and the one image that carries it are real.
+Feedback lands in a later story.
 """
 
 from earbrief.web.app import create_app

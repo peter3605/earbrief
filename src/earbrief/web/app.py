@@ -19,6 +19,11 @@
   feed item with ``podcast:chapters``. Built from the segment rows by the same
   :func:`~earbrief.publish.chapters` that wrote the file's ID3 chapters, so
   apps that read either see the same ones.
+- ``GET /admin?t=<token>`` — the companion web app's admin page: a
+  server-rendered Jinja page (design section 5.1: no SPA) showing today's
+  episode, in whatever state the run left it, and the sources. Guarded like
+  the feed but by its own ``ADMIN_TOKEN``: a missing or wrong token is a 404,
+  and with the variable unset there is no admin at all.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
 ``audio_url``, so the box's hostname lives in config, not here.
@@ -41,7 +46,8 @@ from typing import Annotated
 from xml.etree import ElementTree as ET
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
@@ -67,6 +73,8 @@ ET.register_namespace("podcast", PODCAST_NS)
 CHAPTERS_TYPE = "application/json+chapters"
 CHAPTERS_VERSION = "1.2.0"
 
+TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
 _AUDIO_NAME = re.compile(r"(\d{1,18})\.mp3")
 _CHAPTERS_NAME = re.compile(r"(\d{1,18})\.json")
 
@@ -83,6 +91,9 @@ class WebConfig:
     #: store rather than a row in the database, so a leaked dump cannot be
     #: brute-forced back to IPv4 addresses.
     listen_salt: str | None = None
+    #: The admin page's secret, separate from the feed's so a feed URL pasted
+    #: into a podcast app cannot open the admin. ``None`` means no admin.
+    admin_token: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -91,6 +102,7 @@ class WebConfig:
             public_base_url=os.environ.get("PUBLIC_BASE_URL") or None,
             audio_dir=Path(os.environ.get("AUDIO_DIR") or DEFAULT_AUDIO_DIR),
             listen_salt=os.environ.get("LISTEN_SALT") or None,
+            admin_token=os.environ.get("ADMIN_TOKEN") or None,
         )
 
     @property
@@ -98,14 +110,21 @@ class WebConfig:
         return bool(self.feed_token and self.public_base_url)
 
     def token_ok(self, token: str | None) -> bool:
-        if not (self.serves_feed and token):
-            return False
-        assert self.feed_token is not None
-        return hmac.compare_digest(token.encode(), self.feed_token.encode())
+        return self.serves_feed and _same_secret(token, self.feed_token)
+
+    def admin_token_ok(self, token: str | None) -> bool:
+        return _same_secret(token, self.admin_token)
 
     def absolute(self, path: str) -> str:
         assert self.public_base_url is not None
         return self.public_base_url.rstrip("/") + path
+
+
+def _same_secret(given: str | None, secret: str | None) -> bool:
+    """Constant-time comparison; an unset secret matches nothing."""
+    if not (given and secret):
+        return False
+    return hmac.compare_digest(given.encode(), secret.encode())
 
 
 # ── Database ───────────────────────────────────────────────────────────────
@@ -139,6 +158,17 @@ def get_tx(request: Request) -> Iterator[Connection]:
 
 Tx = Annotated[Connection, Depends(get_tx, scope="function")]
 
+
+def get_today() -> dt.date:
+    """Today's episode date: UTC, as the run's ``--date`` default has it.
+
+    A dependency so tests can pin the day.
+    """
+    return dt.datetime.now(dt.UTC).date()
+
+
+Today = Annotated[dt.date, Depends(get_today)]
+
 _PUBLISHED = text("""
     SELECT id, episode_date, audio_url, duration_ms, published_at
     FROM episodes
@@ -163,6 +193,29 @@ _IS_PUBLISHED = text("""
 
 _PUBLISHED_DATE = text("""
     SELECT episode_date FROM episodes WHERE id = :id AND status = 'published'
+""")
+
+
+_EPISODE_ON = text("""
+    SELECT id, episode_date, status, audio_url, duration_ms, cost_cents, published_at
+    FROM episodes
+    WHERE listener_id = 1 AND episode_date = :day
+""")
+
+_SEGMENT_STORIES = text("""
+    SELECT s.position, i.title, r.url
+    FROM segments s
+    JOIN stories st ON st.id = s.story_id
+    JOIN items i ON i.id = st.canonical_item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    WHERE s.episode_id = :id AND s.kind = 'story'
+    ORDER BY s.position
+""")
+
+_SOURCES = text("""
+    SELECT id, name, kind, class, url, trust_score, enabled, last_ok_at, fail_count
+    FROM sources
+    ORDER BY enabled DESC, name
 """)
 
 
@@ -321,6 +374,24 @@ def log_listen(
         log.exception("could not log a listen for episode %s", episode_id)
 
 
+# ── Admin ──────────────────────────────────────────────────────────────────
+
+
+def admin_context(conn: Connection, today: dt.date) -> dict:
+    """What the admin page shows: today's episode (or ``None``) and the sources."""
+    episode = conn.execute(_EPISODE_ON, {"day": today}).mappings().first()
+    stories = (
+        conn.execute(_SEGMENT_STORIES, {"id": episode["id"]}).mappings().all() if episode else []
+    )
+    return {
+        "today": today,
+        "episode": episode,
+        "title": episode_title(today),
+        "stories": stories,
+        "sources": conn.execute(_SOURCES).mappings().all(),
+    }
+
+
 # ── App ────────────────────────────────────────────────────────────────────
 
 
@@ -336,6 +407,8 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
         log.warning("FEED_TOKEN or PUBLIC_BASE_URL is unset: /feed.xml will 404")
     if not config.listen_salt:
         log.warning("LISTEN_SALT is unset: audio requests will not be logged")
+    if not config.admin_token:
+        log.warning("ADMIN_TOKEN is unset: /admin will 404")
 
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
@@ -360,6 +433,26 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
             build_feed(conn, config),
             media_type="application/rss+xml; charset=utf-8",
             headers={"Cache-Control": "private, max-age=300"},
+        )
+
+    def require_admin_token(t: str | None = None) -> None:
+        if not config.admin_token_ok(t):
+            raise HTTPException(status_code=404)
+
+    # Route-level for the same reason as the feed: refuse before a connection.
+    @app.get("/admin", include_in_schema=False, dependencies=[Depends(require_admin_token)])
+    def admin(request: Request, conn: Conn, today: Today) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request,
+            "admin.html",
+            admin_context(conn, today),
+            headers={
+                "Cache-Control": "no-store",
+                # The token is in the URL: a source link followed from this
+                # page must not carry it to that site in a Referer.
+                "Referrer-Policy": "no-referrer",
+                "X-Robots-Tag": "noindex, nofollow",
+            },
         )
 
     @app.get("/audio/{name}", include_in_schema=False)

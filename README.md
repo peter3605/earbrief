@@ -220,7 +220,7 @@ uv run pytest tests/test_tts.py
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
 
-### The web service: feed and audio
+### The web service: feed, audio and admin
 
 `src/earbrief/web/app.py` serves the private podcast feed and the episode audio.
 
@@ -253,6 +253,15 @@ uv run pytest tests/test_web.py
   are stored only as HMAC-SHA256 under `LISTEN_SALT`. If `LISTEN_SALT` is unset,
   audio is still served but nothing is logged.
   `uv run pytest tests/test_audio_range.py`
+- **`GET /admin?t=<token>`** is the companion web app's admin page: a
+  server-rendered Jinja page (no SPA) showing today's episode (UTC date, in
+  whatever status the run left it, with its stories and source links) and every
+  source with its trust, enabled flag, last success and failure count. It has
+  its own `ADMIN_TOKEN`, guarded like the feed: a missing or wrong token gets
+  404, and with `ADMIN_TOKEN` unset there is no admin at all. The response is
+  `no-store` and `Referrer-Policy: no-referrer`, so the token in the URL does
+  not leak to a source site through a followed link.
+  `uv run pytest tests/test_admin_auth.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -261,6 +270,7 @@ uv run pytest tests/test_web.py
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
+| `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 
 ### Alarms: spend cap and missed publish
 

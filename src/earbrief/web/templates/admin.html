@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>earbrief admin</title>
+  <style>
+    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.4rem; margin-bottom: 0; }
+    h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+    .muted { color: var(--muted); }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    td.num { font-variant-numeric: tabular-nums; }
+    .status { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>earbrief admin</h1>
+  <p class="muted">{{ today.isoformat() }} (UTC)</p>
+
+  <section id="episode">
+    <h2>Today's episode</h2>
+    {% if episode %}
+      <p>
+        <strong>{{ title }}</strong> —
+        <span class="status">{{ episode.status }}</span>
+        {% if episode.duration_ms is not none %}
+          · {{ (episode.duration_ms / 60000) | round(1) }} min
+        {% endif %}
+        {% if episode.published_at %}
+          · published {{ episode.published_at.strftime("%H:%M UTC") }}
+        {% endif %}
+        {% if episode.cost_cents is not none %}
+          · ${{ "%.2f" | format(episode.cost_cents / 100) }}
+        {% endif %}
+      </p>
+      {% if stories %}
+        <ol>
+          {% for story in stories %}
+            <li>{{ story.title }} — <a href="{{ story.url }}" rel="noreferrer noopener">source</a></li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="muted">No stories scripted yet.</p>
+      {% endif %}
+    {% else %}
+      <p class="muted">No episode for today yet.</p>
+    {% endif %}
+  </section>
+
+  <section id="sources">
+    <h2>Sources <span class="muted">({{ sources | length }})</span></h2>
+    {% if sources %}
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Kind</th><th>Class</th><th>Trust</th><th>Enabled</th><th>Last OK</th><th>Fails</th></tr>
+        </thead>
+        <tbody>
+          {% for source in sources %}
+            <tr{% if not source.enabled %} class="muted"{% endif %}>
+              <td>{% if source.url %}<a href="{{ source.url }}" rel="noreferrer noopener">{{ source.name }}</a>{% else %}{{ source.name }}{% endif %}</td>
+              <td>{{ source.kind }}</td>
+              <td>{{ source["class"] }}</td>
+              <td class="num">{{ source.trust_score }}</td>
+              <td>{{ "yes" if source.enabled else "no" }}</td>
+              <td>{{ source.last_ok_at.strftime("%Y-%m-%d %H:%M") if source.last_ok_at else "never" }}</td>
+              <td class="num">{{ source.fail_count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">No sources. Run <code>python -m earbrief.sources sync</code>.</p>
+    {% endif %}
+  </section>
+</body>
+</html>

@@ -1,10 +1,11 @@
 # One image, two services (design section 5): `docker run earbrief web` serves
-# the feed and the audio, `docker run earbrief worker` makes the day's episode.
+# the feed, the audio and the admin page, `docker run earbrief worker` makes the
+# day's episode.
 # Both console scripts are on the PATH, so the first argument picks the service.
 #
 #   docker build -t earbrief .
 #   docker run -p 8000:8000 -e FEED_TOKEN=... -e PUBLIC_BASE_URL=... \
-#       -e LISTEN_SALT=... -e FORWARDED_ALLOW_IPS=<router> \
+#       -e LISTEN_SALT=... -e ADMIN_TOKEN=... -e FORWARDED_ALLOW_IPS=<router> \
 #       -e DATABASE_URL=... -v earbrief-audio:/data/audio earbrief web
 #
 # Behind the platform's router, FORWARDED_ALLOW_IPS tells uvicorn to trust its
