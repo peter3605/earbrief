@@ -1,7 +1,4 @@
-"""The always-on service: RSS feed, range-served audio, chapters, admin.
-
-Feedback lands in a later story.
-"""
+"""The always-on service: RSS feed, range-served audio, chapters, admin, feedback."""
 
 from earbrief.web.app import create_app
 

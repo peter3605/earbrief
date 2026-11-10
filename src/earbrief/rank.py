@@ -5,8 +5,11 @@ day with different weights. Credibility is settled first, by
 :func:`earbrief.eligibility.eligible`. Everything after that is about what makes
 a good episode:
 
-- **Score** each story on the section 7 formula. Its terms that need listening
-  data (``follow_up_bonus``, ``preference_adjustments``) arrive with that data.
+- **Score** each story on the section 7 formula. ``follow_up_bonus`` needs
+  listening data and arrives with it. ``preference_adjustments`` are the
+  listener's typed rules (:mod:`earbrief.preferences`): an ``exclude`` rule takes
+  a story out of the pool after the credibility rules, and ``multiply_score`` /
+  ``add_score`` rules change its score, which is the one recorded.
 - **Select** by maximal marginal relevance, so five angles on one event do not
   fill the show, until the estimated read time reaches the target.
 - **Episode policy**, enforced during selection: at most one ``analysis`` story
@@ -25,13 +28,14 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
 from earbrief.eligibility import MAX_ANALYSIS, Story, eligible
+from earbrief.preferences import Rule, adjust, excluded
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +93,8 @@ class Candidate(Story):
     embedding: Sequence[float]
     #: The canonical item's topics, the first being the story's main one.
     topics: Sequence[str]
+    #: The canonical item's entities, ``{"name", "type"}`` each. Rules match on them.
+    entities: Sequence[Mapping[str, str]]
 
     @property
     def topic(self) -> str | None:
@@ -113,8 +119,11 @@ def score(
     *,
     newest: dt.datetime,
     profile: Sequence[float] | None = None,
+    rules: Sequence[Rule] = (),
 ) -> float:
-    """The section 7 score. Recency is measured back from ``newest``.
+    """The section 7 score, with the preference rules applied last.
+
+    Recency is measured back from ``newest``.
 
     ``newest`` is the latest story in the pool rather than the clock, so a replay
     of a past day scores it exactly as that day did, whatever time the run starts.
@@ -134,7 +143,7 @@ def score(
     )
     if profile is not None:
         total += weights.similarity * cosine(story.embedding, profile)
-    return total
+    return adjust(total, story, rules)
 
 
 def story_slots(target_seconds: int, config: RankConfig) -> int:
@@ -171,19 +180,22 @@ def select[C: Candidate](
     limit: int,
     config: RankConfig,
     profile: Sequence[float] | None = None,
+    rules: Sequence[Rule] = (),
 ) -> list[Scored[C]]:
     """The episode's stories in running order, with their scores.
 
-    ``stories`` is every candidate, before the credibility rules. Equal stories
-    keep the order given.
+    ``stories`` is every candidate, before the credibility rules. ``rules`` are
+    the active preference rules. Equal stories keep the order given.
     """
-    remaining = eligible(stories, episode_date)
+    remaining = [s for s in eligible(stories, episode_date) if not excluded(s, rules)]
     if not remaining:
         return []
 
     slots = min(limit, story_slots(target_seconds, config))
     newest = max(s.last_seen_at for s in remaining)
-    scores = {s.story_id: score(s, config, newest=newest, profile=profile) for s in remaining}
+    scores = {
+        s.story_id: score(s, config, newest=newest, profile=profile, rules=rules) for s in remaining
+    }
     redundancy = dict.fromkeys(scores, 0.0)
     goal = min(MIN_TOPICS, _reachable_topics(remaining, (), 0, slots))
 

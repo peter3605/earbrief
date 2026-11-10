@@ -55,6 +55,7 @@ def story(
         importance=importance,
         embedding=embedding if embedding is not None else unit(story_id),
         topics=[topic or f"topic_{story_id}"],
+        entities=[],
     )
 
 

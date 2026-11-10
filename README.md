@@ -262,6 +262,27 @@ uv run pytest tests/test_web.py
   `no-store` and `Referrer-Policy: no-referrer`, so the token in the URL does
   not leak to a source site through a followed link.
   `uv run pytest tests/test_admin_auth.py`
+- **`GET /feedback?e=<episode id>&t=<token>`** is the feedback page for one
+  published episode. It has a text box for preferences in plain English, a
+  thumbs up/down for each story segment, and every rule parsed so far, each
+  with an on/off switch. It is guarded by **`FEED_TOKEN`**, not
+  `ADMIN_TOKEN`: the link belongs in the episode notes, which only someone who
+  holds the feed token can see.
+  - **Saving.** The typed text goes into `preferences.text_raw` exactly as
+    typed. A small model call (`PREFERENCES_MODEL`, through `LLM_PROVIDER`)
+    turns it into rules in `parsed_rules`. Every rule is validated in code, and
+    anything malformed or out of bounds is dropped. If there is no provider, or
+    the call fails, the text is still saved, with no rules.
+  - **Where rules apply.** `exclude`, `multiply_score` and `add_score` rules
+    apply at selection, and the adjusted score is what `predicted_score`
+    records. Active `style` rules go into the script prompt.
+  - **Thumbs** go into `segment_ratings`, one row per segment, where the latest
+    press wins.
+  - **Offline.** With `LLM_PROVIDER=fake` the page works end to end with no
+    provider: "less X", "more X" and "no X" each become a rule, and anything
+    else becomes a style note.
+
+  `uv run pytest tests/test_preferences.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -271,6 +292,8 @@ uv run pytest tests/test_web.py
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
+| `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
+| `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules |
 
 ### Alarms: spend cap and missed publish
 

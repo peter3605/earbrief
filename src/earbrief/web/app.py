@@ -24,6 +24,18 @@
   episode, in whatever state the run left it, and the sources. Guarded like
   the feed but by its own ``ADMIN_TOKEN``: a missing or wrong token is a 404,
   and with the variable unset there is no admin at all.
+- ``GET /feedback?e=<id>&t=<token>`` — the feedback page for one published
+  episode (design section 8): a textarea for typed preferences, the rules
+  parsed from everything typed so far with a switch each, and thumbs up/down
+  per story segment. ``POST /feedback`` saves typed text, ``POST
+  /feedback/rules`` switches a rule, ``POST /feedback/rate`` records a thumb.
+  Plain forms that redirect back (303), no script.
+
+  **Its token is the feed's**, not the admin's. The design puts the feedback
+  link in the episode notes, and the only people who see those already hold
+  the feed token; the admin token must never appear in a feed. Typed text is
+  parsed by :mod:`earbrief.preferences` with the client ``LLM_PROVIDER``
+  selects. With none configured the text is still saved, with no rules.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
 ``audio_url``, so the box's hostname lives in config, not here.
@@ -43,10 +55,12 @@ from email.utils import format_datetime
 from html import escape
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+import anyio.from_thread
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -54,8 +68,9 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, listens
+from earbrief import __version__, listens, preferences
 from earbrief.db import database_url
+from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
 
@@ -74,6 +89,18 @@ CHAPTERS_TYPE = "application/json+chapters"
 CHAPTERS_VERSION = "1.2.0"
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+#: Tokens one feedback submission may spend parsing. One small call.
+FEEDBACK_TOKEN_CAP = 20_000
+
+#: Every page or redirect that carries a token in its URL sends these.
+PRIVATE_HEADERS = {
+    "Cache-Control": "no-store",
+    # The token is in the URL: a source link followed from the page must not
+    # carry it to that site in a Referer.
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+}
 
 _AUDIO_NAME = re.compile(r"(\d{1,18})\.mp3")
 _CHAPTERS_NAME = re.compile(r"(\d{1,18})\.json")
@@ -94,6 +121,8 @@ class WebConfig:
     #: The admin page's secret, separate from the feed's so a feed URL pasted
     #: into a podcast app cannot open the admin. ``None`` means no admin.
     admin_token: str | None = None
+    #: The model that parses typed preferences.
+    preferences_model: str = "small"
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -103,6 +132,7 @@ class WebConfig:
             audio_dir=Path(os.environ.get("AUDIO_DIR") or DEFAULT_AUDIO_DIR),
             listen_salt=os.environ.get("LISTEN_SALT") or None,
             admin_token=os.environ.get("ADMIN_TOKEN") or None,
+            preferences_model=os.environ.get("PREFERENCES_MODEL") or "small",
         )
 
     @property
@@ -114,6 +144,11 @@ class WebConfig:
 
     def admin_token_ok(self, token: str | None) -> bool:
         return _same_secret(token, self.admin_token)
+
+    def feedback_token_ok(self, token: str | None) -> bool:
+        # The feed's token, but not gated on PUBLIC_BASE_URL: the page builds
+        # no absolute links.
+        return _same_secret(token, self.feed_token)
 
     def absolute(self, path: str) -> str:
         assert self.public_base_url is not None
@@ -210,6 +245,30 @@ _SEGMENT_STORIES = text("""
     JOIN raw_items r ON r.id = i.raw_item_id
     WHERE s.episode_id = :id AND s.kind = 'story'
     ORDER BY s.position
+""")
+
+_FEEDBACK_EPISODE = text("""
+    SELECT id, episode_date FROM episodes
+    WHERE id = :id AND listener_id = 1 AND status = 'published'
+""")
+
+_RATED_SEGMENTS = text("""
+    SELECT s.id, s.position, i.title, r.url, g.rating
+    FROM segments s
+    JOIN stories st ON st.id = s.story_id
+    JOIN items i ON i.id = st.canonical_item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    LEFT JOIN segment_ratings g ON g.segment_id = s.id
+    WHERE s.episode_id = :id AND s.kind = 'story'
+    ORDER BY s.position
+""")
+
+_RATE = text("""
+    INSERT INTO segment_ratings (segment_id, rating)
+    SELECT s.id, :rating FROM segments s
+    WHERE s.id = :segment_id AND s.episode_id = :episode_id AND s.kind = 'story'
+    ON CONFLICT (segment_id) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
+    RETURNING segment_id
 """)
 
 _SOURCES = text("""
@@ -392,17 +451,87 @@ def admin_context(conn: Connection, today: dt.date) -> dict:
     }
 
 
+# ── Feedback ───────────────────────────────────────────────────────────────
+
+#: What the page says after a redirect, keyed by the ``m`` parameter.
+FEEDBACK_MESSAGES = {
+    "saved": "Saved. The rules below apply from the next episode.",
+    "no-rules": "Saved, but no rule came from it. Try saying what to have more or less of.",
+    "unparsed": "Saved, but it could not be turned into rules right now.",
+    "empty": "Nothing to save: the box was empty.",
+    "too-long": f"Too long to save: keep it under {preferences.MAX_TEXT} characters.",
+    "updated": "Updated.",
+    "rated": "Thanks.",
+}
+
+
+def feedback_context(conn: Connection, episode: dict, token: str, message: str | None) -> dict:
+    return {
+        "episode": episode,
+        "title": episode_title(episode["episode_date"]),
+        "query": urlencode({"e": episode["id"], "t": token}),
+        "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
+        "submissions": preferences.submissions(conn),
+        "message": FEEDBACK_MESSAGES.get(message or ""),
+    }
+
+
+def _feedback_redirect(episode_id: int, token: str, message: str) -> RedirectResponse:
+    query = urlencode({"e": episode_id, "t": token, "m": message})
+    return RedirectResponse(f"/feedback?{query}", status_code=303, headers=PRIVATE_HEADERS)
+
+
+def _published_episode(conn: Connection, episode_id: int) -> dict:
+    episode = conn.execute(_FEEDBACK_EPISODE, {"id": episode_id}).mappings().first()
+    if episode is None:
+        raise HTTPException(status_code=404)
+    return dict(episode)
+
+
+async def _parse_rules(
+    client: LLMClient | None, text_raw: str, topics: list[str], config: WebConfig
+) -> list[preferences.Rule] | None:
+    """The rules in ``text_raw``, or None when they could not be parsed at all."""
+    if client is None:
+        return None
+    try:
+        parsed = await preferences.parse(
+            client,
+            text_raw,
+            known_topics=topics,
+            model=config.preferences_model,
+            budget=TokenBudget(limit=FEEDBACK_TOKEN_CAP),
+        )
+    except Exception:
+        # A provider outage or a spent budget must not lose what was typed: the text is saved
+        # either way, and the page says it has no rules yet.
+        log.exception("preferences: parse failed")
+        return None
+    return parsed.rules
+
+
 # ── App ────────────────────────────────────────────────────────────────────
 
 
-def create_app(config: WebConfig | None = None, engine: Engine | None = None) -> FastAPI:
+def create_app(
+    config: WebConfig | None = None,
+    engine: Engine | None = None,
+    llm_client: LLMClient | None = None,
+) -> FastAPI:
     """Build the app.
 
     A factory rather than a module-level singleton so tests get a fresh
     instance with their own config. The engine is created here but connects
-    lazily, so ``/healthz`` answers without a database.
+    lazily, so ``/healthz`` answers without a database. ``llm_client`` parses
+    typed preferences; by default it is the one ``LLM_PROVIDER`` selects, and
+    none if that is unset.
     """
     config = config or WebConfig.from_env()
+    if llm_client is None:
+        try:
+            llm_client = client_from_env(preferences.RESPONDERS)
+        except ProviderNotConfiguredError as exc:
+            log.warning("%s Typed feedback will be saved without rules.", exc)
     if not config.serves_feed:
         log.warning("FEED_TOKEN or PUBLIC_BASE_URL is unset: /feed.xml will 404")
     if not config.listen_salt:
@@ -446,14 +575,75 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
             request,
             "admin.html",
             admin_context(conn, today),
-            headers={
-                "Cache-Control": "no-store",
-                # The token is in the URL: a source link followed from this
-                # page must not carry it to that site in a Referer.
-                "Referrer-Policy": "no-referrer",
-                "X-Robots-Tag": "noindex, nofollow",
-            },
+            headers=PRIVATE_HEADERS,
         )
+
+    def require_feedback_token(t: str | None = None) -> None:
+        if not config.feedback_token_ok(t):
+            raise HTTPException(status_code=404)
+
+    feedback_guard = [Depends(require_feedback_token)]
+
+    @app.get("/feedback", include_in_schema=False, dependencies=feedback_guard)
+    def feedback(
+        request: Request, conn: Conn, e: int, t: str, m: str | None = None
+    ) -> HTMLResponse:
+        episode = _published_episode(conn, e)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "feedback.html",
+            feedback_context(conn, episode, t, m),
+            headers=PRIVATE_HEADERS,
+        )
+
+    # Sync, so the database work runs in a worker thread; the parse is the one
+    # async call, run on the event loop from here. The transaction is open
+    # across that call, which is one small request from the only listener.
+    @app.post("/feedback", include_in_schema=False, dependencies=feedback_guard)
+    def submit_feedback(
+        conn: Tx, e: int, t: str, feedback_text: Annotated[str, Form(alias="text")] = ""
+    ) -> RedirectResponse:
+        episode = _published_episode(conn, e)
+        text_raw = feedback_text.strip()
+        if not text_raw:
+            return _feedback_redirect(episode["id"], t, "empty")
+        if len(text_raw) > preferences.MAX_TEXT:
+            return _feedback_redirect(episode["id"], t, "too-long")
+        topics = preferences.known_topics(conn)
+        rules = anyio.from_thread.run(_parse_rules, llm_client, text_raw, topics, config)
+        preferences.store(conn, text_raw, rules or [], episode_id=episode["id"])
+        message = "unparsed" if rules is None else "saved" if rules else "no-rules"
+        return _feedback_redirect(episode["id"], t, message)
+
+    @app.post("/feedback/rules", include_in_schema=False, dependencies=feedback_guard)
+    def toggle_rule(
+        conn: Tx,
+        e: int,
+        t: str,
+        preference_id: Annotated[int, Form()],
+        index: Annotated[int, Form()],
+        active: Annotated[bool, Form()],
+    ) -> RedirectResponse:
+        episode = _published_episode(conn, e)
+        if not preferences.set_active(conn, preference_id, index, active):
+            raise HTTPException(status_code=404)
+        return _feedback_redirect(episode["id"], t, "updated")
+
+    @app.post("/feedback/rate", include_in_schema=False, dependencies=feedback_guard)
+    def rate_segment(
+        conn: Tx,
+        e: int,
+        t: str,
+        segment_id: Annotated[int, Form()],
+        rating: Annotated[int, Form()],
+    ) -> RedirectResponse:
+        if rating not in (-1, 1):
+            raise HTTPException(status_code=422)
+        episode = _published_episode(conn, e)
+        params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
+        if conn.execute(_RATE, params).first() is None:
+            raise HTTPException(status_code=404)
+        return _feedback_redirect(episode["id"], t, "rated")
 
     @app.get("/audio/{name}", include_in_schema=False)
     def audio(name: str, request: Request, conn: Tx) -> FileResponse:

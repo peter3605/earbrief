@@ -18,8 +18,9 @@ from sqlalchemy.exc import IntegrityError
 from conftest import NewSource
 
 # The v0 tables, plus the learning tables whose stories have landed
-# (listen_events, EAR-24). The rest of section 6's learning tables arrive with
-# the stories that read them — see test_learning_tables_are_not_here_yet.
+# (listen_events, EAR-24; preferences and segment_ratings, EAR-28). The rest of
+# section 6's learning tables arrive with the stories that read them — see
+# test_learning_tables_are_not_here_yet.
 V0_TABLES = frozenset(
     {
         "sources",
@@ -31,10 +32,12 @@ V0_TABLES = frozenset(
         "segments",
         "daily_spend",
         "listen_events",
+        "preferences",
+        "segment_ratings",
     }
 )
 
-LEARNING_TABLES = frozenset({"preferences", "profile", "bandit_arms"})
+LEARNING_TABLES = frozenset({"profile", "bandit_arms"})
 
 
 def _table_names(conn: Connection) -> set[str]:

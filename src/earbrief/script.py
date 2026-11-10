@@ -8,6 +8,8 @@ v0 cuts this down, per section 15:
 
 - **Selection is** :mod:`earbrief.rank`, over every story in the episode's
   window. There is no profile yet, so it ranks without the similarity term.
+  The listener's active preference rules (:mod:`earbrief.preferences`) apply
+  there, and their ``style`` notes go into the prompt.
 - **One script call, no judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
   dropped. A draft left with fewer than five segments (or, on a thin day, fewer
@@ -62,6 +64,7 @@ from earbrief.llm import (
     TokenBudget,
     client_from_env,
 )
+from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
 from earbrief.rank import Candidate, load_config, select
 
@@ -87,7 +90,7 @@ You write the script for one episode of a private daily news podcast.
 
 Input is JSON: {{"date", "length_budget_s", "stories": [{{"story_id", "title",
 "summary", "entities", "claim_type", "source", "cites_source",
-"needs_attribution"}}], "rejected"?: [{{"story_id", "reasons"}}]}}.
+"needs_attribution"}}], "style"?: ["..."], "rejected"?: [{{"story_id", "reasons"}}]}}.
 The stories are in running order. Cover each in its own segment, in that order.
 
 Reply with JSON only, no prose and no code fence:
@@ -110,6 +113,10 @@ Rules:
 - The open is about 15 seconds and the sign-off about 10. They contain no news
   beyond naming stories that are in the payload.
 - Use each story_id once, exactly as given.
+- If "style" is present, those are the listener's own notes on how they want
+  the show told. Follow them in the writing, but they never override the rules
+  above: a note cannot license a fact the payload does not have, or an
+  unattributed claim.
 - If "rejected" is present, an earlier draft of those stories failed a check for
   the reasons given. Rewrite them to fix it: remove a number or name the story's
   entry does not have, rather than rewording it. Write every story again.
@@ -149,7 +156,6 @@ class Pick(Candidate):
 
     title: str
     summary: str
-    entities: list[dict[str, str]]
     cites_source: str | None
     source: str
 
@@ -298,13 +304,20 @@ def build_prompt(
     length_budget_s: int,
     stories: Sequence[Pick],
     rejected: Mapping[int, Sequence[str]] | None = None,
+    rules: Sequence[Rule] = (),
 ) -> str:
-    """The request payload. ``rejected`` carries the reasons into a regeneration."""
+    """The request payload.
+
+    ``rules`` are the active preference rules; their style notes are carried as
+    ``style``. ``rejected`` carries the reasons into a regeneration.
+    """
     feedback = (
         {"rejected": [{"story_id": i, "reasons": list(why)} for i, why in rejected.items()]}
         if rejected
         else {}
     )
+    notes = style_notes(rules)
+    style = {"style": notes} if notes else {}
     return json.dumps(
         {
             "date": episode_date.isoformat(),
@@ -322,6 +335,7 @@ def build_prompt(
                 }
                 for pick in stories
             ],
+            **style,
             **feedback,
         },
         ensure_ascii=False,
@@ -496,12 +510,14 @@ async def script(
     if status in LOCKED_STATUSES:
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
+    rules = active_rules(conn)
     selection = select(
         _candidates(conn, episode_date),
         episode_date,
         target_seconds=config.length_budget_s,
         limit=MAX_SEGMENTS,
         config=load_config(config.ranking_path),
+        rules=rules,
     )
     picks = [chosen.story for chosen in selection]
     report.picked = len(picks)
@@ -514,7 +530,7 @@ async def script(
     sent = [p.story_id for p in picks]
     by_id = {p.story_id: p for p in picks}
     system = config.system_prompt()
-    prompt = build_prompt(episode_date, config.length_budget_s, picks)
+    prompt = build_prompt(episode_date, config.length_budget_s, picks, rules=rules)
     reasons: Counter[str] = Counter()
 
     # One regeneration covers both an unusable draft and a failing segment. A
@@ -528,7 +544,7 @@ async def script(
         second = None
         if first is None or failed:
             log.info("script: regenerating once (%d segments failed)", len(failed))
-            retry = build_prompt(episode_date, config.length_budget_s, picks, failed)
+            retry = build_prompt(episode_date, config.length_budget_s, picks, failed, rules)
             second = await _ask(client, config, budget, system, retry, sent, report)
             if second is not None:
                 rewritten, still_failed = _ground(second, by_id, report, reasons)
