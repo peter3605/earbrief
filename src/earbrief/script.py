@@ -11,7 +11,7 @@ v0 cuts this down, per section 15:
   seeded one, and without the similarity term until then.
   The listener's active preference rules (:mod:`earbrief.preferences`) apply
   there, and their ``style`` notes go into the prompt.
-- **One script call, no judge.** The reply is validated outside the model. A
+- **One script call, then the judge.** The reply is validated outside the model. A
   segment with a bad id, empty text or an ``est_seconds`` outside 45-95 is
   dropped. A draft left with fewer than five segments (or, on a thin day, fewer
   than every story sent), or with no open or no sign-off, gets one retry. If
@@ -30,6 +30,21 @@ payload" rule.
 its own story. A draft with a failing segment gets one regeneration, told why,
 and any segment that still fails is dropped: the episode runs shorter rather
 than not at all. Only a draft with no story segment left fails the episode.
+
+**The judge** (:mod:`earbrief.judge`, when ``ScriptConfig.judge`` is set) then
+scores the draft that would air. There is one regeneration per episode, not one
+per check, and an unusable draft or a grounding failure has first claim on it:
+
+- If grounding used it, the judged draft airs whatever its score. A low score
+  is stored and logged; there is no third script call.
+- If not, and the draft scores under the threshold, the regeneration is spent
+  on the judge's notes. The rewrite goes back through grounding, a rewritten
+  segment that fails it keeps the first draft's version (which passed), and the
+  result is judged again. **It airs only if it scores higher**; otherwise the
+  first draft airs. Either way the stored ``judge_score`` is the score of the
+  script in ``segments``, so the judge makes at most two calls.
+- No usable verdict (a malformed reply, a spent budget) is no score, never a
+  failed episode: the script airs with ``judge_score`` NULL.
 
 As with normalize, **the caller owns the transaction**.
 """
@@ -55,8 +70,10 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
+from earbrief import judge as judges
 from earbrief.db import database_url
 from earbrief.grounding import MAX_BUDGET_SECONDS, MIN_BUDGET_SECONDS, spoken_seconds, violations
+from earbrief.judge import JudgeConfig, Verdict
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -122,6 +139,9 @@ Rules:
 - If "rejected" is present, an earlier draft of those stories failed a check for
   the reasons given. Rewrite them to fix it: remove a number or name the story's
   entry does not have, rather than rewording it. Write every story again.
+- If "critique" is present, an editor scored an earlier draft of this episode
+  low, for the reasons given. Rewrite the whole episode to address them, without
+  breaking any rule above.
 
 How the show sounds:
 
@@ -134,6 +154,8 @@ class ScriptConfig:
     length_budget_s: int
     voice_path: Path
     ranking_path: Path = DEFAULT_RANKING_PATH
+    #: Scores the draft before it is written. None means no judge.
+    judge: JudgeConfig | None = None
 
     @classmethod
     def from_env(cls) -> ScriptConfig:
@@ -142,11 +164,16 @@ class ScriptConfig:
             length_budget_s=int(os.environ.get("SCRIPT_LENGTH_S") or 420),
             voice_path=Path(os.environ.get("SCRIPT_VOICE_PATH") or DEFAULT_VOICE_PATH),
             ranking_path=Path(os.environ.get("RANKING_CONFIG_PATH") or DEFAULT_RANKING_PATH),
+            judge=JudgeConfig.from_env(),
         )
 
+    def voice_guide(self) -> str:
+        """The voice guide as it is on disk right now."""
+        return self.voice_path.read_text(encoding="utf-8").strip() + "\n"
+
     def system_prompt(self) -> str:
-        """The rules, then the voice guide as it is on disk right now."""
-        return RULES + self.voice_path.read_text(encoding="utf-8").strip() + "\n"
+        """The rules, then the voice guide."""
+        return RULES + self.voice_guide()
 
 
 @dataclass(frozen=True)
@@ -189,6 +216,12 @@ class ScriptReport:
     #: Stories that lost their segment because no attempt passed grounding.
     grounding_dropped: int = 0
     segments_written: int = 0
+    #: Judge calls made (0-2), and the stored score of what was written.
+    judge_calls: int = 0
+    judge_score: float | None = None
+    #: The regeneration was spent on a low score, and whether the rewrite aired.
+    judge_regenerated: bool = False
+    judge_rewrite_kept: bool = False
 
     @property
     def grounding_rejection_rate(self) -> float:
@@ -307,11 +340,13 @@ def build_prompt(
     stories: Sequence[Pick],
     rejected: Mapping[int, Sequence[str]] | None = None,
     rules: Sequence[Rule] = (),
+    critique: str | None = None,
 ) -> str:
     """The request payload.
 
     ``rules`` are the active preference rules; their style notes are carried as
-    ``style``. ``rejected`` carries the reasons into a regeneration.
+    ``style``. ``rejected`` carries grounding's reasons into a regeneration, and
+    ``critique`` the judge's notes.
     """
     feedback = (
         {"rejected": [{"story_id": i, "reasons": list(why)} for i, why in rejected.items()]}
@@ -339,6 +374,7 @@ def build_prompt(
             ],
             **style,
             **feedback,
+            **({"critique": critique} if critique else {}),
         },
         ensure_ascii=False,
     )
@@ -397,7 +433,13 @@ def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     return [Pick(**row) for row in rows]
 
 
-def _write(conn: Connection, episode_id: int, draft: Draft, scores: Mapping[int, float]) -> int:
+def _write(
+    conn: Connection,
+    episode_id: int,
+    draft: Draft,
+    scores: Mapping[int, float],
+    verdict: Verdict | None,
+) -> int:
     rows: list[dict[str, Any]] = [
         {"story_id": None, "kind": "open", "script_text": draft.open,
          "est_seconds": spoken_seconds(draft.open), "predicted_score": None},
@@ -412,7 +454,19 @@ def _write(conn: Connection, episode_id: int, draft: Draft, scores: Mapping[int,
     conn.execute(text("DELETE FROM segments WHERE episode_id = :id"), {"id": episode_id})
     for position, row in enumerate(rows):
         conn.execute(_INSERT_SEGMENT, {"episode_id": episode_id, "position": position, **row})
-    conn.execute(text("UPDATE episodes SET status = 'scripted' WHERE id = :id"), {"id": episode_id})
+    conn.execute(
+        text("""
+            UPDATE episodes
+            SET status = 'scripted', judge_score = :score,
+                judge_detail = CAST(:detail AS jsonb)
+            WHERE id = :id
+        """),
+        {
+            "id": episode_id,
+            "score": verdict.score if verdict else None,
+            "detail": json.dumps(verdict.detail()) if verdict else None,
+        },
+    )
     return len(rows)
 
 
@@ -563,15 +617,120 @@ async def script(
         raise ScriptError(f"two unusable drafts for {episode_date}; publishing nothing")
 
     report.grounding_dropped = len(failed.keys() - passed.keys())
-    _log_rejection_rate(report, reasons)
     if not passed:
+        _log_rejection_rate(report, reasons)
         _mark_failed(conn, episode_id)
         raise ScriptError(f"no segment passed grounding for {episode_date}; publishing nothing")
 
     draft = Draft(usable.open, [passed[i] for i in sent if i in passed], usable.signoff)
+    verdict: Verdict | None = None
+    if config.judge is not None:
+        draft, verdict = await _judged(
+            client,
+            config,
+            budget,
+            episode_date=episode_date,
+            draft=draft,
+            picks=picks,
+            yesterday=judges.yesterday(conn, episode_date),
+            regeneration_left=second is None,
+            rules=rules,
+            report=report,
+            reasons=reasons,
+        )
+    _log_rejection_rate(report, reasons)
     scores = {chosen.story.story_id: chosen.score for chosen in selection}
-    report.segments_written = _write(conn, episode_id, draft, scores)
+    report.judge_score = verdict.score if verdict else None
+    report.segments_written = _write(conn, episode_id, draft, scores, verdict)
     return report
+
+
+async def _judged(
+    client: LLMClient,
+    config: ScriptConfig,
+    budget: TokenBudget,
+    *,
+    episode_date: dt.date,
+    draft: Draft,
+    picks: Sequence[Pick],
+    yesterday: Sequence[str],
+    regeneration_left: bool,
+    rules: Sequence[Rule],
+    report: ScriptReport,
+    reasons: Counter[str],
+) -> tuple[Draft, Verdict | None]:
+    """The draft to write and its verdict, spending the regeneration on a low score.
+
+    See the module docstring: the rewrite airs only if the judge scores it
+    higher, so the verdict returned is always the returned draft's.
+    """
+    assert config.judge is not None
+    voice = config.voice_guide()
+
+    async def score(candidate: Draft) -> Verdict | None:
+        report.judge_calls += 1
+        return await judges.judge(
+            client,
+            config.judge,
+            budget,
+            episode_date=episode_date,
+            draft=candidate,
+            picks=picks,
+            yesterday=yesterday,
+            voice_guide=voice,
+        )
+
+    verdict = await score(draft)
+    if verdict is None or verdict.score >= config.judge.threshold:
+        return draft, verdict
+    if not regeneration_left:
+        log.info(
+            "judge: %.1f is under %.1f, but the regeneration went to grounding; airing it",
+            verdict.score,
+            config.judge.threshold,
+        )
+        return draft, verdict
+
+    log.info("judge: %.1f is under %.1f; regenerating once", verdict.score, config.judge.threshold)
+    report.judge_regenerated = True
+    sent = [p.story_id for p in picks]
+    by_id = {p.story_id: p for p in picks}
+    prompt = build_prompt(
+        episode_date,
+        config.length_budget_s,
+        picks,
+        rules=rules,
+        critique=verdict.notes
+        or "The draft scored low on: "
+        + ", ".join(c for c in judges.CRITERIA if verdict.scores[c] < config.judge.threshold),
+    )
+    try:
+        rewrite = await _ask(client, config, budget, config.system_prompt(), prompt, sent, report)
+    except BudgetExhaustedError as exc:
+        log.warning("judge: no rewrite, keeping the first draft: %s", exc)
+        return draft, verdict
+    if rewrite is None:
+        log.info("judge: the rewrite was unusable; keeping the first draft")
+        return draft, verdict
+
+    # Back through grounding. Only stories the first draft aired are kept, and
+    # a rewritten segment that fails keeps the first draft's, which passed.
+    rewritten, _ = _ground(rewrite, by_id, report, reasons)
+    candidate = Draft(
+        rewrite.open,
+        [rewritten.get(s.story_id, s) for s in draft.segments],
+        rewrite.signoff,
+    )
+    second = await score(candidate)
+    if second is None or second.score <= verdict.score:
+        log.info(
+            "judge: the rewrite scored %s, not above %.1f; keeping the first draft",
+            "nothing" if second is None else f"{second.score:.1f}",
+            verdict.score,
+        )
+        return draft, verdict
+    report.judge_rewrite_kept = True
+    return candidate, second
 
 
 # ── Offline responder (LLM_PROVIDER=fake) ──────────────────────────────────
@@ -603,7 +762,8 @@ def offline_reply(request: LLMRequest) -> str:
     )
 
 
-RESPONDERS = {TASK: offline_reply}
+#: The script call and the judge, which the stage makes when it is configured.
+RESPONDERS = {TASK: offline_reply, **judges.RESPONDERS}
 
 
 # ── Command ────────────────────────────────────────────────────────────────
@@ -625,8 +785,19 @@ def _summary(report: ScriptReport, budget: TokenBudget) -> str:
         f"{report.segments_written} segments written, {report.dropped_segments} dropped\n"
         f"grounding: {report.grounding_rejected} of {report.grounding_checked} rejected "
         f"({report.grounding_rejection_rate:.1%}), {report.grounding_dropped} dropped\n"
+        f"judge: {_judge_summary(report)}\n"
         f"{report.completions} completions, {budget.used} of {budget.limit} tokens"
     )
+
+
+def _judge_summary(report: ScriptReport) -> str:
+    if not report.judge_calls:
+        return "not run"
+    score = "no verdict" if report.judge_score is None else f"{report.judge_score:.1f}"
+    if not report.judge_regenerated:
+        return score
+    kept = "the rewrite aired" if report.judge_rewrite_kept else "the first draft aired"
+    return f"{score} (regenerated on a low score; {kept})"
 
 
 async def _main(episode_date: dt.date) -> int:

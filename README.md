@@ -171,7 +171,23 @@ uv run pytest tests/test_script.py
   is within 25% of a 70-second budget. A failing draft gets one regeneration,
   told why. A segment that still fails is dropped and the episode runs shorter;
   only a draft with no segment left fails it. The rejection rate is logged.
-- Re-running a date replaces its script. Once the episode is `rendered` or
+- **The judge** (`earbrief/judge.py`) then scores the draft that would air.
+  One small-model call (`JUDGE_MODEL`) rates voice (against the voice guide),
+  transitions, repetition against yesterday's segments, and grounding, each
+  1-5. `episodes.judge_score` is their mean to one decimal, and
+  `judge_detail` holds the four scores and the judge's notes.
+  `uv run pytest tests/test_judge.py`
+  - **One regeneration per episode, shared.** An unusable draft or a grounding
+    failure has first claim on it, and then a low score airs anyway: there is
+    no third script call. Otherwise a draft under `JUDGE_THRESHOLD` is
+    rewritten once with the judge's notes. The rewrite goes back through
+    grounding, and a rewritten segment that fails keeps the first draft's
+    version. The result is judged again, and it airs only if it scores higher.
+    So the stored score is always the score of the script that airs, and the
+    judge makes at most two calls.
+  - **The judge never fails an episode.** A malformed verdict or a spent token
+    budget means no score (`judge_score` NULL), and the script still airs.
+- Re-running a date replaces its script, and its score with it. Once the episode is `rendered` or
   `published`, it refuses.
 
 | Variable | Default | Meaning |
@@ -180,6 +196,8 @@ uv run pytest tests/test_script.py
 | `SCRIPT_LENGTH_S` | `420` | Target episode length sent to the model |
 | `SCRIPT_VOICE_PATH` | `prompts/voice.md` | Voice guide |
 | `RANKING_CONFIG_PATH` | `config/ranking.yaml` | Score weights, MMR λ and read-time estimates |
+| `JUDGE_MODEL` | `small` | The judge's model |
+| `JUDGE_THRESHOLD` | `3.5` | A draft scoring under this is rewritten, if the regeneration is unused |
 
 ### Stage 6: TTS
 
