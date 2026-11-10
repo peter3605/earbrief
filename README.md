@@ -244,12 +244,23 @@ uv run pytest tests/test_web.py
   `$AUDIO_DIR/episodes/` as-is, as `audio/mpeg`. A `Range` request gets 206.
   It goes through the app, not a storage URL, because v1 listen tracking needs
   to see these requests.
+- **Every audio request it serves is logged to `listen_events`**, one row for
+  each segment the served range overlaps. Overlap is measured against
+  `segments.start_byte`/`end_byte`. A range that overlaps no segment still gets
+  a row, with `segment_id` NULL: that covers the ID3 tag, the gap between
+  segments, and episodes published before byte offsets existed. The raw `Range`
+  header and the bytes served are kept for the sessionizer. IP and user agent
+  are stored only as HMAC-SHA256 under `LISTEN_SALT`. If `LISTEN_SALT` is unset,
+  audio is still served but nothing is logged.
+  `uv run pytest tests/test_audio_range.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FEED_TOKEN` | *(none: no feed)* | The feed's secret, 32 random bytes |
 | `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
+| `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
 
 ### Alarms: spend cap and missed publish
 

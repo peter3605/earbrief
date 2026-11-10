@@ -10,7 +10,10 @@
 - ``GET /audio/<id>.mp3`` — the published file from ``AUDIO_DIR``, as-is
   (it starts with the ID3v2.3 tag publish wrote), with ``Range`` support.
   Audio goes through the app rather than a direct storage URL because v1's
-  listen tracking (section 8) is built on seeing these requests.
+  listen tracking (section 8) is built on seeing these requests: each one it
+  serves is logged to ``listen_events`` by :mod:`earbrief.listens`, IP and user
+  agent keyed-hashed with ``LISTEN_SALT``. Without the salt, audio is served
+  and nothing is logged.
 - ``GET /chapters/<id>.json`` — Podcasting 2.0 chapters
   (``application/json+chapters``) for a published episode, linked from its
   feed item with ``podcast:chapters``. Built from the segment rows by the same
@@ -40,9 +43,12 @@ from xml.etree import ElementTree as ET
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
+from starlette.datastructures import Headers
+from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__
+from earbrief import __version__, listens
 from earbrief.db import database_url
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
@@ -72,6 +78,11 @@ class WebConfig:
     #: Where listeners reach the app, e.g. ``https://earbrief.peterho.dev``.
     public_base_url: str | None
     audio_dir: Path
+    #: The key IP and user agent are hashed under in ``listen_events``.
+    #: ``None`` means audio requests are not logged. A secret in the platform
+    #: store rather than a row in the database, so a leaked dump cannot be
+    #: brute-forced back to IPv4 addresses.
+    listen_salt: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -79,6 +90,7 @@ class WebConfig:
             feed_token=os.environ.get("FEED_TOKEN") or None,
             public_base_url=os.environ.get("PUBLIC_BASE_URL") or None,
             audio_dir=Path(os.environ.get("AUDIO_DIR") or DEFAULT_AUDIO_DIR),
+            listen_salt=os.environ.get("LISTEN_SALT") or None,
         )
 
     @property
@@ -111,6 +123,21 @@ def get_conn(request: Request) -> Iterator[Connection]:
 
 
 Conn = Annotated[Connection, Depends(get_conn)]
+
+
+def get_tx(request: Request) -> Iterator[Connection]:
+    """A connection in a transaction that commits when the route returns.
+
+    For the routes that write. Scoped to the function, not the request, so the
+    commit happens and the connection is released before the response body is
+    sent: an episode streams for minutes and must not hold a transaction open.
+    """
+    engine: Engine = request.app.state.engine
+    with engine.begin() as conn:
+        yield conn
+
+
+Tx = Annotated[Connection, Depends(get_tx, scope="function")]
 
 _PUBLISHED = text("""
     SELECT id, episode_date, audio_url, duration_ms, published_at
@@ -242,6 +269,58 @@ def build_chapters(conn: Connection, episode_id: int, episode_date: dt.date) -> 
     }
 
 
+# ── Listen logging ─────────────────────────────────────────────────────────
+
+
+def served_ranges(
+    headers: Headers, response: FileResponse, size: int
+) -> list[listens.ByteRange] | None:
+    """The byte ranges ``response`` will send, end exclusive; ``None`` if an error.
+
+    Decided by Starlette's own parser, the one ``FileResponse`` uses, so what
+    is logged is what was served: a whole-file answer to a stale ``If-Range``
+    or too many ranges is the whole file, and a range it refuses (400/416) is
+    no listen at all.
+    """
+    header = headers.get("range")
+    if_range = headers.get("if-range")
+    if header is None or (if_range is not None and not response._should_use_range(if_range)):
+        return [(0, size)]
+    try:
+        ranges = FileResponse._parse_range_header(header, size)
+    except (MalformedRangeHeader, RangeNotSatisfiable):
+        return None
+    return ranges or [(0, size)]
+
+
+def log_listen(
+    conn: Connection,
+    request: Request,
+    *,
+    episode_id: int,
+    ranges: list[listens.ByteRange],
+    salt: str,
+) -> None:
+    """Record a served request, never at the cost of serving it.
+
+    In a savepoint: a logging failure rolls back only its own rows and is
+    logged, and the listener still gets the audio.
+    """
+    try:
+        with conn.begin_nested():
+            listens.record(
+                conn,
+                episode_id=episode_id,
+                ranges=ranges,
+                range_header=request.headers.get("range"),
+                ip=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent"),
+                salt=salt,
+            )
+    except SQLAlchemyError:
+        log.exception("could not log a listen for episode %s", episode_id)
+
+
 # ── App ────────────────────────────────────────────────────────────────────
 
 
@@ -255,6 +334,8 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
     config = config or WebConfig.from_env()
     if not config.serves_feed:
         log.warning("FEED_TOKEN or PUBLIC_BASE_URL is unset: /feed.xml will 404")
+    if not config.listen_salt:
+        log.warning("LISTEN_SALT is unset: audio requests will not be logged")
 
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
@@ -282,7 +363,7 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
         )
 
     @app.get("/audio/{name}", include_in_schema=False)
-    def audio(name: str, conn: Conn) -> FileResponse:
+    def audio(name: str, request: Request, conn: Tx) -> FileResponse:
         match = _AUDIO_NAME.fullmatch(name)
         if match is None:
             raise HTTPException(status_code=404)
@@ -296,7 +377,15 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
         # FileResponse answers Range with 206 and Content-Range, and sets
         # Accept-Ranges on the full response. No long Cache-Control: a cache in
         # front of the app would answer requests that v1 tracking needs to see.
-        return FileResponse(path, media_type="audio/mpeg")
+        stat = path.stat()
+        response = FileResponse(path, media_type="audio/mpeg", stat_result=stat)
+        if config.listen_salt:
+            ranges = served_ranges(request.headers, response, stat.st_size)
+            if ranges is not None:
+                log_listen(
+                    conn, request, episode_id=episode_id, ranges=ranges, salt=config.listen_salt
+                )
+        return response
 
     @app.get("/chapters/{name}", include_in_schema=False)
     def chapters_json(name: str, conn: Conn) -> Response:

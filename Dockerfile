@@ -4,7 +4,11 @@
 #
 #   docker build -t earbrief .
 #   docker run -p 8000:8000 -e FEED_TOKEN=... -e PUBLIC_BASE_URL=... \
+#       -e LISTEN_SALT=... -e FORWARDED_ALLOW_IPS=<router> \
 #       -e DATABASE_URL=... -v earbrief-audio:/data/audio earbrief web
+#
+# Behind the platform's router, FORWARDED_ALLOW_IPS tells uvicorn to trust its
+# X-Forwarded-For. Without it, listen logging sees every listener as the router.
 #   docker run -e LLM_PROVIDER=... -e TTS_PROVIDER=... -e DATABASE_URL=... \
 #       -v earbrief-audio:/data/audio earbrief worker [--date YYYY-MM-DD | --dry-run]
 #

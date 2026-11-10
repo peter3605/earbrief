@@ -23,7 +23,7 @@ from conftest import NewSource
 from earbrief import __version__
 from earbrief.publish import PublishConfig, episode_audio_url
 from earbrief.web import create_app
-from earbrief.web.app import CHAPTERS_TYPE, FEED_LIMIT, PODCAST_NS, WebConfig, get_conn
+from earbrief.web.app import CHAPTERS_TYPE, FEED_LIMIT, PODCAST_NS, WebConfig, get_conn, get_tx
 from test_tts import scripted_episode
 
 BASE = "https://earbrief.example.test"
@@ -58,6 +58,7 @@ def client_for(conn: Connection, config: WebConfig) -> TestClient:
         yield conn
 
     app.dependency_overrides[get_conn] = _conn
+    app.dependency_overrides[get_tx] = _conn
     return TestClient(app)
 
 
