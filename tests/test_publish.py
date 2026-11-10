@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from mutagen.id3 import ID3
 from sqlalchemy import Connection, Engine, text
 
 from conftest import NewSource
@@ -28,11 +30,12 @@ from earbrief.publish import (
     PublishError,
     PublishReport,
     audio_offset,
+    byte_offsets,
     main,
     measure_lufs,
     publish,
 )
-from earbrief.tts import GAP_MS, TTSConfig, mp3_bitrates
+from earbrief.tts import GAP_MS, TTSConfig, mp3_bitrates, mp3_frames
 from test_script import DAY
 from test_tts import ffprobe, render, scripted_episode, segments, set_status, status
 
@@ -187,6 +190,83 @@ async def test_one_chapter_per_segment_at_the_rows_offsets_in_order(
     assert [c["tags"]["title"] for c in chapters] == ["Open", *titles, "Sign-off"]
 
 
+async def test_mutagen_reads_the_chapters_back(
+    conn: Connection, new_source: NewSource, tts_config: TTSConfig, config: PublishConfig
+) -> None:
+    episode_id = await rendered_episode(conn, new_source, tts_config)
+    rows = segments(conn, episode_id)
+
+    report = await publish(conn, episode_date=DAY, config=config)
+
+    assert report.path is not None
+    tag = ID3(report.path)
+    (toc,) = tag.getall("CTOC")
+    assert toc.flags & 0x03 == 0x03  # top-level and ordered
+    chaps = {chap.element_id: chap for chap in tag.getall("CHAP")}
+    assert len(chaps) == len(rows)
+    ordered = [chaps[element_id] for element_id in toc.child_element_ids]
+    assert [c.start_time for c in ordered] == [r["start_ms"] for r in rows]
+    assert ordered[0].sub_frames["TIT2"].text == ["Open"]
+    assert ordered[-1].sub_frames["TIT2"].text == ["Sign-off"]
+
+
+def byte_rows(conn: Connection, episode_id: int) -> list[dict]:
+    rows = conn.execute(
+        text("""
+            SELECT start_ms, end_ms, start_byte, end_byte
+            FROM segments WHERE episode_id = :id ORDER BY position
+        """),
+        {"id": episode_id},
+    ).mappings()
+    return [dict(r) for r in rows]
+
+
+async def test_each_segment_has_byte_offsets_that_match_the_file(
+    conn: Connection, new_source: NewSource, tts_config: TTSConfig, config: PublishConfig
+) -> None:
+    episode_id = await rendered_episode(conn, new_source, tts_config)
+
+    report = await publish(conn, episode_date=DAY, config=config)
+
+    assert report.path is not None
+    data = report.path.read_bytes()
+    start = audio_offset(data)
+    frames = {frame.offset: n for n, frame in enumerate(mp3_frames(data))}
+    rows = byte_rows(conn, episode_id)
+    assert rows and all(r["start_byte"] is not None for r in rows)
+    for row in rows:
+        for ms, offset in ((row["start_ms"], row["start_byte"]), (row["end_ms"], row["end_byte"])):
+            # On a frame boundary, so a range from it is playable MP3 ...
+            assert offset in frames or offset == len(data)
+            # ... in the frame holding that time: 1152 samples to a frame.
+            if offset < len(data):
+                first_ms = frames[offset] * 1152 * 1000 / 44_100
+                assert first_ms <= ms < first_ms + 1152 * 1000 / 44_100
+            # ... which at 128k CBR is 16 bytes a millisecond after the tag.
+            assert offset == pytest.approx(start + ms * 16, abs=2 * 418)
+    assert rows[0]["start_byte"] == start
+    for before, after in itertools.pairwise(rows):
+        assert before["end_byte"] <= after["start_byte"]
+    assert rows[-1]["end_byte"] <= len(data)
+
+
+def test_byte_offsets_map_past_the_end_to_the_file_length() -> None:
+    frame = b"\xff\xfb\x90\x00" + bytes(413)  # 128k, 44.1 kHz, unpadded: 417 bytes
+    data = b"ID3\x03\x00\x00\x00\x00\x00\x00" + frame * 3
+
+    # Frames start at 0, 26.12 and 52.24 ms; the audio ends at 78.37 ms.
+    assert byte_offsets(data, [0, 26, 27, 52, 53, 78, 79, 10_000]) == [
+        10,
+        10,
+        10 + 417,
+        10 + 417,
+        10 + 2 * 417,
+        10 + 2 * 417,
+        len(data),
+        len(data),
+    ]
+
+
 async def test_the_same_segments_give_the_same_bytes(
     conn: Connection, new_source: NewSource, tts_config: TTSConfig, config: PublishConfig
 ) -> None:
@@ -241,6 +321,7 @@ async def test_a_missing_segment_file_fails_without_publishing(
     assert status(conn, episode_id) == "rendered"
     assert not config.episode_path(episode_id).exists()
     assert episode_row(conn, episode_id)["audio_url"] is None
+    assert all(r["start_byte"] is None for r in byte_rows(conn, episode_id))
 
 
 def test_the_command_reports_a_missing_episode(

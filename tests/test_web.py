@@ -12,6 +12,7 @@ import datetime as dt
 import secrets
 from collections.abc import Iterator
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import feedparser
 import pytest
@@ -22,7 +23,7 @@ from conftest import NewSource
 from earbrief import __version__
 from earbrief.publish import PublishConfig, episode_audio_url
 from earbrief.web import create_app
-from earbrief.web.app import FEED_LIMIT, WebConfig, get_conn
+from earbrief.web.app import CHAPTERS_TYPE, FEED_LIMIT, PODCAST_NS, WebConfig, get_conn
 from test_tts import scripted_episode
 
 BASE = "https://earbrief.example.test"
@@ -159,6 +160,23 @@ def test_the_channel_is_itunes_and_blocked_from_directories(
     assert feed.namespaces.get("itunes") == "http://www.itunes.com/dtds/podcast-1.0.dtd"
     assert feed.feed.itunes_block == 1  # feedparser reads "Yes" as 1
     assert feed.feed.link == f"{BASE}/"
+
+
+def test_each_item_links_its_chapters(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config)
+
+    response = client.get("/feed.xml", params={"t": TOKEN})
+
+    root = ET.fromstring(response.content)
+    (chapters,) = root.findall(f"channel/item/{{{PODCAST_NS}}}chapters")
+    assert chapters.attrib == {
+        "url": f"{BASE}/chapters/{episode_id}.json",
+        "type": "application/json+chapters",
+    }
+    assert b'xmlns:podcast="https://podcastindex.org/namespace/1.0"' in response.content
+    assert feedparser.parse(response.content).bozo == 0
 
 
 def test_the_base_url_comes_from_config(conn: Connection, tmp_path: Path) -> None:
@@ -371,3 +389,81 @@ def test_a_published_row_without_its_file_is_a_404(
     PublishConfig(audio_dir=config.audio_dir).episode_path(episode_id).unlink()
 
     assert client.get(f"/audio/{episode_id}.mp3").status_code == 404
+
+
+# ── Chapters ───────────────────────────────────────────────────────────────
+
+
+def timed(conn: Connection, episode_id: int, spans: list[tuple[int, int]]) -> None:
+    """Give an episode's segments the timings TTS would have."""
+    for position, (start, end) in enumerate(spans):
+        conn.execute(
+            text("""
+                UPDATE segments SET start_ms = :start, end_ms = :end
+                WHERE episode_id = :id AND position = :p
+            """),
+            {"start": start, "end": end, "id": episode_id, "p": position},
+        )
+
+
+@pytest.mark.anyio
+async def test_chapters_are_the_segments_back_to_back_in_podcasting_2_json(
+    conn: Connection, new_source: NewSource, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = await scripted_episode(conn, new_source, stories=2)
+    published(conn, config, episode_id=episode_id)
+    timed(conn, episode_id, [(0, 4_000), (4_600, 31_250), (31_850, 60_000), (60_600, 64_100)])
+    headlines = (
+        conn.execute(
+            text("""
+            SELECT i.title FROM segments s
+            JOIN stories st ON st.id = s.story_id
+            JOIN items i ON i.id = st.canonical_item_id
+            WHERE s.episode_id = :id ORDER BY s.position
+        """),
+            {"id": episode_id},
+        )
+        .scalars()
+        .all()
+    )
+
+    response = client.get(f"/chapters/{episode_id}.json")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == CHAPTERS_TYPE
+    document = response.json()
+    assert document["version"] == "1.2.0"
+    assert document["title"] == "Sunday, 8 November 2026"  # scripted_episode's day
+    assert document["chapters"] == [
+        {"startTime": 0.0, "endTime": 4.6, "title": "Open"},
+        {"startTime": 4.6, "endTime": 31.85, "title": headlines[0]},
+        {"startTime": 31.85, "endTime": 60.6, "title": headlines[1]},
+        {"startTime": 60.6, "endTime": 64.1, "title": "Sign-off"},
+    ]
+
+
+def test_the_chapters_url_in_the_feed_is_the_one_that_serves_them(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    published(conn, config)
+    root = ET.fromstring(client.get("/feed.xml", params={"t": TOKEN}).content)
+    url = root.find(f"channel/item/{{{PODCAST_NS}}}chapters").attrib["url"]
+
+    response = client.get(url.removeprefix(BASE))
+
+    assert response.status_code == 200
+    assert response.json() == {"version": "1.2.0", "title": "Friday, 6 November 2026",
+                               "chapters": []}  # fmt: skip
+
+
+def test_chapters_of_an_episode_that_is_not_published_are_a_404(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config, status="rendered")
+
+    assert client.get(f"/chapters/{episode_id}.json").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["999999.json", "abc.json", "1.mp3", "1.json.bak"])
+def test_anything_but_a_published_episodes_chapters_is_a_404(client: TestClient, name: str) -> None:
+    assert client.get(f"/chapters/{name}").status_code == 404

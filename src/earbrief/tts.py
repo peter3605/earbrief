@@ -256,15 +256,24 @@ def _skip_id3(data: bytes) -> int:
     return 10 + size
 
 
-def mp3_bitrates(data: bytes) -> list[int]:
-    """The bitrate of every MPEG Layer III frame in ``data``, in kbps.
+@dataclass(frozen=True)
+class Frame:
+    """One MPEG Layer III frame: where it starts, its bitrate, its length."""
+
+    offset: int
+    kbps: int
+    samples: int
+
+
+def mp3_frames(data: bytes) -> list[Frame]:
+    """Every MPEG Layer III frame in ``data``, after any ID3v2 tag.
 
     Walks the frame headers. Raises :class:`ValueError` on anything that is
     not a clean run of Layer III frames, because a byte-offset index built on
     such a file would be wrong.
     """
     pos = _skip_id3(data)
-    rates: list[int] = []
+    frames: list[Frame] = []
     while pos < len(data):
         header = data[pos : pos + 4]
         if len(header) < 4:
@@ -287,11 +296,16 @@ def mp3_bitrates(data: bytes) -> list[int]:
         sample_rate = _SAMPLE_RATES[version][rate_index]
         padding = (b2 >> 1) & 1
         coefficient = 144 if version == 3 else 72
+        frames.append(Frame(pos, kbps, 1152 if version == 3 else 576))
         pos += coefficient * kbps * 1000 // sample_rate + padding
-        rates.append(kbps)
-    if not rates:
+    if not frames:
         raise ValueError("no MP3 frames")
-    return rates
+    return frames
+
+
+def mp3_bitrates(data: bytes) -> list[int]:
+    """The bitrate of every MPEG Layer III frame in ``data``, in kbps."""
+    return [frame.kbps for frame in mp3_frames(data)]
 
 
 def is_cbr(data: bytes) -> bool:

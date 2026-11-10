@@ -11,6 +11,11 @@
   (it starts with the ID3v2.3 tag publish wrote), with ``Range`` support.
   Audio goes through the app rather than a direct storage URL because v1's
   listen tracking (section 8) is built on seeing these requests.
+- ``GET /chapters/<id>.json`` — Podcasting 2.0 chapters
+  (``application/json+chapters``) for a published episode, linked from its
+  feed item with ``podcast:chapters``. Built from the segment rows by the same
+  :func:`~earbrief.publish.chapters` that wrote the file's ID3 chapters, so
+  apps that read either see the same ones.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
 ``audio_url``, so the box's hostname lives in config, not here.
@@ -20,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hmac
+import json
 import logging
 import os
 import re
@@ -38,7 +44,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief import __version__
 from earbrief.db import database_url
-from earbrief.publish import PublishConfig, episode_title
+from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
 
 log = logging.getLogger(__name__)
@@ -48,8 +54,15 @@ FEED_LIMIT = 50
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 ET.register_namespace("itunes", ITUNES_NS)
+PODCAST_NS = "https://podcastindex.org/namespace/1.0"
+ET.register_namespace("podcast", PODCAST_NS)
+
+#: Podcasting 2.0 JSON chapters: the media type and the format version.
+CHAPTERS_TYPE = "application/json+chapters"
+CHAPTERS_VERSION = "1.2.0"
 
 _AUDIO_NAME = re.compile(r"(\d{1,18})\.mp3")
+_CHAPTERS_NAME = re.compile(r"(\d{1,18})\.json")
 
 
 @dataclass(frozen=True)
@@ -119,6 +132,10 @@ _STORIES = text("""
 
 _IS_PUBLISHED = text("""
     SELECT 1 FROM episodes WHERE id = :id AND status = 'published'
+""")
+
+_PUBLISHED_DATE = text("""
+    SELECT episode_date FROM episodes WHERE id = :id AND status = 'published'
 """)
 
 
@@ -191,8 +208,38 @@ def build_feed(conn: Connection, config: WebConfig) -> bytes:
         )
         if episode["duration_ms"] is not None:
             _sub(item, f"{{{ITUNES_NS}}}duration", str(round(episode["duration_ms"] / 1000)))
+        _sub(
+            item,
+            f"{{{PODCAST_NS}}}chapters",
+            url=config.absolute(f"/chapters/{episode['id']}.json"),
+            type=CHAPTERS_TYPE,
+        )
 
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
+
+
+# ── Chapters ───────────────────────────────────────────────────────────────
+
+
+def build_chapters(conn: Connection, episode_id: int, episode_date: dt.date) -> dict:
+    """The Podcasting 2.0 chapters document for one episode.
+
+    Times are seconds, as the format has them. Each chapter carries its end
+    too, so an app shows the same back-to-back spans as the ID3 chapters.
+    """
+    segments = [s for s in load_segments(conn, episode_id) if s.start_ms is not None]
+    return {
+        "version": CHAPTERS_VERSION,
+        "title": episode_title(episode_date),
+        "chapters": [
+            {
+                "startTime": c.start_ms / 1000,
+                "endTime": c.end_ms / 1000,
+                "title": c.title,
+            }
+            for c in chapters(segments)
+        ],
+    }
 
 
 # ── App ────────────────────────────────────────────────────────────────────
@@ -250,5 +297,19 @@ def create_app(config: WebConfig | None = None, engine: Engine | None = None) ->
         # Accept-Ranges on the full response. No long Cache-Control: a cache in
         # front of the app would answer requests that v1 tracking needs to see.
         return FileResponse(path, media_type="audio/mpeg")
+
+    @app.get("/chapters/{name}", include_in_schema=False)
+    def chapters_json(name: str, conn: Conn) -> Response:
+        match = _CHAPTERS_NAME.fullmatch(name)
+        if match is None:
+            raise HTTPException(status_code=404)
+        episode_id = int(match.group(1))
+        episode_date = conn.execute(_PUBLISHED_DATE, {"id": episode_id}).scalar_one_or_none()
+        if episode_date is None:
+            raise HTTPException(status_code=404)
+        return Response(
+            json.dumps(build_chapters(conn, episode_id, episode_date), ensure_ascii=False),
+            media_type=CHAPTERS_TYPE,
+        )
 
     return app

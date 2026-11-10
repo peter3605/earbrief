@@ -23,6 +23,13 @@ is ``$AUDIO_DIR/episodes/<episode_id>.mp3`` and the row set ``published``.
   ``CHAP`` frames in stored order.) The tag sits in front of the audio, so a
   byte-offset index must start counting after it: :func:`audio_offset` gives
   where the frames begin.
+- **A byte range per segment.** Each row gets ``start_byte``/``end_byte``, the
+  offsets in the published file of the MPEG frames holding its ``start_ms``
+  and ``end_ms`` (:func:`byte_offset`), found by walking the encoded frames
+  rather than assumed from the bitrate. v1's listen tracking maps ``Range``
+  requests onto segments with them. The same rows give the web app its
+  Podcasting 2.0 chapters file (:func:`chapters`), so the ID3 chapters and the
+  JSON ones cannot disagree.
 - **Deterministic.** Same segments, same bytes: ``-bitexact`` keeps the encoder
   string out of both the audio and the tag. EAR-13's re-run check compares
   hashes.
@@ -43,6 +50,7 @@ is written atomically and only ever replaced by the same episode's audio.
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime as dt
 import json
 import logging
@@ -68,6 +76,7 @@ from earbrief.tts import (
     _run_ffmpeg,
     _skip_id3,
     is_cbr,
+    mp3_frames,
     probe_duration_ms,
 )
 
@@ -107,6 +116,30 @@ def audio_offset(data: bytes) -> int:
     return _skip_id3(data)
 
 
+def byte_offsets(data: bytes, times_ms: Sequence[int]) -> list[int]:
+    """For each time, the offset in ``data`` of the MPEG frame holding it.
+
+    Offsets count from the start of the file, tag included. A time at or past
+    the end of the audio maps to ``len(data)``. ``data`` must be clean MP3
+    (:func:`~earbrief.tts.mp3_frames` raises otherwise).
+    """
+    frames = mp3_frames(data)
+    starts: list[int] = []  # each frame's first sample
+    sample = 0
+    for frame in frames:
+        starts.append(sample)
+        sample += frame.samples
+    offsets = []
+    for ms in times_ms:
+        target = _samples(ms)
+        if target >= sample:
+            offsets.append(len(data))
+            continue
+        index = bisect.bisect_right(starts, target) - 1
+        offsets.append(frames[index].offset)
+    return offsets
+
+
 @dataclass
 class PublishReport:
     episode_id: int | None = None
@@ -136,6 +169,13 @@ class _Segment:
     start_ms: int | None
     end_ms: int | None
     title: str | None
+
+
+@dataclass(frozen=True)
+class Chapter:
+    start_ms: int
+    end_ms: int
+    title: str
 
 
 _EPISODE = text("""
@@ -262,6 +302,11 @@ async def measure_lufs(path: Path) -> float:
 # ── Chapters ───────────────────────────────────────────────────────────────
 
 
+def load_segments(conn: Connection, episode_id: int) -> list[_Segment]:
+    """An episode's segments in order, each with its story's headline."""
+    return [_Segment(**r) for r in conn.execute(_SEGMENTS, {"episode_id": episode_id}).mappings()]
+
+
 def _chapter_title(segment: _Segment, story_number: int) -> str:
     if segment.kind == "open":
         return "Open"
@@ -279,24 +324,34 @@ def _escape(value: str) -> str:
     return re.sub(r"([=;#\\\n])", r"\\\1", value)
 
 
-def chapter_metadata(segments: Sequence[_Segment], *, title: str) -> str:
-    """An ffmetadata document: the episode title and one chapter per segment.
+def chapters(segments: Sequence[_Segment]) -> list[Chapter]:
+    """One chapter per segment, titled Open / the story's headline / Sign-off.
 
     Chapters run back to back: each ends where the next begins, so the gap
     belongs to the segment before it, and the last ends with its segment,
-    which is where the stitched audio ends.
+    which is where the stitched audio ends. Segments must have timings.
     """
-    lines = [";FFMETADATA1", f"title={_escape(title)}"]
+    result = []
     stories = 0
     for n, segment in enumerate(segments):
         stories += segment.kind == "story"
+        start = segment.start_ms
         end = segments[n + 1].start_ms if n + 1 < len(segments) else segment.end_ms
+        assert start is not None and end is not None
+        result.append(Chapter(start, end, _chapter_title(segment, stories)))
+    return result
+
+
+def chapter_metadata(segments: Sequence[_Segment], *, title: str) -> str:
+    """An ffmetadata document: the episode title and one chapter per segment."""
+    lines = [";FFMETADATA1", f"title={_escape(title)}"]
+    for chapter in chapters(segments):
         lines += [
             "[CHAPTER]",
             "TIMEBASE=1/1000",
-            f"START={segment.start_ms}",
-            f"END={end}",
-            f"title={_escape(_chapter_title(segment, stories))}",
+            f"START={chapter.start_ms}",
+            f"END={chapter.end_ms}",
+            f"title={_escape(chapter.title)}",
         ]
     return "\n".join(lines) + "\n"
 
@@ -344,9 +399,7 @@ async def publish(
     if status != "rendered":
         raise NotRenderedError(f"episode {episode_date} is {status!r}, not rendered")
 
-    segments = [
-        _Segment(**r) for r in conn.execute(_SEGMENTS, {"episode_id": episode_id}).mappings()
-    ]
+    segments = load_segments(conn, episode_id)
     if not segments:
         raise NotRenderedError(f"episode {episode_date} has no segments")
     paths = _segment_files(config, segments, episode_date)
@@ -380,10 +433,18 @@ async def publish(
                 f"its segments add up to {expected_ms} ms"
             )
         report.lufs = await measure_lufs(partial)
+        times = [ms for s in segments for ms in (s.start_ms, s.end_ms) if ms is not None]
+        offsets = byte_offsets(audio, times)
     except BaseException:
         partial.unlink()
         raise
     partial.replace(target)
+
+    for segment, start, end in zip(segments, offsets[::2], offsets[1::2], strict=True):
+        conn.execute(
+            text("UPDATE segments SET start_byte = :start, end_byte = :end WHERE id = :id"),
+            {"start": start, "end": end, "id": segment.id},
+        )
 
     conn.execute(
         text("""
