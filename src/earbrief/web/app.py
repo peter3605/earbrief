@@ -36,6 +36,13 @@
   the feed token; the admin token must never appear in a feed. Typed text is
   parsed by :mod:`earbrief.preferences` with the client ``LLM_PROVIDER``
   selects. With none configured the text is still saved, with no rules.
+- ``GET /setup?t=<admin token>`` — the one-time setup conversation (design
+  section 9.0): what to hear most mornings, and what not to, pre-filled from
+  ``config/interests.md``. ``POST /setup`` parses the answer with the feedback
+  parser, stores its rules in place of the last setup's, and seeds the profile
+  vector and the bandit priors from its interest statements
+  (:mod:`earbrief.profile`). Behind the **admin** token, not the feed's: it
+  rewrites the profile wholesale, which a leaked feed URL must not be able to.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
 ``audio_url``, so the box's hostname lives in config, not here.
@@ -69,6 +76,7 @@ from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
 from earbrief import __version__, listens, preferences
+from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
@@ -92,6 +100,8 @@ TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 #: Tokens one feedback submission may spend parsing. One small call.
 FEEDBACK_TOKEN_CAP = 20_000
+#: Tokens one setup answer may spend: one parse and one embeddings call.
+SETUP_TOKEN_CAP = 40_000
 
 #: Every page or redirect that carries a token in its URL sends these.
 PRIVATE_HEADERS = {
@@ -123,6 +133,11 @@ class WebConfig:
     admin_token: str | None = None
     #: The model that parses typed preferences.
     preferences_model: str = "small"
+    #: The embeddings model, which must be the one normalize embeds items with:
+    #: the profile is compared to their vectors.
+    embed_model: str = "embed"
+    #: The interests file that pre-fills the setup form.
+    interests_path: Path = profiles.DEFAULT_INTERESTS_PATH
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -133,6 +148,8 @@ class WebConfig:
             listen_salt=os.environ.get("LISTEN_SALT") or None,
             admin_token=os.environ.get("ADMIN_TOKEN") or None,
             preferences_model=os.environ.get("PREFERENCES_MODEL") or "small",
+            embed_model=os.environ.get("EMBED_MODEL") or "embed",
+            interests_path=profiles.interests_path(),
         )
 
     @property
@@ -510,6 +527,58 @@ async def _parse_rules(
     return parsed.rules
 
 
+SETUP_MESSAGES = {
+    "seeded": "Saved. The profile is seeded and applies from the next episode.",
+    "no-interests": "Saved the rules, but no interests came out of it; the profile is unchanged.",
+    "unseeded": "Saved the rules, but the interests could not be embedded right now. Try again.",
+    "unparsed": "Saved, but it could not be read right now. Nothing else changed.",
+    "empty": "Nothing to save: say what you want to hear.",
+    "too-long": f"Too long to save: keep it under {preferences.MAX_SETUP_TEXT} characters.",
+}
+
+
+def setup_context(conn: Connection, config: WebConfig, token: str, message: str | None) -> dict:
+    want, dont_want = profiles.default_answers(config.interests_path)
+    return {
+        "query": urlencode({"t": token}),
+        "want": want,
+        "dont_want": dont_want,
+        "profile": profiles.load(conn),
+        "arms": profiles.arms(conn),
+        "message": SETUP_MESSAGES.get(message or ""),
+    }
+
+
+def _setup_redirect(token: str, message: str) -> RedirectResponse:
+    query = urlencode({"t": token, "m": message})
+    return RedirectResponse(f"/setup?{query}", status_code=303, headers=PRIVATE_HEADERS)
+
+
+async def _interpret_setup(
+    client: LLMClient | None,
+    text_raw: str,
+    known_topics: list[str],
+    arm_topics: list[str],
+    config: WebConfig,
+) -> tuple[preferences.Parsed, profiles.Seed | None] | None:
+    """The parsed setup answer and its seed, or None when it could not be parsed."""
+    if client is None:
+        return None
+    try:
+        return await profiles.interpret_setup(
+            client,
+            text_raw,
+            known_topics=known_topics,
+            arm_topics=arm_topics,
+            parse_model=config.preferences_model,
+            embed_model=config.embed_model,
+            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+        )
+    except Exception:
+        log.exception("setup: parse failed")
+        return None
+
+
 # ── App ────────────────────────────────────────────────────────────────────
 
 
@@ -644,6 +713,44 @@ def create_app(
         if conn.execute(_RATE, params).first() is None:
             raise HTTPException(status_code=404)
         return _feedback_redirect(episode["id"], t, "rated")
+
+    admin_guard = [Depends(require_admin_token)]
+
+    @app.get("/setup", include_in_schema=False, dependencies=admin_guard)
+    def setup(request: Request, conn: Conn, t: str, m: str | None = None) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request, "setup.html", setup_context(conn, config, t, m), headers=PRIVATE_HEADERS
+        )
+
+    # Sync with one async step, like POST /feedback: the parse and the
+    # embeddings run on the event loop, the database work in this thread, all
+    # in one transaction so a half-applied setup is never visible.
+    @app.post("/setup", include_in_schema=False, dependencies=admin_guard)
+    def submit_setup(
+        conn: Tx,
+        t: str,
+        want: Annotated[str, Form()] = "",
+        dont_want: Annotated[str, Form()] = "",
+    ) -> RedirectResponse:
+        if not want.strip():
+            return _setup_redirect(t, "empty")
+        text_raw = preferences.setup_text(want, dont_want)
+        if len(text_raw) > preferences.MAX_SETUP_TEXT:
+            return _setup_redirect(t, "too-long")
+        known = preferences.known_topics(conn)
+        result = anyio.from_thread.run(
+            _interpret_setup, llm_client, text_raw, known, profiles.arm_topics(conn), config
+        )
+        if result is None:
+            # The answer is kept, but with no rules it must not retire the last
+            # setup's: a provider outage is not the listener changing their mind.
+            preferences.store(conn, text_raw, [], episode_id=None, setup=True)
+            return _setup_redirect(t, "unparsed")
+        parsed, seed = result
+        profiles.apply_setup(conn, text_raw, parsed, seed)
+        if seed is not None:
+            return _setup_redirect(t, "seeded")
+        return _setup_redirect(t, "unseeded" if parsed.interests else "no-interests")
 
     @app.get("/audio/{name}", include_in_schema=False)
     def audio(name: str, request: Request, conn: Tx) -> FileResponse:

@@ -17,10 +17,9 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
 
-# The v0 tables, plus the learning tables whose stories have landed
-# (listen_events, EAR-24; preferences and segment_ratings, EAR-28). The rest of
-# section 6's learning tables arrive with the stories that read them — see
-# test_learning_tables_are_not_here_yet.
+# The v0 tables, plus section 6's learning tables, each added by the story that
+# first reads it: listen_events (EAR-24); preferences and segment_ratings
+# (EAR-28); profile and bandit_arms (EAR-29).
 V0_TABLES = frozenset(
     {
         "sources",
@@ -34,10 +33,10 @@ V0_TABLES = frozenset(
         "listen_events",
         "preferences",
         "segment_ratings",
+        "profile",
+        "bandit_arms",
     }
 )
-
-LEARNING_TABLES = frozenset({"profile", "bandit_arms"})
 
 
 def _table_names(conn: Connection) -> set[str]:
@@ -67,14 +66,6 @@ def _insert_episode(conn: Connection, listener_id: int, episode_date: str) -> No
 
 def test_migration_creates_the_v0_tables(conn: Connection) -> None:
     assert _table_names(conn) >= V0_TABLES
-
-
-def test_learning_tables_are_not_here_yet(conn: Connection) -> None:
-    """They are specified in section 6 but deferred to the stories that use them.
-
-    A table nobody reads is a guess about a schema nobody has tried.
-    """
-    assert LEARNING_TABLES.isdisjoint(_table_names(conn))
 
 
 def test_embeddings_are_1536_dimensional_vectors(conn: Connection) -> None:
@@ -156,3 +147,45 @@ def test_episodes_allows_the_same_date_for_a_different_listener(conn: Connection
         text("SELECT count(*) FROM episodes WHERE episode_date = '2026-09-20'")
     ).scalar_one()
     assert count == 2
+
+
+def test_profile_and_seed_vectors_are_1536_dimensional(conn: Connection) -> None:
+    types = dict(
+        conn.execute(
+            text("""
+                SELECT a.attname, format_type(a.atttypid, a.atttypmod)
+                FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+                WHERE c.relname = 'profile' AND a.attname LIKE '%embedding'
+            """)
+        ).all()
+    )
+
+    assert types == {
+        "embedding": "vector(1536)",
+        "seed_embedding": "vector(1536)",
+        "learned_embedding": "vector(1536)",
+    }
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        "('Not Snake', 1, 1, 'other')",
+        "('topic', 0, 1, 'other')",
+        "('topic', 1, -1, 'other')",
+        "('topic', 1, 1, 'favourite')",
+    ],
+    ids=["topic-not-snake-case", "alpha-zero", "beta-negative", "unknown-prior"],
+)
+def test_bandit_arms_refuse_impossible_rows(conn: Connection, values: str) -> None:
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(text(f"INSERT INTO bandit_arms (topic, alpha, beta, prior) VALUES {values}"))
+
+
+@pytest.mark.parametrize("seconds", [44, 96])
+def test_profile_length_budget_stays_in_the_designed_clamp(conn: Connection, seconds: int) -> None:
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        conn.execute(
+            text("INSERT INTO profile (listener_id, length_budget_s) VALUES (1, :s)"),
+            {"s": seconds},
+        )

@@ -26,6 +26,14 @@ reply is unusable, the row is still written with no rules, and the page says so.
 
 Rules are the listener's own words and the strongest signal there is (section 9,
 "Signal strength"). The learned profile, when it exists, never rewrites them.
+
+**Setup uses this parser too** (section 9.0: "one code path, not two"). The
+setup conversation's answer is sent with ``"setup": true``, and the reply then
+also carries ``interests``, what the listener wants to hear as short phrases in
+their own words, and ``interest_topics``, the topic labels those cover.
+:mod:`earbrief.profile` embeds the phrases into the seed profile and turns the
+labels into bandit priors. A feedback reply carries neither, and any it does
+carry are ignored.
 """
 
 from __future__ import annotations
@@ -34,7 +42,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from sqlalchemy import Connection, text
@@ -57,6 +65,14 @@ MAX_TEXT = 2000
 #: How far back the topic vocabulary given to the parser reaches.
 TOPIC_DAYS = 30
 MAX_TOPICS = 200
+#: Setup answers are longer than feedback: two questions, a list each.
+MAX_SETUP_TEXT = 4000
+MAX_INTERESTS = 30
+MAX_INTEREST = 200
+#: The two questions the setup conversation asks (section 9.0), as they head
+#: each answer in the text sent to the parser and stored in ``text_raw``.
+SETUP_WANT = "What I want to hear most mornings:"
+SETUP_DONT_WANT = "What I don't want:"
 
 
 def snake(value: str) -> str:
@@ -241,8 +257,9 @@ def style_notes(rules: Iterable[Rule]) -> list[str]:
 SYSTEM = f"""\
 You turn a listener's feedback about their private daily news podcast into rules.
 
-Input is JSON: {{"text": "<what they typed>", "known_topics": ["snake_case", ...]}}.
-known_topics are the topic labels stories have had recently, most common first.
+Input is JSON: {{"text": "<what they typed>", "known_topics": ["snake_case", ...]}},
+sometimes with "setup": true. known_topics are the topic labels stories have had
+recently, most common first.
 
 Reply with JSON only, no prose and no code fence: {{"rules": [<rule>, ...]}}
 
@@ -264,6 +281,17 @@ How to choose:
   new snake_case label only when none does.
 - One rule per distinct request. Invent nothing the text does not ask for.
 - If the text asks for nothing you can express, reply {{"rules": []}}.
+
+With "setup": true the text answers two questions, "{SETUP_WANT}" and
+"{SETUP_DONT_WANT}". Reply {{"rules": [...], "interests": [...], "interest_topics": [...]}}:
+- interests: each distinct thing they want to hear, as a short phrase in their
+  own words, keeping qualifiers ("tactical analysis, not transfer rumors"), never
+  reduced to a keyword. At most {MAX_INTERESTS}.
+- interest_topics: the snake_case topic labels those interests cover, preferring
+  known_topics as above.
+- rules: what they don't want, as exclude or multiply_score rules, plus any
+  style request. Do not turn interests into add_score rules; the interests do
+  that job.
 """
 
 
@@ -272,14 +300,45 @@ class Parsed:
     rules: list[Rule]
     #: Rules the model returned that failed validation.
     dropped: int = 0
+    #: Setup only: what the listener wants to hear, as phrases.
+    interests: list[str] = field(default_factory=list)
+    #: Setup only: the topic labels the interests cover, in normalize form.
+    interest_topics: list[str] = field(default_factory=list)
 
 
-def build_prompt(text_raw: str, known_topics: Sequence[str]) -> str:
-    return json.dumps({"text": text_raw, "known_topics": list(known_topics)}, ensure_ascii=False)
+def setup_text(want: str, dont_want: str) -> str:
+    """The setup conversation's two answers as one text, headed by their questions."""
+    return f"{SETUP_WANT}\n{want.strip()}\n\n{SETUP_DONT_WANT}\n{dont_want.strip()}".strip()
 
 
-def parse_reply(reply: str) -> Parsed:
-    """The valid rules in a reply. An unusable reply is no rules, not an error."""
+def build_prompt(text_raw: str, known_topics: Sequence[str], *, setup: bool = False) -> str:
+    payload: dict[str, Any] = {"text": text_raw, "known_topics": list(known_topics)}
+    if setup:
+        payload["setup"] = True
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _unique(values: Iterable[str]) -> list[str]:
+    seen: set[str] = set()
+    out = []
+    for value in values:
+        if value and value.casefold() not in seen:
+            seen.add(value.casefold())
+            out.append(value)
+    return out
+
+
+def _strings(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [v.strip() for v in raw if isinstance(v, str) and v.strip()]
+
+
+def parse_reply(reply: str, *, setup: bool = False) -> Parsed:
+    """The valid rules in a reply, and for setup its interests.
+
+    An unusable reply is no rules, not an error.
+    """
     body = reply.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, flags=re.DOTALL)
     try:
@@ -292,7 +351,12 @@ def parse_reply(reply: str) -> Parsed:
     rules = [r for r in (rule_from_json(e) for e in entries) if r is not None]
     # A model-proposed rule always starts active, whatever the reply said.
     rules = [replace(r, active=True) for r in rules]
-    return Parsed(rules, len(entries) - len(rules))
+    dropped = len(entries) - len(rules)
+    if not setup:
+        return Parsed(rules, dropped)
+    interests = _unique(s[:MAX_INTEREST] for s in _strings(document.get("interests")))
+    topics = _unique(snake(s[:MAX_SCOPE_VALUE]) for s in _strings(document.get("interest_topics")))
+    return Parsed(rules, dropped, interests[:MAX_INTERESTS], topics[:MAX_TOPICS])
 
 
 async def parse(
@@ -302,8 +366,12 @@ async def parse(
     known_topics: Sequence[str],
     model: str,
     budget: TokenBudget,
+    setup: bool = False,
 ) -> Parsed:
     """Ask the model for rules, and keep the ones that validate.
+
+    ``setup`` marks the text as the setup conversation's answer
+    (:func:`setup_text`), and the reply then carries interests too.
 
     Raises whatever the client or the budget raises; the caller decides what a
     failed parse means (on the feedback page: the text is kept, with no rules).
@@ -313,13 +381,13 @@ async def parse(
         LLMRequest(
             model=model,
             system=SYSTEM,
-            prompt=build_prompt(text_raw, known_topics),
-            max_output_tokens=800,
+            prompt=build_prompt(text_raw, known_topics, setup=setup),
+            max_output_tokens=2000 if setup else 800,
             task=TASK,
         )
     )
     budget.charge(completion.input_tokens + completion.output_tokens)
-    parsed = parse_reply(completion.text)
+    parsed = parse_reply(completion.text, setup=setup)
     if parsed.dropped:
         log.info("preferences: dropped %d invalid rules from the reply", parsed.dropped)
     return parsed
@@ -333,13 +401,46 @@ _MORE = re.compile(r"^more\s+(.+)$")
 _NO = re.compile(r"^(?:no(?:\s+more)?|never|stop|drop)\s+(.+)$")
 
 
+def _setup_answers(text_raw: str) -> tuple[list[str], list[str]]:
+    """The lines under each setup question, list markers stripped."""
+    want: list[str] = []
+    dont: list[str] = []
+    current = want
+    for line in text_raw.splitlines():
+        line = line.strip()
+        if line == SETUP_WANT:
+            current = want
+        elif line == SETUP_DONT_WANT:
+            current = dont
+        elif line := re.sub(r"^(?:[-*•]|\d+[.)])\s*", "", line).strip():
+            current.append(line)
+    return want, dont
+
+
+def _offline_setup(payload: Mapping[str, Any]) -> str:
+    """Setup offline: every wanted line is an interest, every unwanted one excluded.
+
+    An interest covers a known topic when every word of the label is in it.
+    """
+    want, dont = _setup_answers(payload["text"])
+    words = {line: set(snake(line).split("_")) for line in want}
+    topics = [
+        t for t in payload["known_topics"] if any(set(t.split("_")) <= w for w in words.values())
+    ]
+    rules = [{"scope": {"topic": snake(line)}, "action": "exclude"} for line in dont]
+    return json.dumps({"rules": rules, "interests": want, "interest_topics": topics})
+
+
 def offline_reply(request: LLMRequest) -> str:
     """Rules from simple phrasings, so the page works end to end with no provider.
 
     "less X" multiplies topic X by 0.3, "more X" adds 0.15, "no X" excludes it,
-    and anything else becomes a style note. Deterministic; nothing like a model.
+    and anything else becomes a style note. Setup answers are read line by line
+    (:func:`_offline_setup`). Deterministic; nothing like a model.
     """
     payload = json.loads(request.prompt)
+    if payload.get("setup"):
+        return _offline_setup(payload)
     rules: list[dict[str, Any]] = []
     for clause in _CLAUSES.split(payload["text"]):
         clause = clause.strip().casefold()
@@ -374,8 +475,8 @@ _KNOWN_TOPICS = text("""
 """)
 
 _INSERT = text("""
-    INSERT INTO preferences (episode_id, text_raw, parsed_rules)
-    VALUES (:episode_id, :text_raw, CAST(:rules AS jsonb))
+    INSERT INTO preferences (episode_id, text_raw, parsed_rules, kind)
+    VALUES (:episode_id, :text_raw, CAST(:rules AS jsonb), :kind)
     RETURNING id
 """)
 
@@ -392,16 +493,48 @@ def known_topics(conn: Connection) -> list[str]:
     return list(conn.execute(_KNOWN_TOPICS, {"days": TOPIC_DAYS, "limit": MAX_TOPICS}).scalars())
 
 
-def store(conn: Connection, text_raw: str, rules: Sequence[Rule], *, episode_id: int | None) -> int:
-    """Write one submission: the text as typed, and its rules. Returns the row id."""
+def store(
+    conn: Connection,
+    text_raw: str,
+    rules: Sequence[Rule],
+    *,
+    episode_id: int | None,
+    setup: bool = False,
+) -> int:
+    """Write one submission: the text as typed, and its rules. Returns the row id.
+
+    ``setup`` marks the setup conversation's answer, which a later setup replaces.
+    """
     return conn.execute(
         _INSERT,
         {
+            "kind": "setup" if setup else "feedback",
             "episode_id": episode_id,
             "text_raw": text_raw,
             "rules": json.dumps([r.to_json() for r in rules], ensure_ascii=False),
         },
     ).scalar_one()
+
+
+def retire_setup_rules(conn: Connection) -> int:
+    """Switch off every rule from earlier setup answers. Returns how many rows changed.
+
+    A new setup answer replaces the old one, so its rules would otherwise stack:
+    "less X" twice is X times 0.09. The old text and rules stay, switched off,
+    and can be switched back on.
+    """
+    return conn.execute(
+        text("""
+            UPDATE preferences p
+            SET parsed_rules = (
+              SELECT coalesce(jsonb_agg(
+                       CASE WHEN jsonb_typeof(r) = 'object'
+                            THEN r || '{"active": false}' ELSE r END ORDER BY n), '[]')
+              FROM jsonb_array_elements(p.parsed_rules) WITH ORDINALITY AS e(r, n)
+            )
+            WHERE listener_id = 1 AND kind = 'setup'
+        """)
+    ).rowcount
 
 
 @dataclass(frozen=True)

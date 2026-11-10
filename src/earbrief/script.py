@@ -7,7 +7,8 @@ its own ``segments`` row, so TTS and listening data can work per segment later.
 v0 cuts this down, per section 15:
 
 - **Selection is** :mod:`earbrief.rank`, over every story in the episode's
-  window. There is no profile yet, so it ranks without the similarity term.
+  window, against the profile vector (:mod:`earbrief.profile`) once setup has
+  seeded one, and without the similarity term until then.
   The listener's active preference rules (:mod:`earbrief.preferences`) apply
   there, and their ``style`` notes go into the prompt.
 - **One script call, no judge.** The reply is validated outside the model. A
@@ -65,6 +66,7 @@ from earbrief.llm import (
     client_from_env,
 )
 from earbrief.preferences import Rule, active_rules, style_notes
+from earbrief.profile import embedding as profile_embedding
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
 from earbrief.rank import Candidate, load_config, select
 
@@ -517,6 +519,7 @@ async def script(
         target_seconds=config.length_budget_s,
         limit=MAX_SEGMENTS,
         config=load_config(config.ranking_path),
+        profile=profile_embedding(conn),
         rules=rules,
     )
     picks = [chosen.story for chosen in selection]
