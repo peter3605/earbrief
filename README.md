@@ -259,6 +259,15 @@ uv run pytest tests/test_web.py
 - **The token is the only access control.** A missing or wrong token gets 404,
   the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
   the app serves no feed at all.
+- **Rotating the token.** `python -m earbrief.admin rotate-feed-token` prints a
+  new token (and, with `PUBLIC_BASE_URL` set, the new feed URL). The old token
+  keeps working for 7 days, then gets the same 404 as any wrong token. No
+  restart is needed: rotated tokens live in `feed_tokens` (SHA-256 hashes
+  only), which the service reads on every request. Run the first rotation with
+  `FEED_TOKEN` set to the service's value, since that is the token it retires,
+  and leave `FEED_TOKEN` set on the service: it stays the feed's on/off switch.
+  The feedback page follows the same tokens.
+  `uv run pytest tests/test_token_rotation.py`
 - **`GET /audio/<id>.mp3`** serves a published episode's file from
   `$AUDIO_DIR/episodes/` as-is, as `audio/mpeg`. A `Range` request gets 206.
   It goes through the app, not a storage URL, because v1 listen tracking needs

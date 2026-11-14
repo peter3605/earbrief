@@ -87,9 +87,8 @@ def test_admin_token_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     assert WebConfig.from_env().admin_token is None
 
 
-def test_the_admin_token_does_not_open_the_feed(tmp_path: Path) -> None:
-    app = create_app(make_config(tmp_path), engine=UNREACHABLE)
-    with TestClient(app) as client:
+def test_the_admin_token_does_not_open_the_feed(conn: Connection, tmp_path: Path) -> None:
+    with client_for(conn, make_config(tmp_path)) as client:
         assert client.get("/feed.xml", params={"t": ADMIN}).status_code == 404
 
 

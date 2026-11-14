@@ -379,16 +379,29 @@ def stored(conn: Connection) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-@pytest.mark.parametrize(
-    "params",
-    [{"e": "1"}, {"e": "1", "t": ""}, {"e": "1", "t": "wrong"}, {"e": "1", "t": ADMIN}],
-    ids=["missing", "empty", "wrong", "admin-token"],
-)
-def test_feedback_without_the_feed_token_is_404_before_any_connection(
+@pytest.mark.parametrize("params", [{"e": "1"}, {"e": "1", "t": ""}], ids=["missing", "empty"])
+def test_feedback_without_a_token_is_404_before_any_connection(
     tmp_path: Path, params: dict[str, str]
 ) -> None:
     app = create_app(make_config(tmp_path), engine=UNREACHABLE, llm_client=FakeLLMClient())
     with TestClient(app) as client:
+        assert client.get("/feedback", params=params).status_code == 404
+        assert client.post("/feedback", params=params, data={"text": "x"}).status_code == 404
+        assert client.post("/feedback/rate", params=params).status_code == 404
+        assert client.post("/feedback/rules", params=params).status_code == 404
+
+
+# A token that is present has to be checked against the rotated tokens in the
+# database (earbrief.feed_tokens), so these need a connection.
+@pytest.mark.parametrize(
+    "params",
+    [{"e": "1", "t": "wrong"}, {"e": "1", "t": ADMIN}, {"e": "1", "t": TOKEN[:-1]}],
+    ids=["wrong", "admin-token", "prefix"],
+)
+def test_feedback_without_the_feed_token_is_404(
+    conn: Connection, config: WebConfig, params: dict[str, str]
+) -> None:
+    with client_for(conn, config, FakeLLMClient()) as client:
         assert client.get("/feedback", params=params).status_code == 404
         assert client.post("/feedback", params=params, data={"text": "x"}).status_code == 404
         assert client.post("/feedback/rate", params=params).status_code == 404

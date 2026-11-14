@@ -6,7 +6,9 @@
   access control (design section 12), so a missing or wrong token gets the
   same 404 as a path that does not exist: the feed does not admit it is there.
   An app with no token or no public base URL configured serves no feed at all
-  rather than an open one or one full of wrong links.
+  rather than an open one or one full of wrong links. The token can be
+  rotated (``python -m earbrief.admin rotate-feed-token``): the rotated-out
+  one keeps working for seven days, then 404s (:mod:`earbrief.feed_tokens`).
 - ``GET /audio/<id>.mp3`` — the published file from ``AUDIO_DIR``, as-is
   (it starts with the ID3v2.3 tag publish wrote), with ``Range`` support.
   Audio goes through the app rather than a direct storage URL because v1's
@@ -77,7 +79,7 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, listens, opml, preferences
+from earbrief import __version__, feed_tokens, listens, opml, preferences
 from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
@@ -158,16 +160,18 @@ class WebConfig:
     def serves_feed(self) -> bool:
         return bool(self.feed_token and self.public_base_url)
 
-    def token_ok(self, token: str | None) -> bool:
-        return self.serves_feed and _same_secret(token, self.feed_token)
+    def token_ok(self, conn: Connection, token: str | None, now: dt.datetime) -> bool:
+        """Whether ``token`` opens the feed: the current one, or a rotated-out
+        one still inside its grace period (:mod:`earbrief.feed_tokens`)."""
+        return self.serves_feed and feed_tokens.is_valid(conn, token, self.feed_token, now)
 
     def admin_token_ok(self, token: str | None) -> bool:
         return _same_secret(token, self.admin_token)
 
-    def feedback_token_ok(self, token: str | None) -> bool:
-        # The feed's token, but not gated on PUBLIC_BASE_URL: the page builds
-        # no absolute links.
-        return _same_secret(token, self.feed_token)
+    def feedback_token_ok(self, conn: Connection, token: str | None, now: dt.datetime) -> bool:
+        # The feed's token, rotation included, but not gated on
+        # PUBLIC_BASE_URL: the page builds no absolute links.
+        return feed_tokens.is_valid(conn, token, self.feed_token, now)
 
     def absolute(self, path: str) -> str:
         assert self.public_base_url is not None
@@ -222,6 +226,17 @@ def get_today() -> dt.date:
 
 
 Today = Annotated[dt.date, Depends(get_today)]
+
+
+def get_now() -> dt.datetime:
+    """The moment a rotated-out feed token is checked against.
+
+    A dependency so tests can step past the grace period.
+    """
+    return dt.datetime.now(dt.UTC)
+
+
+Now = Annotated[dt.datetime, Depends(get_now)]
 
 _PUBLISHED = text("""
     SELECT id, episode_date, audio_url, duration_ms, published_at
@@ -622,16 +637,25 @@ def create_app(
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    def require_token(t: str | None = None) -> None:
-        if not config.token_ok(t):
+    def require_feed(t: str | None = None) -> None:
+        # No database needed to refuse an unconfigured feed or a missing token.
+        if not (config.serves_feed and t):
             raise HTTPException(status_code=404)
 
-    # The token is a route-level dependency, which FastAPI resolves before the
-    # parameters' dependencies: a request without the token is refused before
-    # a connection is opened. Checked in the body instead, every
-    # unauthenticated hit would cost a connection, and with the database down
-    # it would be a 500 that admits the feed exists rather than the usual 404.
-    @app.get("/feed.xml", include_in_schema=False, dependencies=[Depends(require_token)])
+    def require_token(conn: Conn, now: Now, t: str | None = None) -> None:
+        if not config.token_ok(conn, t, now):
+            raise HTTPException(status_code=404)
+
+    # The token is checked by route-level dependencies, which FastAPI resolves
+    # in order and before the parameters' dependencies. The first refuses an
+    # unconfigured feed or a request with no token before a connection is
+    # opened, so a bare probe costs nothing. Any other token needs the
+    # database: rotated tokens live there (earbrief.feed_tokens), read per
+    # request because the admin command cannot change this process's env.
+    # The route then reuses that same connection.
+    feed_guard = [Depends(require_feed), Depends(require_token)]
+
+    @app.get("/feed.xml", include_in_schema=False, dependencies=feed_guard)
     def feed(conn: Conn) -> Response:
         return Response(
             build_feed(conn, config),
@@ -653,11 +677,15 @@ def create_app(
             headers=PRIVATE_HEADERS,
         )
 
-    def require_feedback_token(t: str | None = None) -> None:
-        if not config.feedback_token_ok(t):
+    def require_any_token(t: str | None = None) -> None:
+        if not (config.feed_token and t):
             raise HTTPException(status_code=404)
 
-    feedback_guard = [Depends(require_feedback_token)]
+    def require_feedback_token(conn: Conn, now: Now, t: str | None = None) -> None:
+        if not config.feedback_token_ok(conn, t, now):
+            raise HTTPException(status_code=404)
+
+    feedback_guard = [Depends(require_any_token), Depends(require_feedback_token)]
 
     @app.get("/feedback", include_in_schema=False, dependencies=feedback_guard)
     def feedback(

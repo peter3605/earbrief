@@ -77,14 +77,15 @@ def conn(engine: Engine) -> Iterator[Connection]:
     from a local run must not turn a test's expected model call into a cache
     hit, a local episode must not collide with a test's episode date, and a rule
     typed into the local feedback page, or a profile seeded by the local setup
-    page, must not reshape a test's selection.
+    page, must not reshape a test's selection. A feed token rotated against the local
+    database must not turn the tests' token into a stale one.
     """
     connection = engine.connect()
     transaction = connection.begin()
     connection.execute(
         text(
             "TRUNCATE sources, normalize_cache, episodes, daily_spend, preferences, "
-            "profile, bandit_arms CASCADE"
+            "profile, bandit_arms, feed_tokens CASCADE"
         )
     )
     try:

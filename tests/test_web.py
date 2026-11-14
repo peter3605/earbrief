@@ -258,8 +258,11 @@ def test_without_the_token_the_feed_is_a_404(
     assert b"earbrief-episode" not in response.content
 
 
-@pytest.mark.parametrize("params", [{}, {"t": "wrong"}])
-def test_the_token_is_refused_before_a_connection_is_opened(
+# A present but wrong token is checked against the rotated tokens in the
+# database (tests/test_token_rotation.py), so only an absent one is refused
+# without a connection.
+@pytest.mark.parametrize("params", [{}, {"t": ""}])
+def test_a_missing_token_is_refused_before_a_connection_is_opened(
     config: WebConfig, params: dict[str, str]
 ) -> None:
     app = create_app(config)
