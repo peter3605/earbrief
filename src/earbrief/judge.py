@@ -39,7 +39,13 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, text
 
-from earbrief.llm import BudgetExhaustedError, LLMClient, LLMRequest, TokenBudget
+from earbrief.llm import (
+    BudgetExhaustedError,
+    LLMClient,
+    LLMRequest,
+    LLMUnavailableError,
+    TokenBudget,
+)
 
 if TYPE_CHECKING:
     from earbrief.script import Draft, Pick
@@ -215,15 +221,20 @@ async def judge(
     except BudgetExhaustedError as exc:
         log.warning("judge: not scored: %s", exc)
         return None
-    completion = await client.complete(
-        LLMRequest(
-            model=config.model,
-            system=SYSTEM + voice_guide.strip() + "\n",
-            prompt=build_prompt(episode_date, draft, picks, yesterday),
-            max_output_tokens=400,
-            task=TASK,
+    try:
+        completion = await client.complete(
+            LLMRequest(
+                model=config.model,
+                system=SYSTEM + voice_guide.strip() + "\n",
+                prompt=build_prompt(episode_date, draft, picks, yesterday),
+                max_output_tokens=400,
+                task=TASK,
+            )
         )
-    )
+    except LLMUnavailableError as exc:
+        # The draft already passed grounding; an outage only costs the score.
+        log.warning("judge: not scored: %s", exc)
+        return None
     budget.charge(completion.input_tokens + completion.output_tokens)
     verdict = parse_verdict(completion.text)
     if verdict is None:

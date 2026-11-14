@@ -45,6 +45,13 @@ from earbrief.worker.pipeline import (
 
 log = logging.getLogger(__name__)
 
+#: The failed stages that push an alert, and the alert's title. A failed script
+#: covers every model provider being down after retries and fallback.
+ALERT_TITLES = {
+    SPEND_CAP_STAGE: "earbrief: spend cap reached",
+    "script": "earbrief: no script, nothing published",
+}
+
 #: The offline responders of every stage that calls the model.
 RESPONDERS = {**normalize.RESPONDERS, **script.RESPONDERS}
 
@@ -175,8 +182,8 @@ async def _main(episode_date: dt.date) -> int:
                     )
                 except PipelineError as exc:
                     print(f"{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
-                    if exc.stage == SPEND_CAP_STAGE:
-                        await alert_best_effort(http, str(exc), title="earbrief: spend cap reached")
+                    if exc.stage in ALERT_TITLES:
+                        await alert_best_effort(http, str(exc), title=ALERT_TITLES[exc.stage])
                     return 1
     except OperationalError as exc:
         print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)

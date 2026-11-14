@@ -344,8 +344,10 @@ async def test_best_effort_alert_survives_a_failed_post(monkeypatch: pytest.Monk
     assert len(ntfy.posts) == 1
 
 
-@pytest.mark.parametrize(("stage", "alerts"), [(SPEND_CAP_STAGE, 1), ("tts", 0)])
-async def test_the_command_alerts_on_the_cap_and_only_the_cap(
+@pytest.mark.parametrize(
+    ("stage", "alerts"), [(SPEND_CAP_STAGE, 1), ("script", 1), ("tts", 0), ("publish", 0)]
+)
+async def test_the_command_alerts_on_the_cap_and_a_failed_script_only(
     engine: Engine, monkeypatch: pytest.MonkeyPatch, stage: str, alerts: int
 ) -> None:
     ntfy = Ntfy()

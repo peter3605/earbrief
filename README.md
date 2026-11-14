@@ -109,6 +109,7 @@ Configuration, all from the environment:
 | Variable | Default | Meaning |
 |---|---|---|
 | `LLM_PROVIDER` | *(none: required)* | `fake` runs offline with deterministic answers. Live providers arrive with EAR-34. |
+| `LLM_FALLBACK_PROVIDER` | *(none: no fallback)* | Completions retry the primary 3 times with backoff (2 s, 4 s), then go to this provider. Embeddings never fall back (another provider's vectors are not comparable). `fake` is refused behind a live primary. If every provider fails while scripting, nothing is published and the run pushes an alert. |
 | `NORMALIZE_MODEL` | `small` | Extraction model |
 | `EMBED_MODEL` | `embed` | Embedding model (must return 1536 dimensions) |
 | `LLM_TOKEN_CAP` | `400000` | Tokens one run may spend across all LLM calls |

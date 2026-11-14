@@ -78,6 +78,7 @@ from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
     LLMRequest,
+    LLMUnavailableError,
     ProviderNotConfiguredError,
     TokenBudget,
     client_from_env,
@@ -607,7 +608,9 @@ async def script(
                 rewritten, still_failed = _ground(second, by_id, report, reasons)
                 passed = rewritten | passed
                 failed |= still_failed
-    except BudgetExhaustedError as exc:
+    except (BudgetExhaustedError, LLMUnavailableError) as exc:
+        # An outage on every provider publishes nothing: no episode beats a
+        # garbage one, and the run alerts on the failed script stage.
         _mark_failed(conn, episode_id)
         raise ScriptError(f"{exc}; no script for {episode_date}") from exc
 
@@ -706,7 +709,7 @@ async def _judged(
     )
     try:
         rewrite = await _ask(client, config, budget, config.system_prompt(), prompt, sent, report)
-    except BudgetExhaustedError as exc:
+    except (BudgetExhaustedError, LLMUnavailableError) as exc:
         log.warning("judge: no rewrite, keeping the first draft: %s", exc)
         return draft, verdict
     if rewrite is None:

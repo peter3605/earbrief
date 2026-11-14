@@ -19,17 +19,26 @@ live client arrives with the first real run (EAR-34). What is here:
   end to end against a real database with no network.
 - :class:`TokenBudget` — the per-run cap. One budget is shared by every call in
   a run, and a stage stops when it is spent rather than overspending.
+- :class:`FallbackLLMClient` — retries a provider outage with backoff, then
+  completes on the configured secondary (``LLM_FALLBACK_PROVIDER``). Stages
+  charge the budget from the :class:`Completion` that comes back, so the
+  secondary's usage counts against the same cap as the primary's.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 import random
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
+
+import anyio
+
+log = logging.getLogger(__name__)
 
 #: The width of ``items.embedding`` and ``stories.embedding``.
 EMBEDDING_DIMS = 1536
@@ -210,25 +219,123 @@ class OfflineLLMClient:
         )
 
 
+class ProviderError(RuntimeError):
+    """A provider could not answer: a timeout, a 5xx, a rate limit, a dropped connection.
+
+    Live clients raise this, and only this, for an outage, wrapping whatever their
+    SDK throws. It is the one error :class:`FallbackLLMClient` retries; anything
+    else is a bug in the caller or the client and propagates at once.
+    """
+
+
+class LLMUnavailableError(RuntimeError):
+    """Every configured provider failed, each after its retries."""
+
+
+#: Attempts per provider before moving on, and the first backoff in seconds.
+#: Backoff doubles each attempt: 2 s then 4 s, so a provider costs at most ~6 s
+#: of waiting before the secondary is tried.
+DEFAULT_ATTEMPTS = 3
+DEFAULT_BACKOFF_S = 2.0
+
+_T = TypeVar("_T")
+
+
+@dataclass
+class FallbackLLMClient:
+    """Retry the primary with backoff, then complete on the secondary.
+
+    Embeddings never fall back. ``items.embedding`` and ``stories.embedding``
+    are compared with each other across days, and another provider's vectors
+    live in a different space: mixing them would quietly break clustering and
+    ranking. An embedding outage retries the primary and then fails.
+
+    A stage charges its :class:`TokenBudget` from the :class:`Completion` this
+    returns, whichever provider wrote it, so falling back never escapes the cap.
+    """
+
+    primary: LLMClient
+    secondary: LLMClient | None = None
+    attempts: int = DEFAULT_ATTEMPTS
+    backoff_s: float = DEFAULT_BACKOFF_S
+    sleep: Callable[[float], Awaitable[None]] = anyio.sleep
+
+    async def complete(self, request: LLMRequest) -> Completion:
+        providers = [("primary", self.primary)]
+        if self.secondary is not None:
+            providers.append(("secondary", self.secondary))
+        failures: list[str] = []
+        for name, client in providers:
+            try:
+                return await self._retrying(name, lambda c=client: c.complete(request))
+            except ProviderError as exc:
+                failures.append(f"{name}: {exc}")
+                log.error("llm: %s provider failed for %r: %s", name, request.task, exc)
+        raise LLMUnavailableError(
+            f"no provider could complete {request.task or 'the request'} ({'; '.join(failures)})"
+        )
+
+    async def embed(self, texts: Sequence[str], *, model: str) -> Embeddings:
+        try:
+            return await self._retrying("primary", lambda: self.primary.embed(texts, model=model))
+        except ProviderError as exc:
+            raise LLMUnavailableError(
+                f"embedding provider failed ({exc}); embeddings never fall back"
+            ) from exc
+
+    async def _retrying(self, name: str, call: Callable[[], Awaitable[_T]]) -> _T:
+        for attempt in range(1, self.attempts + 1):
+            try:
+                return await call()
+            except ProviderError as exc:
+                if attempt == self.attempts:
+                    raise
+                delay = self.backoff_s * 2 ** (attempt - 1)
+                log.warning(
+                    "llm: %s provider attempt %d/%d failed (%s); retrying in %.0fs",
+                    name,
+                    attempt,
+                    self.attempts,
+                    exc,
+                    delay,
+                )
+                await self.sleep(delay)
+        raise AssertionError("unreachable: attempts must be at least 1")
+
+
 class ProviderNotConfiguredError(RuntimeError):
     """``LLM_PROVIDER`` is unset or names a provider with no client yet."""
 
 
+def _provider(name: str, responders: Mapping[str, Callable[[LLMRequest], str]]) -> LLMClient:
+    if name == "fake":
+        return OfflineLLMClient(responders)
+    raise ProviderNotConfiguredError(
+        f"LLM provider {name!r} has no client yet; the live client lands with "
+        "EAR-34 once the provider accounts exist (EAR-01). Use LLM_PROVIDER=fake."
+    )
+
+
 def client_from_env(responders: Mapping[str, Callable[[LLMRequest], str]]) -> LLMClient:
-    """The client ``LLM_PROVIDER`` selects.
+    """The client ``LLM_PROVIDER`` selects, behind ``LLM_FALLBACK_PROVIDER`` if set.
 
     There is deliberately no default. A missing setting falling back to the fake
     would publish a fabricated episode; falling back to a live provider would
-    spend money nobody approved.
+    spend money nobody approved. For the same reason the fake is never accepted
+    as the fallback for a live provider: an outage would air invented news.
     """
     provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
-    if provider == "fake":
-        return OfflineLLMClient(responders)
+    fallback = os.environ.get("LLM_FALLBACK_PROVIDER", "").strip().lower()
     if not provider:
         raise ProviderNotConfiguredError(
             "LLM_PROVIDER is not set. Use LLM_PROVIDER=fake to run offline."
         )
-    raise ProviderNotConfiguredError(
-        f"LLM_PROVIDER={provider!r} has no client yet; the live client lands with "
-        "EAR-34 once the provider accounts exist (EAR-01). Use LLM_PROVIDER=fake."
-    )
+    if fallback == "fake" and provider != "fake":
+        raise ProviderNotConfiguredError(
+            f"LLM_FALLBACK_PROVIDER=fake behind LLM_PROVIDER={provider!r} would publish "
+            "a fabricated episode during an outage; name a live provider or unset it."
+        )
+    primary = _provider(provider, responders)
+    if not fallback:
+        return primary
+    return FallbackLLMClient(primary, _provider(fallback, responders))
