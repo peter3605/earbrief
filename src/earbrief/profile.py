@@ -334,21 +334,28 @@ async def interpret_setup(
     parse_model: str,
     embed_model: str,
     budget: TokenBudget,
+    shows: Sequence[str] = (),
 ) -> tuple[Parsed, Seed | None]:
     """Parse the setup answer and embed its interests: every model call setup makes.
 
+    ``shows`` are podcast subscriptions imported from OPML (:mod:`earbrief.opml`),
+    one statement per show. They are embedded with the interest statements and
+    folded into the same seed, not a second vector; they say nothing about
+    which arms were asked for, so they never make an arm "stated".
+
     A failed parse raises; the caller keeps the text and says so. A failed or
-    impossible seed (no interests in the answer) is None with the rules kept,
+    impossible seed (no interests and no shows) is None with the rules kept,
     because an exclusion the listener typed is worth applying either way.
     """
     parsed = await preferences.parse(
         client, text_raw, known_topics=known_topics, model=parse_model, budget=budget, setup=True
     )
-    if not parsed.interests:
+    statements = list(dict.fromkeys([*parsed.interests, *shows]))
+    if not statements:
         return parsed, None
     topics = {*known_topics, *arm_topics, *parsed.interest_topics}
     try:
-        seed = await build_seed(client, parsed.interests, topics, model=embed_model, budget=budget)
+        seed = await build_seed(client, statements, topics, model=embed_model, budget=budget)
     except Exception:
         log.exception("setup: embedding the interests failed; rules kept, profile not seeded")
         return parsed, None

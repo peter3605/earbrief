@@ -16,3 +16,12 @@ They exist because stage 1 has to survive the variety, not a canonical feed:
 
 Hostnames in the `<link>` elements are left as published. Nothing in the suite
 fetches them: every test serves these bytes through `httpx.MockTransport`.
+
+## Subscription export
+
+`subscriptions.opml` is shaped like a podcast app's OPML 2.0 export: shows
+grouped under folder outlines, the name in `text` (and sometimes `title`), the
+blurb in `description` only when the app writes one. It also carries a
+duplicate show at the top level and a non-feed `link` outline, which the
+importer has to skip. It is hand-assembled rather than captured; the feed URLs
+are the shows' public ones and nothing fetches them.

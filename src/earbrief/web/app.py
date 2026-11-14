@@ -41,7 +41,9 @@
   ``config/interests.md``. ``POST /setup`` parses the answer with the feedback
   parser, stores its rules in place of the last setup's, and seeds the profile
   vector and the bandit priors from its interest statements
-  (:mod:`earbrief.profile`). Behind the **admin** token, not the feed's: it
+  (:mod:`earbrief.profile`). An optional OPML upload of podcast subscriptions
+  adds each show's title and description to the statements the seed is the
+  mean of (:mod:`earbrief.opml`). Behind the **admin** token, not the feed's: it
   rewrites the profile wholesale, which a leaked feed URL must not be able to.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
@@ -66,7 +68,7 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
 import anyio.from_thread
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, create_engine, text
@@ -75,7 +77,7 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, listens, preferences
+from earbrief import __version__, listens, opml, preferences
 from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
@@ -534,6 +536,8 @@ SETUP_MESSAGES = {
     "unparsed": "Saved, but it could not be read right now. Nothing else changed.",
     "empty": "Nothing to save: say what you want to hear.",
     "too-long": f"Too long to save: keep it under {preferences.MAX_SETUP_TEXT} characters.",
+    "bad-opml": "That file is not an OPML subscription export. Nothing was saved.",
+    "no-shows": "No podcasts were found in that OPML file. Nothing was saved.",
 }
 
 
@@ -560,6 +564,7 @@ async def _interpret_setup(
     known_topics: list[str],
     arm_topics: list[str],
     config: WebConfig,
+    shows: list[str],
 ) -> tuple[preferences.Parsed, profiles.Seed | None] | None:
     """The parsed setup answer and its seed, or None when it could not be parsed."""
     if client is None:
@@ -573,6 +578,7 @@ async def _interpret_setup(
             parse_model=config.preferences_model,
             embed_model=config.embed_model,
             budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+            shows=shows,
         )
     except Exception:
         log.exception("setup: parse failed")
@@ -731,15 +737,27 @@ def create_app(
         t: str,
         want: Annotated[str, Form()] = "",
         dont_want: Annotated[str, Form()] = "",
+        subscriptions: Annotated[UploadFile | None, File()] = None,
     ) -> RedirectResponse:
         if not want.strip():
             return _setup_redirect(t, "empty")
         text_raw = preferences.setup_text(want, dont_want)
         if len(text_raw) > preferences.MAX_SETUP_TEXT:
             return _setup_redirect(t, "too-long")
+        # A browser sends an empty, unnamed part when no file was chosen.
+        data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
+        shows: list[str] = []
+        if data:
+            try:
+                shows = opml.statements(opml.parse(data))
+            except opml.OPMLError as exc:
+                log.info("setup: OPML upload refused: %s", exc)
+                return _setup_redirect(t, "bad-opml")
+            if not shows:
+                return _setup_redirect(t, "no-shows")
         known = preferences.known_topics(conn)
         result = anyio.from_thread.run(
-            _interpret_setup, llm_client, text_raw, known, profiles.arm_topics(conn), config
+            _interpret_setup, llm_client, text_raw, known, profiles.arm_topics(conn), config, shows
         )
         if result is None:
             # The answer is kept, but with no rules it must not retire the last

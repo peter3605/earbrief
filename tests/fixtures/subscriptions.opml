@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<opml version="2.0">
+  <head>
+    <title>Podcast subscriptions</title>
+    <dateCreated>Sat, 14 Nov 2026 07:00:00 GMT</dateCreated>
+  </head>
+  <body>
+    <outline text="News">
+      <outline type="rss" text="The Daily" title="The Daily" xmlUrl="https://feeds.simplecast.com/54nAGcIl" htmlUrl="https://www.nytimes.com/the-daily" description="This is what the news should sound like. The biggest stories of our time, told by the best journalists in the world."/>
+      <outline type="rss" text="Today, Explained" xmlUrl="https://feeds.megaphone.fm/VMP5705694065" description="Vox&apos;s daily &lt;b&gt;explainer&lt;/b&gt;   podcast &amp; more."/>
+    </outline>
+    <outline text="Sport">
+      <outline type="rss" text="Tifo Football Podcast" title="Tifo Football Podcast" xmlUrl="https://feeds.acast.com/public/shows/tifo-football-podcast"/>
+      <outline type="rss" text="Effectively Wild" xmlUrl="https://blogs.fangraphs.com/feed/effectively-wild/" description="A FanGraphs baseball podcast."/>
+    </outline>
+    <outline type="rss" text="The Daily" xmlUrl="https://feeds.simplecast.com/54nAGcIl"/>
+    <outline type="link" text="A website, not a feed" url="https://example.test/"/>
+  </body>
+</opml>

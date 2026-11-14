@@ -29,13 +29,17 @@
 
   {% if message %}<p class="message" role="status">{{ message }}</p>{% endif %}
 
-  <form method="post" action="/setup?{{ query }}">
+  <form method="post" action="/setup?{{ query }}" enctype="multipart/form-data">
     <label for="want">What do you want to hear most mornings?</label>
     <span class="muted">One per line, as phrases: “tactical analysis, not transfer rumors” beats “soccer”.</span>
     <textarea id="want" name="want" maxlength="4000" required>{{ want }}</textarea>
 
     <label for="dont_want">What specifically don’t you want?</label>
     <textarea id="dont_want" name="dont_want" maxlength="4000">{{ dont_want }}</textarea>
+
+    <label for="subscriptions">Podcasts you already follow (optional)</label>
+    <span class="muted">An OPML export from your podcast app. Each show’s title and description joins your interests in the seed.</span>
+    <input id="subscriptions" name="subscriptions" type="file" accept=".opml,.xml,text/x-opml,application/xml,text/xml">
 
     <p><button type="submit">Save and seed the profile</button></p>
   </form>
