@@ -78,6 +78,11 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
             f"cluster: {result.cluster.stories_created} new stories, "
             f"{result.cluster.items_joined} items joined existing ones"
         )
+    if result.local is not None:
+        sources = ", ".join(f"{name} {outcome}" for name, outcome in result.local.sources.items())
+        lines.append(
+            f"local: {'omitted' if result.local.omitted else 'traffic and weather'} ({sources})"
+        )
     if result.script is not None:
         lines.append(
             f"script: episode {result.script.episode_id}, "

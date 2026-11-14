@@ -25,3 +25,13 @@ blurb in `description` only when the app writes one. It also carries a
 duplicate show at the top level and a non-feed `link` outline, which the
 importer has to skip. It is hand-assembled rather than captured; the feed URLs
 are the shows' public ones and nothing fetches them.
+
+## Live local data
+
+`local/` holds replies recorded on the evening of 2026-11-13 for the
+traffic-and-weather segment, trimmed but not edited:
+
+| File | Source | What it exercises |
+|---|---|---|
+| `nws_lwx_forecast.json` | `api.weather.gov/gridpoints/LWX/97,71/forecast`, first four periods | Today's high (the daytime period on 2026-11-14), tonight's low, `probabilityOfPrecipitation` |
+| `ddot_road_closures.json` | DC GIS `DDOT/HSEMA_RoadClosures` layer 1 query | An Esri JSON feature list; its one closure ended in May 2024, so it is in effect only on a date the tests pick for it |

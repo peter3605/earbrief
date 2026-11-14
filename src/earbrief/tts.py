@@ -77,6 +77,14 @@ DEFAULT_BITRATE_KBPS = 128
 #: Statuses after this stage. Their audio is final, so the stage leaves them be.
 DONE_STATUSES = frozenset({"rendered", "published"})
 
+#: Segment kinds whose text can repeat word for word on another day while
+#: meaning something else (tomorrow's forecast reads like today's). Their cache
+#: key includes the episode date, so a day never airs another day's audio.
+DATED_KINDS = frozenset({"local"})
+
+#: Segment kinds dropped, not fatal, when the provider fails on them.
+DROPPABLE_KINDS = frozenset({"story", "local"})
+
 DEFAULT_AUDIO_DIR = Path(__file__).resolve().parents[2] / "var" / "audio"
 
 
@@ -364,16 +372,24 @@ class TTSConfig:
             text=script_text, voice=self.voice, model=self.model, settings=self.settings
         )
 
-    def cache_key(self, script_text: str) -> str:
+    def cache_key(self, script_text: str, *, day: dt.date | None = None) -> str:
         """``sha256(text + voice + settings + model)``, per section 7.
 
         Fields are joined with NUL so no two different requests share a key by
         running into each other. The bitrate counts as a setting: a change to
-        it must not serve audio at the old one.
+        it must not serve audio at the old one. ``day``, when given, is joined
+        in too, so the same text on two dates is two cache entries.
         """
         settings = json.dumps({**self.settings, "bitrate_kbps": self.bitrate_kbps}, sort_keys=True)
-        joined = "\0".join((script_text, self.voice, settings, self.model))
+        fields = (script_text, self.voice, settings, self.model)
+        if day is not None:
+            fields += (day.isoformat(),)
+        joined = "\0".join(fields)
         return hashlib.sha256(joined.encode()).hexdigest()
+
+    def segment_cache_key(self, kind: str, script_text: str, episode_date: dt.date) -> str:
+        """The cache key of one segment of ``episode_date``'s episode."""
+        return self.cache_key(script_text, day=episode_date if kind in DATED_KINDS else None)
 
     def cache_path(self, key: str) -> Path:
         return self.audio_dir / "cache" / f"{key}.mp3"
@@ -445,9 +461,10 @@ async def _voice(
     budget: CharacterBudget,
     row: _Row,
     report: TTSReport,
+    episode_date: dt.date,
 ) -> Path:
     """The cached audio for one segment, synthesizing it on a miss."""
-    path = config.cache_path(config.cache_key(row.script_text))
+    path = config.cache_path(config.segment_cache_key(row.kind, row.script_text, episode_date))
     if path.is_file():
         report.cache_hits += 1
         return path
@@ -512,11 +529,11 @@ async def tts(
     fatal: SynthesisError | None = None
     for row in rows:
         try:
-            kept.append((row, await _voice(client, config, budget, row, report)))
+            kept.append((row, await _voice(client, config, budget, row, report, episode_date)))
         except BudgetExhaustedError as exc:
             raise TTSError(f"{exc}; episode {episode_date} left scripted") from exc
         except SynthesisError as exc:
-            if row.kind != "story":
+            if row.kind not in DROPPABLE_KINDS:
                 # Keep going: every other segment voiced now is a cache hit
                 # on the retry, which then costs only this one.
                 fatal = fatal or SynthesisError(f"cannot voice the {row.kind}: {exc}")

@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import logging
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from email.utils import format_datetime
 from pathlib import Path
@@ -30,8 +31,9 @@ import pytest
 from sqlalchemy import Connection, text
 
 from earbrief.llm import OfflineLLMClient, TokenBudget
+from earbrief.local import LocalConfig
 from earbrief.normalize import NormalizeConfig
-from earbrief.publish import PublishConfig
+from earbrief.publish import PublishConfig, chapters, load_segments
 from earbrief.run import RESPONDERS, main
 from earbrief.sources import SourceSpec
 from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
@@ -71,9 +73,9 @@ def config(tmp_path: Path) -> PipelineConfig:
     )
 
 
-def rss(stories: int) -> bytes:
-    """A feed of ``stories`` distinct items, all inside ``DAY``'s window."""
-    noon = dt.datetime.combine(DAY, dt.time(12), dt.UTC)
+def rss(stories: int, day: dt.date = DAY) -> bytes:
+    """A feed of ``stories`` distinct items, all inside ``day``'s window."""
+    noon = dt.datetime.combine(day, dt.time(12), dt.UTC)
     items = "".join(
         f"""
         <item>
@@ -92,14 +94,24 @@ def rss(stories: int) -> bytes:
 
 
 class Feed:
-    """Serves one feed and counts every request made to it."""
+    """Serves one feed and counts every request made to it.
 
-    def __init__(self, body: bytes) -> None:
+    ``local`` serves the traffic-and-weather sources: ``(status, body)`` by URL
+    without its query string. Requests to them are counted apart from the feed's.
+    """
+
+    def __init__(self, body: bytes, local: dict[str, tuple[int, bytes]] | None = None) -> None:
         self.body = body
+        self.local = local or {}
         self.requests: list[httpx.Request] = []
+        self.local_requests: list[httpx.Request] = []
 
     def client(self) -> httpx.AsyncClient:
         def handle(request: httpx.Request) -> httpx.Response:
+            served = self.local.get(str(request.url.copy_with(query=None)))
+            if served is not None:
+                self.local_requests.append(request)
+                return httpx.Response(served[0], content=served[1])
             self.requests.append(request)
             return httpx.Response(200, content=self.body)
 
@@ -155,14 +167,16 @@ async def run(
     *,
     stories: int = 6,
     tts_client: FakeTTSClient | None = None,
+    day: dt.date = DAY,
+    local: dict[str, tuple[int, bytes]] | None = None,
 ) -> Run:
-    feed = Feed(rss(stories))
+    feed = Feed(rss(stories, day), local)
     llm = OfflineLLMClient(RESPONDERS)
     tts_client = tts_client or FakeTTSClient()
     async with feed.client() as http:
         result = await run_pipeline(
             conn,
-            episode_date=DAY,
+            episode_date=day,
             llm=llm,
             tts_client=tts_client,
             http=http,
@@ -175,9 +189,9 @@ async def run(
     return Run(result, llm, tts_client, feed)
 
 
-def episodes(conn: Connection) -> list[dict]:
+def episodes(conn: Connection, day: dt.date = DAY) -> list[dict]:
     rows = conn.execute(
-        text("SELECT id, status, audio_url FROM episodes WHERE episode_date = :d"), {"d": DAY}
+        text("SELECT id, status, audio_url FROM episodes WHERE episode_date = :d"), {"d": day}
     ).mappings()
     return [dict(r) for r in rows]
 
@@ -336,6 +350,85 @@ async def test_the_allowlist_is_synced_before_ingest(
 
     assert result.sync is not None and result.sync.inserted == (SOURCE.name,)
     assert conn.execute(text("SELECT name FROM sources")).scalars().all() == [SOURCE.name]
+
+
+# ── Traffic and weather ────────────────────────────────────────────────────
+
+#: The date the recorded NWS forecast in tests/fixtures/local covers.
+LOCAL_DAY = dt.date(2026, 11, 14)
+LOCAL_FIXTURES = Path(__file__).parent / "fixtures" / "local"
+LOCAL = LocalConfig(
+    forecast_url="https://forecast.invalid/gridpoints/LWX/97,71/forecast",
+    closure_urls=("https://gis.invalid/closures/1/query", "https://gis.invalid/closures/0/query"),
+)
+
+
+def local_sources(status: int = 200) -> dict[str, tuple[int, bytes]]:
+    forecast = (LOCAL_FIXTURES / "nws_lwx_forecast.json").read_bytes()
+    closures = (LOCAL_FIXTURES / "ddot_road_closures.json").read_bytes()
+    return {
+        LOCAL.forecast_url: (status, forecast),
+        **{url: (status, closures) for url in LOCAL.closure_urls},
+    }
+
+
+def segment_rows(conn: Connection, day: dt.date) -> list[dict]:
+    rows = conn.execute(
+        text("""
+            SELECT s.kind, s.story_id, s.script_text FROM segments s
+            JOIN episodes e ON e.id = s.episode_id
+            WHERE e.episode_date = :d ORDER BY s.position
+        """),
+        {"d": day},
+    ).mappings()
+    return [dict(r) for r in rows]
+
+
+async def test_a_published_episode_has_traffic_and_weather_after_the_open(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    config = replace(config, local=LOCAL)
+
+    done = await run(conn, config, Checkpoints(conn), day=LOCAL_DAY, local=local_sources())
+
+    assert [e["status"] for e in episodes(conn, LOCAL_DAY)] == ["published"]
+    assert "local" in done.result.stages_run
+    rows = segment_rows(conn, LOCAL_DAY)
+    kinds = [r["kind"] for r in rows]
+    assert kinds[:2] == ["open", "local"]
+    assert kinds[-1] == "signoff"
+    # It takes no ranked slot: every story picked still has its segment.
+    assert done.result.script is not None
+    assert kinds.count("story") == done.result.script.picked == 6
+    (local,) = [r for r in rows if r["kind"] == "local"]
+    assert local["story_id"] is None
+    assert "high of 52 degrees" in local["script_text"]
+    assert "low of 40" in local["script_text"]
+    assert "precipitation is 3 percent" in local["script_text"]
+    assert {str(r.url.copy_with(query=None)) for r in done.feed.local_requests} == set(
+        local_sources()
+    )
+    assert all(r.headers.get("user-agent") for r in done.feed.local_requests)
+    assert done.result.publish is not None and done.result.publish.episode_id is not None
+    titles = [c.title for c in chapters(load_segments(conn, done.result.publish.episode_id))]
+    assert titles[:2] == ["Open", "Traffic and weather"]
+
+
+async def test_the_episode_publishes_without_the_segment_when_every_source_fails(
+    conn: Connection, config: PipelineConfig, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = replace(config, local=LOCAL)
+
+    with caplog.at_level(logging.WARNING, logger="earbrief.local"):
+        done = await run(
+            conn, config, Checkpoints(conn), day=LOCAL_DAY, local=local_sources(status=503)
+        )
+
+    assert [e["status"] for e in episodes(conn, LOCAL_DAY)] == ["published"]
+    assert "local" not in [r["kind"] for r in segment_rows(conn, LOCAL_DAY)]
+    assert done.result.local is not None and done.result.local.omitted
+    assert all(o.startswith("failed") for o in done.result.local.sources.values())
+    assert "every live-data source failed" in caplog.text
 
 
 # ── Command ────────────────────────────────────────────────────────────────

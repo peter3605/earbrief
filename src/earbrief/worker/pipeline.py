@@ -32,6 +32,13 @@ run behaves when it is repeated or killed:
 Rank is named here because the design orders it, but it is not built yet: the
 script stage does v0's selection itself. A run reports it as skipped, not as run.
 
+Just before the script stage, the run fetches the morning's traffic and weather
+(:mod:`earbrief.local`) for the script to place after the open, and reports it
+as ``local`` in ``stages_run``. It is not one of the seven stages: it is part
+of writing the script, runs only when ``PipelineConfig.local`` is set, and
+never fails the run. A run that resumes at TTS keeps the segment the script
+stage already wrote.
+
 As with the stages, the caller owns the connection. Every client (LLM, TTS,
 HTTP) is passed in, which is what lets the tests bind fakes and what makes the
 provider a config change.
@@ -57,6 +64,7 @@ from earbrief.guards import (
 )
 from earbrief.ingest import IngestReport, ingest
 from earbrief.llm import LLMClient, TokenBudget
+from earbrief.local import LocalConfig, LocalReport, local_segment
 from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
 from earbrief.publish import PublishConfig, PublishError, PublishReport, publish
 from earbrief.script import ScriptConfig, ScriptError, ScriptReport, script
@@ -98,6 +106,8 @@ class PipelineConfig:
     publish: PublishConfig
     spend: SpendConfig = field(default_factory=SpendConfig)
     cluster: ClusterConfig = field(default_factory=ClusterConfig)
+    #: The traffic-and-weather segment's sources; None leaves it out.
+    local: LocalConfig | None = None
 
     @classmethod
     def from_env(cls) -> PipelineConfig:
@@ -108,6 +118,7 @@ class PipelineConfig:
             publish=PublishConfig.from_env(),
             spend=SpendConfig.from_env(),
             cluster=ClusterConfig.from_env(),
+            local=LocalConfig.from_env(),
         )
 
 
@@ -123,6 +134,7 @@ class PipelineResult:
     ingest: IngestReport | None = None
     normalize: NormalizeReport | None = None
     cluster: ClusterReport | None = None
+    local: LocalReport | None = None
     script: ScriptReport | None = None
     tts: TTSReport | None = None
     publish: PublishReport | None = None
@@ -238,6 +250,16 @@ async def run_pipeline(
             result.cluster.items_joined,
         )
 
+    # Traffic and weather: fetched fresh for the script it airs in, and never a
+    # reason to fail the run. Every source down means an episode without it.
+    local = None
+    if "script" in todo and config.local is not None:
+        result.local = LocalReport()
+        local = await local_segment(
+            http, episode_date=episode_date, config=config.local, report=result.local
+        )
+        result.stages_run.append("local")
+
     if "script" in todo:
         guard("script", tokens=config.spend.script_tokens)
         result.script = ScriptReport()
@@ -249,6 +271,7 @@ async def run_pipeline(
                 config=config.script,
                 budget=tokens,
                 report=result.script,
+                local=local,
             )
         except ScriptError as exc:
             save()  # keeps the 'failed' status

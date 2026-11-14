@@ -241,11 +241,16 @@ def embedding(conn: Connection) -> list[float] | None:
 
 
 def completed_segments(conn: Connection) -> int:
-    """Segments the listener has completed: what the seed fades against."""
+    """Story segments the listener has completed: what the seed fades against.
+
+    Only stories count: finishing the open or the traffic and weather says
+    nothing about which topics the listener wants.
+    """
     return conn.execute(
         text("""
-            SELECT count(DISTINCT segment_id) FROM listen_events
-            WHERE event = 'complete' AND segment_id IS NOT NULL
+            SELECT count(DISTINCT e.segment_id) FROM listen_events e
+            JOIN segments s ON s.id = e.segment_id
+            WHERE e.event = 'complete' AND s.kind = 'story'
         """)
     ).scalar_one()
 

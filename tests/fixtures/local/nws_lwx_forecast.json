@@ -1,0 +1,88 @@
+{
+  "type": "Feature",
+  "properties": {
+    "units": "us",
+    "forecastGenerator": "BaselineForecastGenerator",
+    "generatedAt": "2026-11-14T03:01:15+00:00",
+    "updateTime": "2026-11-14T02:52:51+00:00",
+    "validTimes": "2026-11-13T20:00:00+00:00/P7DT5H",
+    "periods": [
+      {
+        "number": 1,
+        "name": "Tonight",
+        "startTime": "2026-11-13T22:00:00-05:00",
+        "endTime": "2026-11-14T06:00:00-05:00",
+        "isDaytime": false,
+        "temperature": 36,
+        "temperatureUnit": "F",
+        "temperatureTrend": null,
+        "probabilityOfPrecipitation": {
+          "unitCode": "wmoUnit:percent",
+          "value": 1
+        },
+        "windSpeed": "7 mph",
+        "windDirection": "NW",
+        "icon": "https://api.weather.gov/icons/land/night/sct?size=medium",
+        "shortForecast": "Partly Cloudy",
+        "detailedForecast": "Partly cloudy, with a low around 36. Northwest wind around 7 mph."
+      },
+      {
+        "number": 2,
+        "name": "Saturday",
+        "startTime": "2026-11-14T06:00:00-05:00",
+        "endTime": "2026-11-14T18:00:00-05:00",
+        "isDaytime": true,
+        "temperature": 52,
+        "temperatureUnit": "F",
+        "temperatureTrend": null,
+        "probabilityOfPrecipitation": {
+          "unitCode": "wmoUnit:percent",
+          "value": 3
+        },
+        "windSpeed": "8 to 15 mph",
+        "windDirection": "NW",
+        "icon": "https://api.weather.gov/icons/land/day/bkn?size=medium",
+        "shortForecast": "Partly Sunny",
+        "detailedForecast": "Partly sunny, with a high near 52. Northwest wind 8 to 15 mph, with gusts as high as 28 mph."
+      },
+      {
+        "number": 3,
+        "name": "Saturday Night",
+        "startTime": "2026-11-14T18:00:00-05:00",
+        "endTime": "2026-11-15T06:00:00-05:00",
+        "isDaytime": false,
+        "temperature": 40,
+        "temperatureUnit": "F",
+        "temperatureTrend": null,
+        "probabilityOfPrecipitation": {
+          "unitCode": "wmoUnit:percent",
+          "value": 3
+        },
+        "windSpeed": "7 to 13 mph",
+        "windDirection": "NW",
+        "icon": "https://api.weather.gov/icons/land/night/few?size=medium",
+        "shortForecast": "Mostly Clear",
+        "detailedForecast": "Mostly clear, with a low around 40. Northwest wind 7 to 13 mph, with gusts as high as 22 mph."
+      },
+      {
+        "number": 4,
+        "name": "Sunday",
+        "startTime": "2026-11-15T06:00:00-05:00",
+        "endTime": "2026-11-15T18:00:00-05:00",
+        "isDaytime": true,
+        "temperature": 55,
+        "temperatureUnit": "F",
+        "temperatureTrend": null,
+        "probabilityOfPrecipitation": {
+          "unitCode": "wmoUnit:percent",
+          "value": 0
+        },
+        "windSpeed": "7 to 12 mph",
+        "windDirection": "NW",
+        "icon": "https://api.weather.gov/icons/land/day/sct?size=medium",
+        "shortForecast": "Mostly Sunny",
+        "detailedForecast": "Mostly sunny, with a high near 55. Northwest wind 7 to 12 mph, with gusts as high as 21 mph."
+      }
+    ]
+  }
+}

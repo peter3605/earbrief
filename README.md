@@ -200,6 +200,36 @@ uv run pytest tests/test_script.py
 | `JUDGE_MODEL` | `small` | The judge's model |
 | `JUDGE_THRESHOLD` | `3.5` | A draft scoring under this is rewritten, if the regeneration is unused |
 
+### Traffic and weather
+
+`src/earbrief/local.py` writes a DC-area traffic-and-weather segment from that
+morning's live data. The daily run fetches it just before the script stage, and
+the script stage places it right after the open as a `local` segment.
+
+- **Sources, both keyless.** The National Weather Service forecast for the
+  downtown DC grid point of the Sterling office (`api.weather.gov`,
+  `gridpoints/LWX/97,71`), which refuses requests without a User-Agent, and
+  DDOT's road closures and road blocks on the DC GIS server. WMATA and VDOT 511
+  need a developer key or registration, so they are not wired in yet.
+- **Not news.** It is never an item or a story. Clustering, corroboration, the
+  single-source rule, rank, grounding and the judge never see it. It takes no
+  story slot, has no `story_id`, and its listening data never counts toward
+  topic weights or the seed's fade.
+- **Never fails the run.** A dead source leaves out its part of the segment. If
+  every source fails, the episode publishes without it and the run logs which
+  sources failed and why.
+- **Cached by date.** Tomorrow's forecast can read word for word like today's,
+  so TTS keys this segment by the date as well as the text.
+
+```sh
+uv run pytest tests/test_local.py
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOCAL_SEGMENT` | `on` | `off` leaves the segment out |
+| `NWS_CONTACT` | *(none)* | A contact (email or URL) added to the User-Agent the NWS asks for |
+
 ### Stage 6: TTS
 
 `src/earbrief/tts.py` voices every segment of a `scripted` episode, including
@@ -218,8 +248,8 @@ uv run pytest tests/test_tts.py
   already paid for.
 - **CBR only.** v1 listening data maps byte offsets to time, so audio that is
   not constant-bitrate is re-encoded. Files carry no Xing frame or ID3 tag.
-- **Failures.** A story segment the provider fails on is dropped and the later
-  segments renumbered. A failed open or sign-off, or hitting the character cap,
+- **Failures.** A story segment or the traffic and weather the provider fails
+  on is dropped and the later segments renumbered. A failed open or sign-off, or hitting the character cap,
   fails the run and leaves the episode `scripted` for a retry.
 - `ffprobe` measures each file. `start_ms`/`end_ms` place segments on the
   episode timeline with 0.6s gaps, as publish lays them out. When it finishes,

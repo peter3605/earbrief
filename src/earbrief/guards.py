@@ -82,7 +82,7 @@ _SET_COST = text("""
 """)
 
 _SEGMENT_TEXTS = text("""
-    SELECT s.script_text FROM segments s
+    SELECT s.kind, s.script_text FROM segments s
     JOIN episodes e ON e.id = s.episode_id
     WHERE e.listener_id = 1 AND e.episode_date = :date
 """)
@@ -186,8 +186,14 @@ class SpendGuard:
 
 def uncached_tts_characters(conn: Connection, *, episode_date: dt.date, config: TTSConfig) -> int:
     """Characters the TTS stage would pay for: every segment not already cached."""
-    texts = conn.execute(_SEGMENT_TEXTS, {"date": episode_date}).scalars()
-    return sum(len(t) for t in texts if not config.cache_path(config.cache_key(t)).is_file())
+    rows = conn.execute(_SEGMENT_TEXTS, {"date": episode_date}).all()
+    return sum(
+        len(script_text)
+        for kind, script_text in rows
+        if not config.cache_path(
+            config.segment_cache_key(kind, script_text, episode_date)
+        ).is_file()
+    )
 
 
 # ── Alerts ─────────────────────────────────────────────────────────────────

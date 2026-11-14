@@ -83,6 +83,7 @@ from earbrief.llm import (
     TokenBudget,
     client_from_env,
 )
+from earbrief.local import LocalSegment
 from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.profile import embedding as profile_embedding
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
@@ -440,10 +441,16 @@ def _write(
     draft: Draft,
     scores: Mapping[int, float],
     verdict: Verdict | None,
+    local: LocalSegment | None = None,
 ) -> int:
     rows: list[dict[str, Any]] = [
         {"story_id": None, "kind": "open", "script_text": draft.open,
          "est_seconds": spoken_seconds(draft.open), "predicted_score": None},
+        *(
+            [{"story_id": None, "kind": "local", "script_text": local.text,
+              "est_seconds": local.est_seconds, "predicted_score": None}]
+            if local is not None else []
+        ),
         *(
             {"story_id": s.story_id, "kind": "story", "script_text": s.text,
              "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id]}
@@ -553,8 +560,13 @@ async def script(
     config: ScriptConfig,
     budget: TokenBudget,
     report: ScriptReport | None = None,
+    local: LocalSegment | None = None,
 ) -> ScriptReport:
     """Write the script for ``episode_date``'s episode.
+
+    ``local`` is the morning's traffic and weather (:mod:`earbrief.local`). It
+    is written right after the open, as written, outside the story slots: it is
+    not ranked, grounded or judged, and it does not count toward the segments.
 
     Raises :class:`ScriptError` (or a subclass) when there is no script to
     write. Except when the episode is locked, it first marks the episode ``failed``
@@ -644,7 +656,7 @@ async def script(
     _log_rejection_rate(report, reasons)
     scores = {chosen.story.story_id: chosen.score for chosen in selection}
     report.judge_score = verdict.score if verdict else None
-    report.segments_written = _write(conn, episode_id, draft, scores, verdict)
+    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local)
     return report
 
 

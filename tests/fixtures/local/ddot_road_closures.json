@@ -1,0 +1,85 @@
+{
+  "displayFieldName": "pocname",
+  "fieldAliases": {
+    "street": "Street Name",
+    "subtype": "Reason",
+    "description": "Name",
+    "direction": "Direction",
+    "starttime": "Start Time",
+    "endtime": "End Time",
+    "altroute": "Alternate Route",
+    "status": "Status",
+    "closuretype": "Closure Types"
+  },
+  "fields": [
+    {
+      "name": "street",
+      "type": "esriFieldTypeString",
+      "alias": "Street Name",
+      "length": 150
+    },
+    {
+      "name": "subtype",
+      "type": "esriFieldTypeString",
+      "alias": "Reason",
+      "length": 50
+    },
+    {
+      "name": "description",
+      "type": "esriFieldTypeString",
+      "alias": "Name",
+      "length": 1000
+    },
+    {
+      "name": "direction",
+      "type": "esriFieldTypeString",
+      "alias": "Direction",
+      "length": 25
+    },
+    {
+      "name": "starttime",
+      "type": "esriFieldTypeDate",
+      "alias": "Start Time",
+      "length": 8
+    },
+    {
+      "name": "endtime",
+      "type": "esriFieldTypeDate",
+      "alias": "End Time",
+      "length": 8
+    },
+    {
+      "name": "altroute",
+      "type": "esriFieldTypeString",
+      "alias": "Alternate Route",
+      "length": 1000
+    },
+    {
+      "name": "status",
+      "type": "esriFieldTypeString",
+      "alias": "Status",
+      "length": 256
+    },
+    {
+      "name": "closuretype",
+      "type": "esriFieldTypeString",
+      "alias": "Closure Types",
+      "length": 256
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "street": "H Street, NW",
+        "subtype": "Event",
+        "description": "UFN - 2000 blk of H St., NW - Demonstration",
+        "direction": null,
+        "starttime": 1714082400000,
+        "endtime": 1715328000000,
+        "altroute": null,
+        "status": "Active",
+        "closuretype": "Full Closure"
+      }
+    }
+  ]
+}

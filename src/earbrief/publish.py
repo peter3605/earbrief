@@ -312,6 +312,8 @@ def _chapter_title(segment: _Segment, story_number: int) -> str:
         return "Open"
     if segment.kind == "signoff":
         return "Sign-off"
+    if segment.kind == "local":
+        return "Traffic and weather"
     return segment.title or f"Story {story_number}"
 
 
