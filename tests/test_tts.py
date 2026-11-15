@@ -350,7 +350,7 @@ def test_the_provider_must_be_named(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ProviderNotConfiguredError, match="not set"):
         client_from_env()
     monkeypatch.setenv("TTS_PROVIDER", "elevenlabs")
-    with pytest.raises(ProviderNotConfiguredError, match="EAR-34"):
+    with pytest.raises(ProviderNotConfiguredError, match="no client"):
         client_from_env()
     monkeypatch.setenv("TTS_PROVIDER", "fake")
     assert isinstance(client_from_env(), FakeTTSClient)

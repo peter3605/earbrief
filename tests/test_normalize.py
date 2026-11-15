@@ -274,6 +274,32 @@ async def test_a_recorded_messy_reply_keeps_only_the_valid_entry(
     assert report.rejected_ids == [second]
 
 
+async def test_a_recorded_live_reply_is_accepted_whole(conn: Connection, raw: RawItems) -> None:
+    """A real gpt-4.1-mini reply (EAR-34): bare JSON, no fence, every entry valid.
+
+    If the prompt or the validator drifts from what the live model emits, this
+    fails offline instead of a night's items being rejected.
+    """
+    rows = raw.many(4)
+    recorded = (FIXTURES / "live_reply_gpt-4.1-mini.txt").read_text()
+
+    def replay(request: LLMRequest) -> str:
+        ids = [item["raw_item_id"] for item in prompt_items(request)]
+        return re.sub(r'"#(\d+)"', lambda m: str(ids[int(m.group(1))]), recorded)
+
+    client = FakeLLMClient([replay])
+
+    report = await run(conn, client)
+
+    written = items(conn)
+    assert set(written) == set(rows)
+    assert report.rejected_ids == []
+    # Prompts list newest first, so "#1" in the recording is the second-newest row.
+    outage = written[rows[-2]]
+    assert outage["claim_type"] == "reported_fact"
+    assert outage["importance"] == 4
+
+
 async def test_the_same_text_from_two_sources_costs_one_extraction(
     conn: Connection, raw: RawItems, new_source: NewSource
 ) -> None:
@@ -438,13 +464,13 @@ def test_the_command_refuses_to_guess_a_provider(
     assert "LLM_PROVIDER is not set" in capsys.readouterr().err
 
 
-def test_the_command_names_the_story_for_a_live_provider(
+def test_the_command_refuses_an_unknown_provider(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")
 
     assert main([]) == 2
-    assert "EAR-34" in capsys.readouterr().err
+    assert "'anthropic' has no client" in capsys.readouterr().err
 
 
 def test_limit_must_be_positive(capsys: pytest.CaptureFixture[str]) -> None:

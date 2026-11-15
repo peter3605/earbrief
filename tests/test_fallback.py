@@ -224,9 +224,9 @@ def test_the_fake_is_never_the_fallback_for_a_live_provider(
 
 def test_an_unknown_fallback_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "fake")
-    monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "openai")
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "anthropic")
 
-    with pytest.raises(ProviderNotConfiguredError, match="openai"):
+    with pytest.raises(ProviderNotConfiguredError, match="anthropic"):
         client_from_env({})
 
 

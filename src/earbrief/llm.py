@@ -9,8 +9,8 @@ Normalize also embeds each item (``title + summary``) once it is extracted, so
 the boundary carries embeddings too. ``items.embedding`` is ``vector(1536)``,
 which fixes :data:`EMBEDDING_DIMS` for whichever provider is chosen.
 
-No live provider is in the tree yet: the accounts do not exist (EAR-01), and the
-live client arrives with the first real run (EAR-34). What is here:
+The live client is OpenAI (:mod:`earbrief.openai_client`), selected by
+``LLM_PROVIDER=openai``. What is here:
 
 - :class:`FakeLLMClient` — scripted replies for tests, so the suite can never
   spend money.
@@ -307,12 +307,19 @@ class ProviderNotConfiguredError(RuntimeError):
     """``LLM_PROVIDER`` is unset or names a provider with no client yet."""
 
 
+#: The providers ``LLM_PROVIDER`` and ``LLM_FALLBACK_PROVIDER`` accept.
+PROVIDERS = ("fake", "openai")
+
+
 def _provider(name: str, responders: Mapping[str, Callable[[LLMRequest], str]]) -> LLMClient:
     if name == "fake":
         return OfflineLLMClient(responders)
+    if name == "openai":
+        from earbrief.openai_client import OpenAILLMClient  # only a live run needs it
+
+        return OpenAILLMClient.from_env()
     raise ProviderNotConfiguredError(
-        f"LLM provider {name!r} has no client yet; the live client lands with "
-        "EAR-34 once the provider accounts exist (EAR-01). Use LLM_PROVIDER=fake."
+        f"LLM provider {name!r} has no client; choose one of {', '.join(PROVIDERS)}."
     )
 
 

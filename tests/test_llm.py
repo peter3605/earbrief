@@ -102,7 +102,7 @@ async def test_the_offline_client_routes_by_task_and_refuses_unknown_tasks(
         await client.complete(LLMRequest(model="m", prompt="p", task="script"))
 
 
-@pytest.mark.parametrize("provider", ["", "openai"])
+@pytest.mark.parametrize("provider", ["", "anthropic"])
 def test_no_provider_is_ever_guessed(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
     monkeypatch.setenv("LLM_PROVIDER", provider)
 

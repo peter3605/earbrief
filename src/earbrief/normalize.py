@@ -408,7 +408,17 @@ class _Run:
         )
         self.report.completions += 1
         self.budget.charge(completion.input_tokens + completion.output_tokens)
-        return parse_reply(completion.text, {c.raw_item_id for c in batch})
+        valid = parse_reply(completion.text, {c.raw_item_id for c in batch})
+        if not valid:
+            # A whole reply lost is rare and not reproducible on replay; keep
+            # enough of it to tell truncation from malformed JSON from refusal.
+            log.warning(
+                "normalize: no valid entry in a reply for %d items (%d output tokens): %.300r",
+                len(batch),
+                completion.output_tokens,
+                completion.text,
+            )
+        return valid
 
     async def resolve(self, groups: dict[str, list[Candidate]]) -> None:
         """Extract, embed and cache one batch of distinct texts, then write them.

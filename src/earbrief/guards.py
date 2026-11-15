@@ -52,9 +52,10 @@ SPEND_CAP_STAGE = "spend_cap"
 
 #: $10 a month (design section 13) over 30 days.
 DEFAULT_SPEND_CAP_CENTS = 33
-#: Placeholders until the live providers land with EAR-34. Set high on purpose,
-#: so the cap trips early rather than late: at the volumes below and about 6,300
-#: characters of audio, an ordinary day comes to about 27 cents.
+#: Deliberately high, so the cap trips early rather than late: at the volumes
+#: below and about 6,300 characters of audio, an ordinary day comes to about 27
+#: cents. The live OpenAI mix (EAR-34) is ~100 cents per million tokens blended
+#: and tts-1 is 1.5 cents per thousand characters; set those in the environment.
 DEFAULT_CENTS_PER_MILLION_TOKENS = 200.0
 DEFAULT_CENTS_PER_THOUSAND_CHARACTERS = 3.0
 #: The expected volumes of design section 13, for a stage not yet run.

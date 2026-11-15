@@ -35,3 +35,12 @@ traffic-and-weather segment, trimmed but not edited:
 |---|---|---|
 | `nws_lwx_forecast.json` | `api.weather.gov/gridpoints/LWX/97,71/forecast`, first four periods | Today's high (the daytime period on 2026-11-14), tonight's low, `probabilityOfPrecipitation` |
 | `ddot_road_closures.json` | DC GIS `DDOT/HSEMA_RoadClosures` layer 1 query | An Esri JSON feature list; its one closure ended in May 2024, so it is in effect only on a date the tests pick for it |
+
+## Live normalize reply
+
+`normalize/live_reply_gpt-4.1-mini.txt` is a real `gpt-4.1-mini` reply to the
+normalize prompt, recorded on 2026-11-15 for four CNBC items. It is unedited
+except that each `raw_item_id` is replaced by `"#n"` (its position in the
+prompt), which the test maps back to the ids it inserted. Unlike the
+hand-written `messy_reply.txt`, it arrives as bare JSON with no code fence.
+Re-record it whenever `NORMALIZE_MODEL` or the prompt changes.

@@ -94,6 +94,19 @@ LLM_PROVIDER=fake uv run python -m earbrief.normalize --limit 10
 uv run pytest tests/test_normalize.py
 ```
 
+Live runs use OpenAI (`LLM_PROVIDER=openai`, `TTS_PROVIDER=openai`, the models
+in the tables below). Nothing loads `.env` for you, so export it first, and
+check the per-run caps before a run spends money:
+
+```sh
+set -a; . ./.env; set +a
+uv run python -m earbrief.normalize --limit 10
+```
+
+`--limit` takes the next N candidates, newest first, so running it twice
+processes two different batches. A re-run of the *same* items is what the
+cache makes free.
+
 - Ten items per call to the small model. Every entry is validated outside the
   model. An invalid entry gets one retry and is then dropped.
 - Results are cached in `normalize_cache` by `content_hash` + `model_version`
@@ -108,10 +121,11 @@ Configuration, all from the environment:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LLM_PROVIDER` | *(none: required)* | `fake` runs offline with deterministic answers. Live providers arrive with EAR-34. |
+| `LLM_PROVIDER` | *(none: required)* | `openai` for the live models, or `fake` to run offline with deterministic answers |
+| `LLM_API_KEY` | *(none)* | The OpenAI key, needed when `LLM_PROVIDER=openai` |
 | `LLM_FALLBACK_PROVIDER` | *(none: no fallback)* | Completions retry the primary 3 times with backoff (2 s, 4 s), then go to this provider. Embeddings never fall back (another provider's vectors are not comparable). `fake` is refused behind a live primary. If every provider fails while scripting, nothing is published and the run pushes an alert. |
-| `NORMALIZE_MODEL` | `small` | Extraction model |
-| `EMBED_MODEL` | `embed` | Embedding model (must return 1536 dimensions) |
+| `NORMALIZE_MODEL` | `small` | Extraction model. Live: `gpt-4.1-mini` |
+| `EMBED_MODEL` | `embed` | Embedding model (must return 1536 dimensions). Live: `text-embedding-3-small` |
 | `LLM_TOKEN_CAP` | `400000` | Tokens one run may spend across all LLM calls |
 
 There is deliberately no default provider. Falling back to the fake would
@@ -193,11 +207,11 @@ uv run pytest tests/test_script.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SCRIPT_MODEL` | `large` | Script model |
+| `SCRIPT_MODEL` | `large` | Script model. Live: `gpt-4.1` |
 | `SCRIPT_LENGTH_S` | `420` | Target episode length sent to the model |
 | `SCRIPT_VOICE_PATH` | `prompts/voice.md` | Voice guide |
 | `RANKING_CONFIG_PATH` | `config/ranking.yaml` | Score weights, MMR λ and read-time estimates |
-| `JUDGE_MODEL` | `small` | The judge's model |
+| `JUDGE_MODEL` | `small` | The judge's model. Live: `gpt-4.1-mini` |
 | `JUDGE_THRESHOLD` | `3.5` | A draft scoring under this is rewritten, if the regeneration is unused |
 
 ### Traffic and weather
@@ -261,10 +275,11 @@ uv run pytest tests/test_tts.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TTS_PROVIDER` | *(none: required)* | `fake` runs offline. Live providers arrive with EAR-34. |
+| `TTS_PROVIDER` | *(none: required)* | `openai` for live speech, or `fake` to run offline |
+| `TTS_API_KEY` | *(none)* | The OpenAI key, needed when `TTS_PROVIDER=openai` |
 | `AUDIO_DIR` | `var/audio` | Where segment audio and the cache live |
-| `TTS_VOICE` | `narrator` | Voice id |
-| `TTS_MODEL` | `default` | TTS model |
+| `TTS_VOICE` | `narrator` | Voice id. Live: an OpenAI voice such as `alloy` |
+| `TTS_MODEL` | `default` | TTS model. Live: `tts-1` (billed per character) |
 | `TTS_SETTINGS` | `{}` | Provider voice settings, as JSON |
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
@@ -351,7 +366,7 @@ uv run pytest tests/test_web.py
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
-| `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules |
+| `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
 
 ### Alarms: spend cap and missed publish
 
@@ -376,8 +391,8 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
-| `LLM_CENTS_PER_MILLION_TOKENS` | `200` | Placeholder until a live provider is chosen |
-| `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Placeholder until a live provider is chosen |
+| `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix, so the cap trips early |
+| `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
 | `NTFY_SERVER` | `https://ntfy.sh` | The ntfy server |
 
