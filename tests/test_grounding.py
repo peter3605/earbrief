@@ -419,7 +419,14 @@ def test_a_credit_to_a_name_the_story_contains_passes() -> None:
 
 @pytest.fixture
 def items(conn: Connection, new_source: NewSource) -> Items:
-    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.9))
+    # Four outlets in turn, so no story is passed over for the per-source cap.
+    return Items(
+        conn,
+        *(
+            new_source(name, source_class="outlet", trust_score=0.9)
+            for name in ("Guardian", "BBC", "NPR", "PBS")
+        ),
+    )
 
 
 async def run(

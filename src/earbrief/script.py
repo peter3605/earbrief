@@ -211,7 +211,6 @@ class Pick(Candidate):
     title: str
     summary: str
     cites_source: str | None
-    source: str
 
 
 @dataclass(frozen=True)

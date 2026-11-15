@@ -61,11 +61,15 @@ TOPICS = [
 
 
 class Items:
-    """Inserts normalized items (with their raw rows) for one source."""
+    """Inserts normalized items (with their raw rows), taking the sources in turn.
 
-    def __init__(self, conn: Connection, source_id: int) -> None:
+    One source is the usual case. Give several where a test needs more stories
+    than one source may fill (:data:`earbrief.rank.MAX_PER_SOURCE`).
+    """
+
+    def __init__(self, conn: Connection, source_id: int, *more: int) -> None:
         self.conn = conn
-        self.source_id = source_id
+        self.source_ids = (source_id, *more)
         self.n = 0
 
     def add(
@@ -88,7 +92,7 @@ class Items:
                 RETURNING id
             """),
             {
-                "source_id": self.source_id,
+                "source_id": self.source_ids[(self.n - 1) % len(self.source_ids)],
                 "ext": f"ext-{self.n}",
                 "url": f"https://example.invalid/{self.n}",
                 "published_at": published_at,
@@ -125,8 +129,15 @@ class Items:
 
 @pytest.fixture
 def items(conn: Connection, new_source: NewSource) -> Items:
-    # Above the single-source threshold, so these tests are about the script stage.
-    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.9))
+    # Above the single-source threshold, so these tests are about the script stage,
+    # and four outlets in turn, so no ten stories hit the per-source cap.
+    return Items(
+        conn,
+        *(
+            new_source(name, source_class="outlet", trust_score=0.9)
+            for name in ("Guardian", "BBC", "NPR", "PBS")
+        ),
+    )
 
 
 def story_ids(request: LLMRequest) -> list[int]:

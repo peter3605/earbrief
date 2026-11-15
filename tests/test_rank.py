@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from earbrief.rank import (
+    MAX_PER_SOURCE,
     MIN_TOPICS,
     Candidate,
     Weights,
@@ -42,6 +43,7 @@ def story(
     sources: int = 2,
     seen: dt.datetime = NOON,
     embedding: list[float] | None = None,
+    source: str | None = None,
 ) -> Candidate:
     """A story on its own topic and axis, so by default nothing is redundant."""
     return Candidate(
@@ -56,6 +58,7 @@ def story(
         embedding=embedding if embedding is not None else unit(story_id),
         topics=[topic or f"topic_{story_id}"],
         entities=[],
+        source=source or f"source_{story_id}",
     )
 
 
@@ -240,6 +243,55 @@ def test_an_excluded_analysis_does_not_use_up_the_cap() -> None:
     kept = story(2, claim_type="analysis")
 
     assert ids([excluded, kept]) == [2]
+
+
+def test_no_source_fills_more_than_three_slots_however_well_it_scores() -> None:
+    """EAR-34's live run: one primary source's single-source stories crowded out the rest."""
+    f1 = [story(i, source="Formula 1", sources=1, importance=5) for i in range(6)]
+    others = [story(i, importance=1) for i in range(6, 12)]
+
+    chosen = pick([*f1, *others])
+
+    assert MAX_PER_SOURCE == 3
+    assert len(chosen) == 7
+    assert sum(s.source == "Formula 1" for s in chosen) == MAX_PER_SOURCE
+    assert [s.source for s in chosen[:MAX_PER_SOURCE]] == ["Formula 1"] * MAX_PER_SOURCE
+
+
+def test_a_day_one_source_covers_runs_short_rather_than_breaking_the_cap() -> None:
+    stories = [story(i, source="Formula 1") for i in range(6)] + [story(6, source="BBC")]
+
+    chosen = pick(stories)
+
+    assert [s.source for s in chosen].count("Formula 1") == MAX_PER_SOURCE
+    assert len(chosen) == MAX_PER_SOURCE + 1
+
+
+def test_a_source_quota_is_not_spent_where_it_would_lose_a_topic() -> None:
+    """Courts only comes from source A, so A's third slot must be kept for it."""
+    stories = [
+        story(1, topic="soccer", source="A", importance=5),
+        story(2, topic="soccer", source="A", importance=5),
+        story(3, topic="soccer", source="A", importance=4),
+        story(4, topic="courts", source="A", importance=1),
+        story(5, topic="markets", source="B", importance=1),
+    ]
+
+    chosen = pick(stories, limit=4)
+
+    assert {s.topic for s in chosen} == {"soccer", "courts", "markets"}
+    assert [s.source for s in chosen].count("A") == MAX_PER_SOURCE
+
+
+def test_the_picks_per_source_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+    stories = [story(i, source="Formula 1") for i in range(4)]
+    stories += [story(4, source="BBC"), story(5, source="NPR")]
+
+    with caplog.at_level(logging.INFO, logger="earbrief.rank"):
+        pick(stories)
+
+    assert "eligible by source: Formula 1:4, BBC:1, NPR:1" in caplog.text
+    assert "5 picks by source: Formula 1:3, BBC:1, NPR:1" in caplog.text
 
 
 def test_at_least_three_topics_even_when_one_topic_scores_best() -> None:

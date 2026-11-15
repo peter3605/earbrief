@@ -34,6 +34,7 @@ from earbrief.llm import OfflineLLMClient, TokenBudget
 from earbrief.local import LocalConfig
 from earbrief.normalize import NormalizeConfig
 from earbrief.publish import PublishConfig, chapters, load_segments
+from earbrief.rank import MAX_PER_SOURCE
 from earbrief.run import RESPONDERS, main
 from earbrief.sources import SourceSpec
 from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
@@ -217,7 +218,8 @@ async def test_a_run_takes_the_feed_to_a_published_episode(
     assert episode["audio_url"] == f"/audio/{episode['id']}.mp3"
     assert first.result.publish is not None
     assert first.result.publish.path == config.publish.episode_path(episode["id"])
-    assert first.result.script is not None and first.result.script.picked == 6
+    # One feed, so the per-source cap holds its six stories to three.
+    assert first.result.script is not None and first.result.script.picked == MAX_PER_SOURCE
 
 
 async def test_two_runs_make_one_episode_and_the_same_audio(
@@ -399,7 +401,7 @@ async def test_a_published_episode_has_traffic_and_weather_after_the_open(
     assert kinds[-1] == "signoff"
     # It takes no ranked slot: every story picked still has its segment.
     assert done.result.script is not None
-    assert kinds.count("story") == done.result.script.picked == 6
+    assert kinds.count("story") == done.result.script.picked == MAX_PER_SOURCE
     (local,) = [r for r in rows if r["kind"] == "local"]
     assert local["story_id"] is None
     assert "high of 52 degrees" in local["script_text"]

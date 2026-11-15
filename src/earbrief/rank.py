@@ -12,11 +12,21 @@ a good episode:
   ``add_score`` rules change its score, which is the one recorded.
 - **Select** by maximal marginal relevance, so five angles on one event do not
   fill the show, until the estimated read time reaches the target.
-- **Episode policy**, enforced during selection: at most one ``analysis`` story
-  and at least :data:`MIN_TOPICS` topics. A pick that would make the topic floor
+- **Episode policy**, enforced during selection: at most one ``analysis`` story,
+  at most :data:`MAX_PER_SOURCE` stories from any one source, and at least
+  :data:`MIN_TOPICS` topics. A pick that would make the topic floor
   unreachable is passed over, however well it scores. A thin day that cannot
   reach the floor runs with the topics it has (section 11): a narrow episode
   beats no episode.
+
+**Why the source cap.** The credibility rules let a single-source story through
+only from a primary source (trust 0.90; every outlet is 0.80), so on a day with
+few multi-source stories a prolific primary feed is most of the pool, and its
+higher trust term ranks it first as well. MMR alone does not stop that: it
+penalises stories that say the same thing, not stories from the same feed.
+EAR-34's live run, on a sample with only three multi-source stories, aired six
+Formula 1 stories of seven that way. A source that fills its quota is passed over, like an
+analysis story after the first; a day that only one source covers runs short.
 
 **No profile** is the normal case until the profile job exists, and the fallback
 afterwards. The similarity weight is then shared out across the other four terms
@@ -28,6 +38,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +52,8 @@ log = logging.getLogger(__name__)
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "ranking.yaml"
 MIN_TOPICS = 3
+#: The most stories one source may fill in an episode.
+MAX_PER_SOURCE = 3
 RECENCY_HALF_LIFE = dt.timedelta(hours=12)
 #: Independent sources at which the corroboration term reaches its maximum.
 FULL_CORROBORATION_SOURCES = 4
@@ -95,6 +108,8 @@ class Candidate(Story):
     topics: Sequence[str]
     #: The canonical item's entities, ``{"name", "type"}`` each. Rules match on them.
     entities: Sequence[Mapping[str, str]]
+    #: The name of the canonical item's source, which the per-source cap counts.
+    source: str
 
     @property
     def topic(self) -> str | None:
@@ -191,6 +206,7 @@ def select[C: Candidate](
     if not remaining:
         return []
 
+    remaining_at_start = list(remaining)
     slots = min(limit, story_slots(target_seconds, config))
     newest = max(s.last_seen_at for s in remaining)
     scores = {
@@ -202,6 +218,7 @@ def select[C: Candidate](
     picks: list[Scored[C]] = []
     covered: set[str] = set()
     analysis = 0
+    per_source: Counter[str] = Counter()
 
     def relevance(story: C) -> float:
         lam = config.mmr_lambda
@@ -209,10 +226,16 @@ def select[C: Candidate](
 
     def keeps_topic_goal(story: C) -> bool:
         after = covered | ({story.topic} if story.topic else set())
+        # A pick that fills its source's quota takes that source's other stories too.
+        quota = per_source + Counter([story.source])
         return (
             len(after) >= goal
             or _reachable_topics(
-                (s for s in remaining if s.story_id != story.story_id),
+                (
+                    s
+                    for s in remaining
+                    if s.story_id != story.story_id and quota[s.source] < MAX_PER_SOURCE
+                ),
                 after,
                 analysis + (story.claim_type == ANALYSIS),
                 slots - len(picks) - 1,
@@ -221,7 +244,12 @@ def select[C: Candidate](
         )
 
     while len(picks) < slots:
-        allowed = (s for s in remaining if s.claim_type != ANALYSIS or analysis < MAX_ANALYSIS)
+        allowed = (
+            s
+            for s in remaining
+            if (s.claim_type != ANALYSIS or analysis < MAX_ANALYSIS)
+            and per_source[s.source] < MAX_PER_SOURCE
+        )
         ranked = sorted(allowed, key=relevance, reverse=True)
         pick = next((s for s in ranked if keeps_topic_goal(s)), None)
         if pick is None:
@@ -232,11 +260,20 @@ def select[C: Candidate](
         if pick.topic:
             covered.add(pick.topic)
         analysis += pick.claim_type == ANALYSIS
+        per_source[pick.source] += 1
         for story in remaining:
             redundancy[story.story_id] = max(
                 redundancy[story.story_id], cosine(story.embedding, pick.embedding)
             )
 
+    log.info("rank: eligible by source: %s", _by_source(remaining_at_start))
+    log.info("rank: %d picks by source: %s", len(picks), _by_source(p.story for p in picks))
     if len(covered) < MIN_TOPICS:
         log.info("rank: only %d topics in %d picks on a thin day", len(covered), len(picks))
     return picks
+
+
+def _by_source(stories: Iterable[Candidate]) -> str:
+    """``"name:count"`` pairs, most first, for the log."""
+    counts = Counter(s.source for s in stories)
+    return ", ".join(f"{name}:{n}" for name, n in counts.most_common()) or "none"
