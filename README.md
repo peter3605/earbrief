@@ -52,8 +52,8 @@ It never fetches anything but the feed URL. No article scraping, by design
 ranking rather than papered over.
 
 Which sources exist is not this module's business — it reads the `sources`
-table. The allowlist is curated below; the email-in path for newsletters is a
-separate story.
+table. The allowlist is curated below; newsletters arrive by email instead
+(below).
 
 ```sh
 uv run pytest tests/test_ingest.py
@@ -82,6 +82,81 @@ parses to at least one item. It goes through ingest's own `new_client`,
 too. It also refuses an enabled `api` or `sitemap` source, which ingest would
 otherwise skip without a word. The file is validated against the `sources`
 table's constraints; the tests insert it into the real table to prove that.
+
+### Email-in: forwarded newsletters
+
+Newsletters forwarded to one unguessable address on peterho.dev become
+`raw_items` rows under the `email` source `Forwarded newsletters` in
+`config/sources.yaml` (design section 7).
+
+```
+sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST /email-in ─▶ raw_items
+          (one custom address)         drops senders not on       Bearer EMAIL_IN_SECRET
+                                       ALLOWED_SENDERS; 5 MB cap  (src/earbrief/email_in.py)
+```
+
+- **The address** is `earbrief-in-<random>@peterho.dev`. Its random part
+  exists only in the Cloudflare routing rule, never in this repo.
+- **The Worker** drops, without a bounce, any message whose envelope sender is
+  not on `ALLOWED_SENDERS` (a Worker secret, comma-separated). Addresses are
+  compared lowercased with any `+tag` dropped, so Gmail's auto-forward sender
+  `me+caf_=…@gmail.com` matches `me@gmail.com`. It posts the raw message to
+  `WEBHOOK_URL`. If the webhook answers anything but 2xx, or cannot be reached,
+  the Worker bounces the message, so whoever forwarded it hears that it did not
+  land.
+- **The webhook** is `POST /email-in` on the web app. It needs
+  `Authorization: Bearer $EMAIL_IN_SECRET`. A missing or wrong secret, or
+  `EMAIL_IN_SECRET` unset, gets 404. Over 5 MB gets 413, a message with nothing
+  to store gets 422, and no enabled `email` source named `EMAIL_IN_SOURCE` gets
+  503. Each message is one row:
+  - the title is the newsletter's subject, with `Fwd:` removed;
+  - the author is the newsletter's sender. A forward done by hand quotes the
+    newsletter's headers in its body, and they are read from there. The
+    forwarder's note and the quoted headers are dropped from the text;
+  - the body is the plain-text part, or the HTML reduced to text, capped at
+    100,000 characters (normalize reads the first 1,500);
+  - the url is the newsletter's own "view in browser" link if it has one, and
+    otherwise the message's `mid:` URI. Nothing ever fetches that link;
+  - `external_id` is `mid:<Message-ID>`, so delivering the same message twice
+    inserts nothing the second time.
+- **One row per newsletter, not per story.** Everything lands under one source
+  at newsletter trust (0.70), so one of its stories runs only when another
+  source corroborates it (the single-source rule).
+
+```sh
+uv run pytest tests/test_email_in.py          # parsing and the webhook, on saved messages
+(cd email-worker && node --test)              # the Worker
+```
+
+**Turning it on** (Peter; needs the web service live at
+earbrief.peterho.dev first, EAR-16):
+
+1. Make the shared secret in a 0600 file, so it never appears in argv or
+   history:
+   `umask 077 && openssl rand -base64 32 | tr -d '\n' > /tmp/email-in-secret`
+2. Store it for the box:
+   `AWS_PROFILE=apps-admin aws ssm put-parameter --name /earbrief/EMAIL_IN_SECRET --type SecureString --value file:///tmp/email-in-secret`.
+   The web container's env must carry it as `EMAIL_IN_SECRET` (redeploy web).
+3. Load the allowlist into the production database: `python -m earbrief.sources sync`
+   (adds `Forwarded newsletters`).
+4. Deploy the Worker with its two secrets:
+   `cd email-worker && npx wrangler@4 login && npx wrangler@4 deploy`,
+   `npx wrangler@4 secret put EMAIL_IN_SECRET < /tmp/email-in-secret`, and
+   `npx wrangler@4 secret put ALLOWED_SENDERS` (type your sending
+   addresses, comma-separated). Then `rm /tmp/email-in-secret`.
+5. Check MX first: `dig +short MX peterho.dev` should print nothing. Enabling
+   Email Routing sends mail for every address on peterho.dev through
+   Cloudflare. SES sending is unaffected.
+6. Cloudflare dashboard: peterho.dev → Email → Email Routing → Get started
+   (it adds the MX and SPF records). Then Routing rules → Create address:
+   custom address `earbrief-in-<random>` (for example
+   `openssl rand -hex 6`), action **Send to a Worker**, Worker
+   `earbrief-email-in`. Leave the catch-all disabled or set to drop.
+7. Send or forward a newsletter to the address from an allowlisted address.
+   Within 5 minutes:
+   `SELECT r.id, r.raw_title, r.fetched_at FROM raw_items r JOIN sources s ON s.id = r.source_id WHERE s.kind = 'email' ORDER BY r.id DESC LIMIT 1;`
+   If nothing arrives, check `npx wrangler@4 tail earbrief-email-in` and the
+   web container's logs, which name each message stored or refused.
 
 ### Stage 2 — normalize
 
@@ -367,6 +442,8 @@ uv run pytest tests/test_web.py
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
+| `EMAIL_IN_SECRET` | *(none: no `/email-in`)* | The bearer secret the email Worker posts with, 32 random bytes. SSM `/earbrief/EMAIL_IN_SECRET` and the Worker secret of the same name |
+| `EMAIL_IN_SOURCE` | `Forwarded newsletters` | The enabled `email` source forwarded newsletters are stored under |
 
 ### Alarms: spend cap and missed publish
 

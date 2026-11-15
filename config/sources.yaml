@@ -14,6 +14,8 @@
 #   - kind must be one ingest fetches (today: rss, which covers Atom too). An
 #     api or sitemap source would be skipped every night without a word, so the
 #     check refuses it until ingest learns the kind.
+#     The one exception is kind email, which is delivered rather than fetched
+#     (see "Email-in" at the end) and has url: null.
 #
 # Wire gap: AP and Reuters are the §3 wire examples, but neither publishes an
 # official public feed. Reuters retired its RSS in 2020 (the old outbound URL
@@ -290,3 +292,17 @@ sources:
     url: https://www.sec.gov/news/pressreleases.rss
     trust_score: 0.90
     topics: ["stock market, earnings and macroeconomics", big tech business]
+
+  # ── Email-in ──────────────────────────────────────────────────────────────
+  # Newsletters forwarded to the email-in address (EAR-B8): the Cloudflare
+  # Email Worker in email-worker/ posts each one to POST /email-in, which
+  # stores it here. One source for every newsletter, at the §3 newsletter
+  # default; the newsletter's own sender is the row's author. The webhook
+  # writes only to an enabled email source by this name (EMAIL_IN_SOURCE), so
+  # switching this off stops intake. No url: there is nothing to fetch.
+  - name: Forwarded newsletters
+    kind: email
+    class: newsletter
+    url: null
+    trust_score: 0.70
+    topics: [world news]
