@@ -128,7 +128,8 @@ Rules:
 - If cites_source is set, the reporting is that outlet's. Credit it, not only
   the source.
 - If needs_attribution is true, only one outlet has this story. Never state it
-  as fact: name the outlet as the one reporting it ("Reuters is reporting").
+  as fact: name its source as the one reporting it ("<source> is reporting").
+  Never credit an outlet that is not the story's source or cites_source.
 - Each segment is one story, {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS} seconds read aloud at about
   150 words a minute. est_seconds is your estimate of that, as an integer.
 - The open is about 15 seconds and the sign-off about 10. They contain no news

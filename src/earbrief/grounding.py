@@ -9,7 +9,12 @@ story it was written from, with four checks:
   numbers are compared as values, whichever way each side wrote them.
 - **Entities fuzzy-match** the payload. A capitalized run in the text has to be
   found there, allowing for a surname alone, a plural or an acronym.
-- **Attribution.** A ``needs_attribution`` segment has to name the outlet.
+- **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
+  its own rather than inside a longer name ("Mercedes Formula 1" does not
+  credit the outlet Formula 1).
+- **Credits.** A segment may credit ("X is reporting", "according to X", "X
+  says") only the story's outlets or a name the story itself contains. Crediting
+  an outlet the story does not come from is a fabricated source.
 - **Length.** ``est_seconds`` is within 25% of the per-segment budget, and the
   word count does not exceed it, since ``est_seconds`` is only the model's own
   claim about its text.
@@ -711,12 +716,108 @@ def outlet_names(outlet: str) -> list[str]:
     return names
 
 
+def _standalone(text: str, start: int, end: int) -> bool:
+    """Whether ``text[start:end]`` is a name of its own, not part of a longer one."""
+    before = re.search(r"([\w'\u2019.&-]+) $", text[:start])
+    if before and before.group(1)[0].isupper():
+        word = _clean(before.group(1)).lower()
+        if word not in _SENTENCE_OPENERS and word not in _LEADING_FILLER:
+            return False
+    after = re.match(r" ([\w'\u2019&-]+)", text[end:])
+    return not (after and (after.group(1)[0].isupper() or after.group(1)[0].isdigit()))
+
+
 def names_outlet(text: str, outlet: str) -> bool:
-    """Whether ``text`` credits ``outlet`` by any name a host could use for it."""
+    """Whether ``text`` credits ``outlet`` by any name a host could use for it.
+
+    The name has to stand alone: "Mercedes Formula 1" names a team, not the
+    outlet Formula 1.
+    """
     return any(
-        re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
+        _standalone(text, match.start(), match.end())
         for name in outlet_names(outlet)
+        for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
     )
+
+
+# ── Credits ────────────────────────────────────────────────────────────────
+
+#: Words that lead a credited name without being part of it ("Per Reuters").
+_LEADING_FILLER = frozenset({"the", "per", "via"})
+#: Outlets whose names look like a group of people ("Reuters" ends like
+#: "Supporters"), so a credit to them is not dropped as one.
+_PLURAL_LOOKING_OUTLETS = frozenset({"reuters"})
+
+_NAME = r"(?<![\w'\u2019])(?P<name>[A-Z][\w'\u2019.&-]*(?: (?:[A-Z][\w'\u2019.&-]*|\d+))*)"
+#: "X is reporting", "X reports", "X says": the name, then a reporting verb.
+_CREDIT_BEFORE_VERB = re.compile(
+    _NAME + r"(?:['\u2019]s?)? (?:(?:is|are|was|were|has been|have been) reporting"
+    r"|(?:has|have) (?:reported|said|noted|confirmed)"
+    r"|reports|reported|notes|noted|says|said|writes|wrote|adds|added|confirms|confirmed"
+    r"|reveals|revealed|understands)\b"
+)
+#: "according to X", "reported by X".
+_CREDIT_AFTER_PHRASE = re.compile(
+    r"\b(?i:according to|reported by|reporting by|reports from|reporting from|citing)"
+    r" (?:the )?" + _NAME
+)
+
+
+def _credited_name(raw: str) -> str | None:
+    """The name a credit gives, without openers, titles or a leading "The"."""
+    words = [_clean(word) for word in raw.split()]
+    while words and (
+        words[0].lower() in _SENTENCE_OPENERS
+        or words[0].lower() in _TITLES
+        or words[0].lower() in _LEADING_FILLER
+    ):
+        words = words[1:]
+    if (
+        len(words) == 1
+        and words[0].lower().endswith(_ROLE_PLURALS)
+        and words[0].lower() not in _PLURAL_LOOKING_OUTLETS
+    ):
+        return None
+    words = [word for word in words if word]
+    return " ".join(words) or None
+
+
+def credited_names(text: str) -> list[str]:
+    """Each name ``text`` credits as the source of what it says, in order, once each."""
+    found: list[str] = []
+    for pattern in (_CREDIT_BEFORE_VERB, _CREDIT_AFTER_PHRASE):
+        for match in pattern.finditer(text):
+            name = _credited_name(match["name"])
+            if name and name not in found:
+                found.append(name)
+    return found
+
+
+def credits_outlet(name: str, outlet: str) -> bool:
+    """Whether a credited ``name`` is ``outlet``, by any name a host could use for it.
+
+    The whole credited name has to be the outlet: "BBC" and "BBC News" credit
+    "BBC News World", but "Mercedes Formula 1" does not credit "Formula 1".
+    """
+    said = name.lower().split()
+    words = _PARENTHETICAL.sub(" ", outlet).split()
+    if words and words[0].lower() == "the":
+        words = words[1:]
+    full = [word.lower() for word in words]
+    return any(
+        said == short.lower().split()
+        or (len(said) > len(short.split()) and full[: len(said)] == said
+            and said[: len(short.split())] == short.lower().split())
+        for short in outlet_names(outlet)
+    )  # fmt: skip
+
+
+def _name_is_known(name: str, phrases: Sequence[str]) -> bool:
+    """Whether every word of ``name`` is in ``phrases``, with no opener skipped."""
+    known = {word for phrase in phrases for word in _word_set(phrase)}
+    acronyms = _acronyms(phrases)
+    parts = [part for word in name.split() for part in word.split("-") if part]
+    return all(_word_is_known(part, known, acronyms) for part in parts)
 
 
 # ── The check ──────────────────────────────────────────────────────────────
@@ -730,8 +831,19 @@ def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
     payload = " . ".join(phrases)
 
     found = [f"number:{number}" for number in ungrounded_numbers(text, payload)]
-    found += [f"entity:{name}" for name in ungrounded_entities(text, phrases)]
-    if story.needs_attribution and not any(names_outlet(text, outlet) for outlet in outlets):
+    entities = ungrounded_entities(text, phrases)
+    found += [f"entity:{name}" for name in entities]
+
+    story_phrases = [story.title, story.summary, *names]
+    credited = False
+    for name in credited_names(text):
+        if any(credits_outlet(name, outlet) for outlet in outlets):
+            credited = True
+        elif not _name_is_known(name, story_phrases) and name not in entities:
+            found.append(f"credit:{name}")
+    if story.needs_attribution and not (
+        credited or any(names_outlet(text, outlet) for outlet in outlets)
+    ):
         found.append(f"attribution:{story.source}")
     if est_seconds < MIN_BUDGET_SECONDS:
         found.append(f"length:est_seconds {est_seconds} under {MIN_BUDGET_SECONDS}")

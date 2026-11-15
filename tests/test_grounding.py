@@ -17,6 +17,7 @@ from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
     MIN_BUDGET_SECONDS,
     SEGMENT_BUDGET_S,
+    credited_names,
     outlet_names,
     ungrounded_entities,
     ungrounded_numbers,
@@ -253,6 +254,109 @@ def test_an_outlet_nobody_supplied_is_rejected_as_an_entity() -> None:
     assert violations("Bloomberg reports Powell spoke.", SEGMENT_BUDGET_S, Facts()) == [
         "entity:Bloomberg"
     ]
+
+
+# ── Credits (EAR-34's live run, episode 7152, segment 5) ──────────────────
+
+F1 = Facts(
+    title="Wolff says Mercedes will not rush its upgrade",
+    summary=(
+        "Mercedes Formula 1 team principal Toto Wolff said the team will bring its "
+        "upgrade to the next race only when it is ready."
+    ),
+    entities=[
+        {"name": "Toto Wolff", "type": "person"},
+        {"name": "Mercedes", "type": "org"},
+    ],
+    source="Formula 1",
+    needs_attribution=True,
+)
+REUTERS_CREDIT = (
+    "Reuters is reporting that Toto Wolff will not rush the Mercedes upgrade. "
+    "Reuters notes that the team will bring it to the next race only when it is ready."
+)
+
+
+def test_a_credit_to_an_outlet_the_story_is_not_from_is_rejected() -> None:
+    found = violations(REUTERS_CREDIT, SEGMENT_BUDGET_S, F1)
+
+    assert "credit:Reuters" in found
+
+
+def test_a_sentence_opening_credit_is_caught_though_the_entity_check_skips_it() -> None:
+    # Both mentions open a sentence, and "Reuters" looks like "Supporters" there.
+    assert ungrounded_entities(REUTERS_CREDIT, [F1.title, F1.summary, "Formula 1"]) == []
+    assert credited_names(REUTERS_CREDIT) == ["Reuters"]
+
+
+def test_an_outlet_inside_another_name_does_not_credit_it() -> None:
+    text = (
+        "Reuters is reporting that Mercedes Formula 1 boss Toto Wolff will not rush the "
+        "upgrade. The team will bring it to the next race only when it is ready."
+    )
+
+    found = violations(text, SEGMENT_BUDGET_S, F1)
+
+    assert "credit:Reuters" in found
+    assert "attribution:Formula 1" in found
+
+
+def test_a_team_name_alone_is_not_attribution() -> None:
+    text = "Toto Wolff says Mercedes Formula 1 will bring the upgrade only when it is ready."
+
+    assert violations(text, SEGMENT_BUDGET_S, F1) == ["attribution:Formula 1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Formula 1 is reporting that Toto Wolff will not rush the Mercedes upgrade.",
+        "According to Formula 1, Toto Wolff will not rush the Mercedes upgrade.",
+        "Formula 1 reports that Mercedes Formula 1 boss Toto Wolff will not rush it.",
+        "Toto Wolff says Mercedes will not rush it, Formula 1 reports.",
+    ],
+)
+def test_crediting_the_real_source_passes(text: str) -> None:
+    assert violations(text, SEGMENT_BUDGET_S, F1) == []
+
+
+def test_crediting_the_cited_source_passes() -> None:
+    story = Facts(
+        title=F1.title,
+        summary=F1.summary,
+        entities=F1.entities,
+        source="Formula 1",
+        cites_source="Reuters",
+        needs_attribution=True,
+    )
+
+    assert violations(REUTERS_CREDIT, SEGMENT_BUDGET_S, story) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Supporters say the plan is overdue. Analysts report it may pass.",
+        "Officials said the plan stands. Researchers report it works.",
+        "Toto Wolff says the upgrade waits. According to Wolff, it is not ready.",
+    ],
+)
+def test_groups_and_people_in_the_story_are_not_false_credits(text: str) -> None:
+    story = Facts(title=F1.title, summary=F1.summary, entities=F1.entities, source="Formula 1")
+
+    assert not [reason for reason in violations(text, SEGMENT_BUDGET_S, story)
+                if reason.startswith("credit:")]  # fmt: skip
+
+
+def test_a_credit_to_a_name_the_story_contains_passes() -> None:
+    assert (
+        violations(
+            "The Federal Reserve says rates stay at 4.25 percent, Reuters reports.",
+            SEGMENT_BUDGET_S,
+            Facts(),
+        )
+        == []
+    )
 
 
 # ── The stage ──────────────────────────────────────────────────────────────
