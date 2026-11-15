@@ -72,7 +72,15 @@ from sqlalchemy.pool import NullPool
 
 from earbrief import judge as judges
 from earbrief.db import database_url
-from earbrief.grounding import MAX_BUDGET_SECONDS, MIN_BUDGET_SECONDS, spoken_seconds, violations
+from earbrief.grounding import (
+    MAX_BUDGET_SECONDS,
+    MAX_BUDGET_WORDS,
+    MIN_BUDGET_SECONDS,
+    MIN_BUDGET_WORDS,
+    WORDS_PER_SECOND,
+    spoken_seconds,
+    violations,
+)
 from earbrief.judge import JudgeConfig, Verdict
 from earbrief.llm import (
     BudgetExhaustedError,
@@ -104,6 +112,10 @@ MAX_SEGMENT_SECONDS = 95
 #: its audio exists.
 LOCKED_STATUSES = frozenset({"rendered", "published"})
 
+#: What the prompt asks a segment to be, in words: above the middle of the
+#: budget, because gpt-4.1's drafts came in about a fifth under what was asked.
+_AIM_WORDS = "170-200"
+
 DEFAULT_VOICE_PATH = Path(__file__).resolve().parents[2] / "prompts" / "voice.md"
 
 RULES = f"""\
@@ -130,8 +142,16 @@ Rules:
 - If needs_attribution is true, only one outlet has this story. Never state it
   as fact: name its source as the one reporting it ("<source> is reporting").
   Never credit an outlet that is not the story's source or cites_source.
-- Each segment is one story, {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS} seconds read aloud at about
-  150 words a minute. est_seconds is your estimate of that, as an integer.
+- Each segment is one story of {MIN_BUDGET_WORDS}-{MAX_BUDGET_WORDS} words, which is
+  {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS} seconds read aloud at 150 words a minute. Aim for
+  {_AIM_WORDS} words: drafts run shorter than they feel. Count them: a segment
+  under {MIN_BUDGET_WORDS} words is rejected, whatever est_seconds says. est_seconds is
+  the word count divided by {WORDS_PER_SECOND:g}, as an integer, and must be
+  {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS}: never round it up past {MAX_BUDGET_SECONDS}.
+- Reach the length by telling the story fully from its entry, not by adding
+  facts: what happened, who is involved and what they said, why it matters to
+  the listener, and what the entry says comes next. Restating a point in plain
+  words is fine; a new name, number, date or place is not.
 - The open is about 15 seconds and the sign-off about 10. They contain no news
   beyond naming stories that are in the payload.
 - Use each story_id once, exactly as given.
@@ -141,7 +161,9 @@ Rules:
   unattributed claim.
 - If "rejected" is present, an earlier draft of those stories failed a check for
   the reasons given. Rewrite them to fix it: remove a number or name the story's
-  entry does not have, rather than rewording it. Write every story again.
+  entry does not have, rather than rewording it. A "length:reads" reason means
+  the segment was too short or too long: rewrite it to {MIN_BUDGET_WORDS}-{MAX_BUDGET_WORDS} words.
+  Write every story again.
 - If "critique" is present, an editor scored an earlier draft of this episode
   low, for the reasons given. Rewrite the whole episode to address them, without
   breaking any rule above.
@@ -757,16 +779,19 @@ def offline_reply(request: LLMRequest) -> str:
 
     It lets ``python -m earbrief.script`` run end to end with no provider. Each
     segment is the story's own title and summary with a source credit, so it
-    is grounded by construction and reads nothing like a real script. Its
-    ``est_seconds`` is the word-count estimate clamped into the budget, so the
-    timing of fake segments is not real.
+    is grounded by construction and reads nothing like a real script. The
+    summary is repeated until the segment reads within the budget, which
+    grounding holds every segment to.
     """
     payload = prompt_payload(request)
     stories = payload["stories"]
     segments = []
     for story in stories:
         body = f"{story['title']}. {story['summary']} That is from {story['source']}."
-        est = min(MAX_BUDGET_SECONDS, max(MIN_BUDGET_SECONDS, spoken_seconds(body)))
+        again = (story["summary"] or story["title"] or story["source"]).strip() or "."
+        while spoken_seconds(body) < MIN_BUDGET_SECONDS:
+            body += f" {again}"
+        est = min(MAX_BUDGET_SECONDS, spoken_seconds(body))
         segments.append({"story_id": story["story_id"], "text": body, "est_seconds": est})
     headlines = "; ".join(s["title"] for s in stories[:3])
     return json.dumps(

@@ -50,6 +50,10 @@ SEGMENT_BUDGET_S = 70
 BUDGET_TOLERANCE = 0.25
 MIN_BUDGET_SECONDS = math.ceil(SEGMENT_BUDGET_S * (1 - BUDGET_TOLERANCE))
 MAX_BUDGET_SECONDS = math.floor(SEGMENT_BUDGET_S * (1 + BUDGET_TOLERANCE))
+#: The same budget in words, which is what a model can count. Text inside this
+#: range reads inside the budget by :func:`spoken_seconds`.
+MIN_BUDGET_WORDS = math.ceil(MIN_BUDGET_SECONDS * WORDS_PER_SECOND)
+MAX_BUDGET_WORDS = math.floor(MAX_BUDGET_SECONDS * WORDS_PER_SECOND)
 
 #: High enough that Austria does not match Australia (0.875).
 FUZZY_MATCH = 0.9
@@ -763,9 +767,23 @@ _CREDIT_AFTER_PHRASE = re.compile(
 )
 
 
+#: A word whose final period does not end a sentence: "U.S.", "J.", "Dr.".
+_ABBREVIATION = re.compile(
+    r"(?:[A-Z]\.)+"
+    r"|(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Gen|Sen|Rep|Gov|Lt|Col|Sgt|Capt|Prof|Mt|Ft|Co|Inc|Corp|Bros)\."
+)
+
+
 def _credited_name(raw: str) -> str | None:
     """The name a credit gives, without openers, titles or a leading "The"."""
-    words = [_clean(word) for word in raw.split()]
+    words = raw.split()
+    # "... from the Guardian. Nvidia reports" credits Nvidia: a name does not
+    # run back across the end of a sentence.
+    start = 0
+    for i, word in enumerate(words[:-1]):
+        if word.endswith(".") and not _ABBREVIATION.fullmatch(word):
+            start = i + 1
+    words = [_clean(word) for word in words[start:]]
     while words and (
         words[0].lower() in _SENTENCE_OPENERS
         or words[0].lower() in _TITLES
@@ -849,7 +867,20 @@ def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
         found.append(f"length:est_seconds {est_seconds} under {MIN_BUDGET_SECONDS}")
     elif est_seconds > MAX_BUDGET_SECONDS:
         found.append(f"length:est_seconds {est_seconds} over {MAX_BUDGET_SECONDS}")
+    # The text, not the claim, is what airs: a short segment declared at full
+    # length would leave the episode far under its budget. The word counts go
+    # back to the model in a regeneration.
     words_take = spoken_seconds(text)
-    if words_take > MAX_BUDGET_SECONDS:
-        found.append(f"length:reads {words_take}s, over {MAX_BUDGET_SECONDS}")
-    return found
+    words = len(text.split())
+    if words_take < MIN_BUDGET_SECONDS:
+        found.append(
+            f"length:reads {words_take}s, under {MIN_BUDGET_SECONDS}"
+            f" ({words} words, at least {MIN_BUDGET_WORDS})"
+        )
+    elif words_take > MAX_BUDGET_SECONDS:
+        found.append(
+            f"length:reads {words_take}s, over {MAX_BUDGET_SECONDS}"
+            f" ({words} words, at most {MAX_BUDGET_WORDS})"
+        )
+    # Once each: a full-length segment can repeat the same invented number.
+    return list(dict.fromkeys(found))

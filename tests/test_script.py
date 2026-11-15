@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
 from earbrief.cluster import cluster
+from earbrief.grounding import MIN_BUDGET_SECONDS, spoken_seconds
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import (
     MAX_SEGMENT_SECONDS,
@@ -138,10 +139,18 @@ def segment(story_id: int, **overrides: Any) -> dict[str, Any]:
     )
 
 
+def full_length(text: str) -> str:
+    """``text`` repeated until it reads within the segment budget, which grounding requires."""
+    padded = text
+    while spoken_seconds(padded) < MIN_BUDGET_SECONDS:
+        padded += f" {text}"
+    return padded
+
+
 def grounded(story: dict[str, Any]) -> dict[str, Any]:
-    """A segment that passes grounding: it says only what its story says."""
+    """A segment that passes grounding: it says only what its story says, at full length."""
     body = f"{story['title']}. {story['summary']} That is from {story['source']}."
-    return segment(story["story_id"], text=body)
+    return segment(story["story_id"], text=full_length(body))
 
 
 def answer(

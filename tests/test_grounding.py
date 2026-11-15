@@ -15,7 +15,9 @@ from conftest import NewSource
 from earbrief.cluster import cluster
 from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
+    MAX_BUDGET_WORDS,
     MIN_BUDGET_SECONDS,
+    MIN_BUDGET_WORDS,
     SEGMENT_BUDGET_S,
     credited_names,
     outlet_names,
@@ -25,7 +27,17 @@ from earbrief.grounding import (
 )
 from earbrief.llm import FakeLLMClient, LLMRequest, TokenBudget
 from earbrief.script import MIN_SEGMENTS, ScriptError, ScriptReport, prompt_payload, script
-from test_script import CONFIG, DAY, Items, answer, episode_status, grounded, segments, story_ids
+from test_script import (
+    CONFIG,
+    DAY,
+    Items,
+    answer,
+    episode_status,
+    full_length,
+    grounded,
+    segments,
+    story_ids,
+)
 
 
 @dataclass(frozen=True)
@@ -54,31 +66,33 @@ def kinds(found: list[str]) -> set[str]:
 
 
 def test_a_grounded_segment_passes() -> None:
-    assert violations(CLEAN, SEGMENT_BUDGET_S, Facts()) == []
+    assert violations(full_length(CLEAN), SEGMENT_BUDGET_S, Facts()) == []
 
 
 def test_an_invented_number_is_rejected() -> None:
     text = "Reuters reports Powell said rates stay at 4.75 percent."
 
-    assert violations(text, SEGMENT_BUDGET_S, Facts()) == ["number:4.75"]
+    assert violations(full_length(text), SEGMENT_BUDGET_S, Facts()) == ["number:4.75"]
 
 
 def test_an_entity_absent_from_the_payload_is_rejected() -> None:
     text = "Reuters reports that Janet Yellen said rates stay at 4.25 percent."
 
-    assert violations(text, SEGMENT_BUDGET_S, Facts()) == ["entity:Janet Yellen"]
+    assert violations(full_length(text), SEGMENT_BUDGET_S, Facts()) == ["entity:Janet Yellen"]
 
 
 def test_a_missing_attribution_is_rejected() -> None:
     text = "Powell said rates stay at 4.25 percent."
 
-    assert violations(text, SEGMENT_BUDGET_S, Facts(needs_attribution=True)) == [
+    assert violations(full_length(text), SEGMENT_BUDGET_S, Facts(needs_attribution=True)) == [
         "attribution:Reuters"
     ]
 
 
 def test_a_segment_40_percent_over_budget_is_rejected() -> None:
-    assert kinds(violations(CLEAN, round(SEGMENT_BUDGET_S * 1.4), Facts())) == {"length"}
+    assert kinds(violations(full_length(CLEAN), round(SEGMENT_BUDGET_S * 1.4), Facts())) == {
+        "length"
+    }
 
 
 def test_a_segment_whose_words_run_40_percent_over_is_rejected_whatever_it_claims() -> None:
@@ -88,6 +102,29 @@ def test_a_segment_whose_words_run_40_percent_over_is_rejected_whatever_it_claim
     found = violations(text, SEGMENT_BUDGET_S, Facts())
 
     assert len(found) == 1 and found[0].startswith("length:reads 98s")
+
+
+def test_a_segment_that_reads_short_is_rejected_whatever_it_claims() -> None:
+    # EAR-34's live run: segments declared 70 seconds in about 60 words, and
+    # read in 24. 60 words is 24 seconds, under the budget's floor.
+    text = " ".join(["rates"] * 60)
+
+    assert violations(text, SEGMENT_BUDGET_S, Facts()) == [
+        f"length:reads 24s, under {MIN_BUDGET_SECONDS} (60 words, at least {MIN_BUDGET_WORDS})"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("words", "ok"),
+    [
+        (MIN_BUDGET_WORDS - 2, False),
+        (MIN_BUDGET_WORDS, True),
+        (MAX_BUDGET_WORDS, True),
+        (MAX_BUDGET_WORDS + 3, False),
+    ],
+)
+def test_the_word_budget_the_prompt_asks_for_reads_within_the_budget(words: int, ok: bool) -> None:
+    assert (violations(" ".join(["rates"] * words), SEGMENT_BUDGET_S, Facts()) == []) is ok
 
 
 @pytest.mark.parametrize(
@@ -100,7 +137,7 @@ def test_a_segment_whose_words_run_40_percent_over_is_rejected_whatever_it_claim
     ],
 )
 def test_the_budget_is_within_a_quarter_either_way(seconds: int, ok: bool) -> None:
-    assert (violations(CLEAN, seconds, Facts()) == []) is ok
+    assert (violations(full_length(CLEAN), seconds, Facts()) == []) is ok
 
 
 def test_a_segment_in_the_voice_of_the_show_passes() -> None:
@@ -122,7 +159,7 @@ def test_a_segment_in_the_voice_of_the_show_passes() -> None:
         "Commuters will be watching closely. Nothing changes on the platform yet."
     )
 
-    assert violations(text, SEGMENT_BUDGET_S, story) == []
+    assert violations(full_length(text), SEGMENT_BUDGET_S, story) == []
 
 
 # ── Numbers ────────────────────────────────────────────────────────────────
@@ -231,13 +268,15 @@ def test_entities_that_are_not(text: str, missing: list[str]) -> None:
 def test_an_outlet_can_be_credited_the_way_a_host_says_it(source: str, credit: str) -> None:
     story = Facts(source=source, needs_attribution=True)
 
-    assert "attribution" not in kinds(violations(credit, SEGMENT_BUDGET_S, story))
+    assert "attribution" not in kinds(violations(full_length(credit), SEGMENT_BUDGET_S, story))
 
 
 def test_a_feed_section_is_not_enough_to_credit_an_outlet() -> None:
     story = Facts(source="ESPN NFL", needs_attribution=True)
 
-    assert "attribution" in kinds(violations("The NFL said so.", SEGMENT_BUDGET_S, story))
+    assert "attribution" in kinds(
+        violations(full_length("The NFL said so."), SEGMENT_BUDGET_S, story)
+    )
 
 
 def test_a_city_does_not_credit_a_team_named_after_it() -> None:
@@ -247,13 +286,13 @@ def test_a_city_does_not_credit_a_team_named_after_it() -> None:
 def test_the_cited_outlet_counts_as_the_attribution() -> None:
     story = Facts(source="Reuters", cites_source="Nature", needs_attribution=True)
 
-    assert violations("Nature reports Powell spoke.", SEGMENT_BUDGET_S, story) == []
+    assert violations(full_length("Nature reports Powell spoke."), SEGMENT_BUDGET_S, story) == []
 
 
 def test_an_outlet_nobody_supplied_is_rejected_as_an_entity() -> None:
-    assert violations("Bloomberg reports Powell spoke.", SEGMENT_BUDGET_S, Facts()) == [
-        "entity:Bloomberg"
-    ]
+    assert violations(
+        full_length("Bloomberg reports Powell spoke."), SEGMENT_BUDGET_S, Facts()
+    ) == ["entity:Bloomberg"]
 
 
 # ── Credits (EAR-34's live run, episode 7152, segment 5) ──────────────────
@@ -278,7 +317,7 @@ REUTERS_CREDIT = (
 
 
 def test_a_credit_to_an_outlet_the_story_is_not_from_is_rejected() -> None:
-    found = violations(REUTERS_CREDIT, SEGMENT_BUDGET_S, F1)
+    found = violations(full_length(REUTERS_CREDIT), SEGMENT_BUDGET_S, F1)
 
     assert "credit:Reuters" in found
 
@@ -289,13 +328,29 @@ def test_a_sentence_opening_credit_is_caught_though_the_entity_check_skips_it() 
     assert credited_names(REUTERS_CREDIT) == ["Reuters"]
 
 
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("That is from the Guardian. Nvidia reports record revenue.", ["Nvidia"]),
+        ("Metro runs in Washington. Reuters reports the line opens.", ["Reuters"]),
+        ("The U.S. Senate reports a deal.", ["US Senate"]),
+        ("That is from Run Test Wire. Nvidia reports record revenue.", ["Nvidia"]),
+        ("Dr. Smith says so.", ["Smith"]),
+    ],
+)
+def test_a_credited_name_does_not_run_back_across_a_sentence_end(
+    text: str, names: list[str]
+) -> None:
+    assert credited_names(text) == names
+
+
 def test_an_outlet_inside_another_name_does_not_credit_it() -> None:
     text = (
         "Reuters is reporting that Mercedes Formula 1 boss Toto Wolff will not rush the "
         "upgrade. The team will bring it to the next race only when it is ready."
     )
 
-    found = violations(text, SEGMENT_BUDGET_S, F1)
+    found = violations(full_length(text), SEGMENT_BUDGET_S, F1)
 
     assert "credit:Reuters" in found
     assert "attribution:Formula 1" in found
@@ -304,7 +359,7 @@ def test_an_outlet_inside_another_name_does_not_credit_it() -> None:
 def test_a_team_name_alone_is_not_attribution() -> None:
     text = "Toto Wolff says Mercedes Formula 1 will bring the upgrade only when it is ready."
 
-    assert violations(text, SEGMENT_BUDGET_S, F1) == ["attribution:Formula 1"]
+    assert violations(full_length(text), SEGMENT_BUDGET_S, F1) == ["attribution:Formula 1"]
 
 
 @pytest.mark.parametrize(
@@ -317,7 +372,7 @@ def test_a_team_name_alone_is_not_attribution() -> None:
     ],
 )
 def test_crediting_the_real_source_passes(text: str) -> None:
-    assert violations(text, SEGMENT_BUDGET_S, F1) == []
+    assert violations(full_length(text), SEGMENT_BUDGET_S, F1) == []
 
 
 def test_crediting_the_cited_source_passes() -> None:
@@ -330,7 +385,7 @@ def test_crediting_the_cited_source_passes() -> None:
         needs_attribution=True,
     )
 
-    assert violations(REUTERS_CREDIT, SEGMENT_BUDGET_S, story) == []
+    assert violations(full_length(REUTERS_CREDIT), SEGMENT_BUDGET_S, story) == []
 
 
 @pytest.mark.parametrize(
@@ -344,14 +399,14 @@ def test_crediting_the_cited_source_passes() -> None:
 def test_groups_and_people_in_the_story_are_not_false_credits(text: str) -> None:
     story = Facts(title=F1.title, summary=F1.summary, entities=F1.entities, source="Formula 1")
 
-    assert not [reason for reason in violations(text, SEGMENT_BUDGET_S, story)
+    assert not [reason for reason in violations(full_length(text), SEGMENT_BUDGET_S, story)
                 if reason.startswith("credit:")]  # fmt: skip
 
 
 def test_a_credit_to_a_name_the_story_contains_passes() -> None:
     assert (
         violations(
-            "The Federal Reserve says rates stay at 4.25 percent, Reuters reports.",
+            full_length("The Federal Reserve says rates stay at 4.25 percent, Reuters reports."),
             SEGMENT_BUDGET_S,
             Facts(),
         )
@@ -428,6 +483,26 @@ async def test_a_failing_segment_is_regenerated_with_the_reason(
     assert second["rejected"] == [
         {"story_id": story_ids(client.requests[0])[0], "reasons": ["number:987654"]}
     ]
+
+
+@pytest.mark.anyio
+async def test_a_short_segment_is_regenerated_with_its_length(
+    conn: Connection, items: Items
+) -> None:
+    items.many(6)
+
+    def shorten(segs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        segs[0]["text"] = " ".join(segs[0]["text"].split()[:30])
+        return segs
+
+    client = FakeLLMClient([answer(shorten), answer()])
+
+    report = await run(conn, client)
+
+    assert report.grounding_rejected == 1
+    assert len(aired(conn)) == 6
+    reasons = prompt_payload(client.requests[1])["rejected"][0]["reasons"]
+    assert [reason.split(" ")[0] for reason in reasons] == ["length:reads"]
 
 
 @pytest.mark.anyio
