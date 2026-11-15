@@ -171,8 +171,8 @@ uv run pytest tests/test_script.py
 
 - **Selection (v0, no ranking).** Stories from stage 3 last seen in the 48 hours
   ending at the close of the episode date (UTC). The top 7 by their canonical
-  item's `importance` are taken, after dropping `speculation`, any second
-  `analysis`, and anything an episode in the past week already aired. Run the
+  item's `importance` are taken, after dropping `speculation`, `not_news`
+  (quizzes, puzzles, listicles), any second `analysis`, and anything an episode in the past week already aired. Run the
   cluster stage first when running this on its own.
 - **One call.** The prompt is the factual rules in the module plus
   `prompts/voice.md`, read on every run, so the voice changes without a

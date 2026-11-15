@@ -15,7 +15,10 @@ fixes the shape:
 
 ``claim_type`` and ``cites_source`` are extracted here, not inferred later,
 because the credibility rules (section 3) and the no-laundering rule key on
-them.
+them. ``claim_type`` also carries ``not_news``: a quiz, puzzle, listicle or
+"guess the ..." game is not a story at all, and eligibility drops it. It is a
+closed value rather than an ``event_type``, which is free text the model
+invents.
 
 Three choices here are about running on a small shared box:
 
@@ -64,14 +67,17 @@ TASK = "normalize"
 BATCH_SIZE = 10
 #: Bump when the prompt or the schema changes. It is part of ``model_version``,
 #: so a new prompt misses the cache instead of mixing old and new extractions.
-PROMPT_VERSION = "n1"
+PROMPT_VERSION = "n2"
 #: Body characters sent per item. Feeds sometimes carry a whole article in
 #: ``content:encoded``; the summary needs the lede, not the article.
 MAX_BODY_CHARS = 1500
 #: Candidates read from the database per round trip.
 PAGE_SIZE = 50
 
-CLAIM_TYPES = frozenset({"reported_fact", "analysis", "opinion", "speculation"})
+#: ``not_news`` is not a credibility grade: it marks an item that is not news
+#: (quiz, puzzle, listicle, trivia), which eligibility never lets run.
+NOT_NEWS = "not_news"
+CLAIM_TYPES = frozenset({"reported_fact", "analysis", "opinion", "speculation", NOT_NEWS})
 ENTITY_TYPES = frozenset({"person", "org", "place", "product", "event", "other"})
 
 SYSTEM_PROMPT = f"""\
@@ -86,7 +92,7 @@ Reply with JSON only, no prose and no code fence:
   "topics": ["snake_case_topic", ...],      // 1-5
   "entities": [{{"name": "...", "type": "person|org|place|product|event|other"}}],
   "event_type": "short snake_case label, e.g. signing, election, earnings",
-  "claim_type": "reported_fact|analysis|opinion|speculation",
+  "claim_type": "reported_fact|analysis|opinion|speculation|not_news",
   "cites_source": "outlet the item credits for its information, or null",
   "importance": 1-5
 }}]}}
@@ -96,6 +102,11 @@ Rules:
 - Use only facts in the item. Do not add context you were not given.
 - cites_source is another outlet the item attributes its reporting to ("as first
   reported by The Athletic"). The item's own source is never its cites_source.
+- claim_type not_news: the item is not news but a game or a list: a quiz,
+  puzzle, crossword, trivia, "guess the ..." or "can you name ..." challenge,
+  poll, or listicle ("10 best ...", "ranked: ..."). Use it whatever the topic,
+  and even when the item is accurate. Reporting, interviews, reviews, analysis
+  and opinion are never not_news.
 - importance: 5 = major news most people would want today; 1 = minor or niche.
 - Use at most {BATCH_SIZE} entries.
 """

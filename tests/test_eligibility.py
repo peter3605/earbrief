@@ -59,6 +59,19 @@ def test_speculation_is_never_eligible(overrides: dict[str, Any]) -> None:
     assert exclusion(story(claim_type="speculation", **overrides), DAY) == "speculation"
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"independent_source_count": 5, "max_trust": Decimal("0.99")},
+        {"parent_story_id": 9, "last_aired_on": DAY - dt.timedelta(days=1)},
+    ],
+)
+def test_a_quiz_or_listicle_is_never_eligible(overrides: dict[str, Any]) -> None:
+    """Normalize marks quizzes, puzzles and listicles ``not_news`` (EAR-B19)."""
+    assert exclusion(story(claim_type="not_news", **overrides), DAY) == "not_news"
+
+
 # ── Single-source rule ─────────────────────────────────────────────────────
 
 
@@ -140,10 +153,11 @@ def test_eligible_keeps_order_and_reports_what_it_dropped(
         story(2, claim_type="speculation"),
         story(3, independent_source_count=1),
         story(4),
+        story(5, claim_type="not_news"),
     ]
 
     assert [s.story_id for s in eligible(stories, DAY)] == [1, 4]
-    assert "2 eligible, 2 excluded (single_source:1 speculation:1)" in caplog.text
+    assert "2 eligible, 3 excluded (not_news:1 single_source:1 speculation:1)" in caplog.text
 
 
 # ── Through the real stages ────────────────────────────────────────────────
@@ -189,6 +203,21 @@ async def test_a_low_trust_single_source_never_reaches_the_prompt(
 
     assert aired(conn) == {kept}
     assert excluded not in aired(conn)
+
+
+async def test_a_quiz_never_reaches_the_prompt_however_important(
+    conn: Connection, outlet: Items, other_outlet: Items, trusted: Items
+) -> None:
+    quiz = trusted.add("Quiz to identify Formula 1 tracks from single images",
+                       importance=5, claim_type="not_news")  # fmt: skip
+    kept = outlet.add(axis=4, importance=1)
+    other_outlet.add(axis=4, importance=1)
+
+    await run(conn, FakeLLMClient([answer()]))
+
+    assert quiz not in aired(conn)
+    assert len(aired(conn)) == 1
+    assert aired(conn) <= {kept, kept + 1}
 
 
 async def test_a_day_of_only_low_trust_single_sources_makes_no_call(

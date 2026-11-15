@@ -5,6 +5,8 @@ what the database already knows about a story, and every episode goes through
 them before a prompt is built:
 
 - ``speculation`` is never eligible.
+- ``not_news`` is never eligible: a quiz, puzzle, listicle or "guess the ..."
+  item, which normalize marks so a thin day cannot fill a slot with one.
 - A story from a single independent source needs ``max_trust`` of at least 0.85.
   At or above that it may run, flagged ``needs_attribution``.
 - A story an earlier episode covered in the last 7 days does not run again,
@@ -79,6 +81,8 @@ def exclusion(story: Story, episode_date: dt.date) -> str | None:
     """Why ``story`` may not run in ``episode_date``'s episode, or None if it may."""
     if story.claim_type == "speculation":
         return "speculation"
+    if story.claim_type == "not_news":
+        return "not_news"
     if story.single_source and story.max_trust < SINGLE_SOURCE_MIN_TRUST:
         return "single_source"
     since = episode_date - dt.timedelta(days=AIRED_LOOKBACK_DAYS)

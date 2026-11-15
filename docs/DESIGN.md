@@ -59,7 +59,7 @@ Trust scores are hand-set, reviewable, and adjustable. They feed the ranking fun
 1. **Allowlist only.** `sources.enabled = true` and a known `kind`. No discovery of new sources at runtime.
 2. **Corroboration.** Each clustered story carries `independent_source_count`. This is a ranking input, replacing the popularity signal an aggregator would have given.
 3. **Single-source rule.** A story reported by exactly one source with `trust_score < 0.85` is **not eligible** for an episode. Above that threshold it may run, but the segment must attribute it explicitly ("Reuters is reporting...") rather than state it as fact.
-4. **Claim typing.** Every item is classified as `reported_fact | analysis | opinion | speculation`. Episode policy: at most one `analysis` segment, zero `speculation`. Attribution language in the script is driven by this field.
+4. **Claim typing.** Every item is classified as `reported_fact | analysis | opinion | speculation | not_news`. `not_news` marks a quiz, puzzle, listicle or "guess the ..." item. Episode policy: at most one `analysis` segment, zero `speculation`, zero `not_news`. Attribution language in the script is driven by this field.
 5. **No laundering.** If two allowlisted outlets both cite the same original report, they count as **one** independent source. The normalize step extracts `cites_source` when an article credits another outlet, and clustering collapses them.
 
 ### Trade-off being accepted
@@ -183,7 +183,7 @@ CREATE TABLE items (
   entities     jsonb NOT NULL,             -- [{name, type}]
   event_type   text NOT NULL,
   claim_type   text NOT NULL CHECK (claim_type IN
-                 ('reported_fact','analysis','opinion','speculation')),
+                 ('reported_fact','analysis','opinion','speculation','not_news')),
   cites_source text,                       -- outlet credited as the original
   importance   int NOT NULL CHECK (importance BETWEEN 1 AND 5),
   embedding    vector(1536) NOT NULL,
@@ -334,7 +334,7 @@ Within a rolling 48-hour window:
 **Eligibility filter first** (hard rules, no scoring):
 
 ```
-eligible = story.claim_type != 'speculation'
+eligible = story.claim_type not in ('speculation', 'not_news')
        AND NOT (independent_source_count == 1 AND max_trust < 0.85)
        AND story_id NOT IN (last 7 days of segments)   -- unless parent-story update
 ```
