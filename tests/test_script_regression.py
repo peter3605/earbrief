@@ -116,11 +116,12 @@ RERECORD = (
 )
 #: The share of a payload's stories that must keep their segment. The stage
 #: drops a segment that fails grounding twice rather than fail the episode, and
-#: grounding favours false rejections (a bare common noun opening a sentence,
-#: "Industry observers"; a generic name the entry leaves out, "American",
-#: "Democratic Party"), so a drop or two is not a failure; losing more than half
-#: of a fixed story set is a regression in the prompt or the model. EAR-B18's
-#: live runs still dropped half of tech-and-politics once, so 2/3 is not yet safe.
+#: grounding favours false rejections (a sentence opening on a bare common word,
+#: "Multiple", "Specific"; a country the entry only implies, "American" in a
+#: story about a Chinese spy plot), so a drop or two is not a failure; losing
+#: more than half of a fixed story set is a regression in the prompt or the
+#: model. After EAR-B20, tech-and-politics still aired only 4 of 6 on most live
+#: runs, so 2/3 would sit on the line.
 MIN_AIRED_SHARE = 1 / 2
 #: The token cap when ``LLM_TOKEN_CAP`` is unset, for the whole session. A
 #: payload takes about 5-10 thousand tokens on a cheap model.

@@ -503,6 +503,138 @@ def test_an_acronym_the_entry_writes_may_be_spelled_out() -> None:
     assert ungrounded_entities("Then the United Kingdom shifted.", phrases) == ["United Kingdom"]
 
 
+# ── EAR-B20: generic names and bare common nouns ───────────────────────────
+
+#: The thin-day frozen payload's analysis and glasses stories, as the entry has them.
+POLITICS = Facts(
+    title="Analyst Says U.S. Is Becoming More Socialist Under Trump 2.0",
+    summary=(
+        "An analyst stated that the U.S. is shifting toward increased state control under "
+        "the second Trump administration. The analyst also discussed what changes might "
+        "occur with a Democratic-controlled Congress."
+    ),
+    entities=[{"name": "U.S.", "type": "place"}, {"name": "Trump", "type": "person"}],
+    source="MarketWatch Top Stories",
+    needs_attribution=True,
+    claim_type="analysis",
+)
+GLASSES = Facts(
+    title="Apple preparing to announce first smart glasses at WWDC in June 2024",
+    summary=(
+        "Apple\u2019s first smart glasses without augmented reality features are expected to "
+        "be announced at WWDC in June 2024 with shipments later that year."
+    ),
+    entities=[
+        {"name": "Apple", "type": "org"},
+        {"name": "WWDC", "type": "event"},
+        {"name": "Mark Gurman", "type": "person"},
+    ],
+    source="The Verge",
+    cites_source="Bloomberg",
+    needs_attribution=True,
+)
+CONGRESS = Facts(
+    title="Congress seeks to tighten AI chip export rules",
+    summary="Members of Congress from both parties called for stricter export controls.",
+    entities=[],
+    source="MarketWatch Top Stories",
+    needs_attribution=True,
+    claim_type="analysis",
+)
+SPACE = Facts(
+    title="Probe reaches orbit around an asteroid",
+    summary="NASA said the probe reached orbit after a three year trip.",
+    entities=[{"name": "NASA", "type": "org"}],
+    source="Ars Technica",
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "story"),
+    [
+        # A bare common noun opening a sentence.
+        ("Industry observers highlighted by Bloomberg see a test for Apple.", GLASSES),
+        ("Coverage suggests Apple is ready, Bloomberg reports.", GLASSES),
+        # The country by its everyday names, for the entry's "U.S.".
+        ("MarketWatch reports an analyst sees American policy shifting under Trump.", POLITICS),
+        ("MarketWatch reports an analyst sees US policy shifting under Trump.", POLITICS),
+        # A party by its members or full name, and Congress by where it sits.
+        ("MarketWatch reports Democrats on Capitol Hill may change course.", POLITICS),
+        ("MarketWatch reports the Democratic Party could take Congress.", POLITICS),
+        # The country, for an entry about Congress.
+        ("MarketWatch reports Congress may tighten US rules, says an analyst.", CONGRESS),
+        # A sentence opening on the common head of a compound.
+        (
+            "MarketWatch reports the analyst's view. High-profile changes loom for Congress.",
+            CONGRESS,
+        ),
+        # A body anyone may mention.
+        ("Ars Technica reports NASA's probe left Earth, far from the Sun.", SPACE),
+        # An acronym of the entry's lowercase phrase, and WWDC spelled out.
+        ("Bloomberg reports the glasses drop AR at the Worldwide Developers Conference.", GLASSES),
+    ],
+)
+def test_generic_names_and_bare_nouns_do_not_drop_a_good_segment(text: str, story: Facts) -> None:
+    assert violations(full_length(text), SEGMENT_BUDGET_S, story) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        # Invented people and outlets, sentence-opening or not (Done when).
+        ("Musk said the plan is sound.", ["Musk"]),
+        ("Biden spoke.", ["Biden"]),
+        ("Bloomberg reports Powell spoke.", ["Bloomberg"]),
+        ("Then Congress acted.", ["Congress"]),
+        # A generic name only with what it stands for in the entry.
+        ("Then American officials spoke.", ["American"]),
+        ("Then Democrats acted on Capitol Hill.", ["Democrats", "Capitol Hill"]),
+        ("Then the Democratic Party acted.", ["Democratic Party"]),
+        # An allowed body does not carry a name it starts.
+        ("Then Moon Jae-in spoke.", ["Moon Jae-in"]),
+        ("Then Sun Microsystems spoke.", ["Sun Microsystems"]),
+        # A sentence-opening compound of a name is still that name.
+        ("Musk-backed firms fell.", ["Musk-backed"]),
+        # A bare dictionary word that is a name still is one.
+        ("Pentagon officials spoke.", ["Pentagon"]),
+        ("Trump spoke.", ["Trump"]),
+    ],
+)
+def test_the_generic_name_rules_still_reject_names_the_entry_lacks(
+    text: str, missing: list[str]
+) -> None:
+    assert ungrounded_entities(text, PHRASES) == missing
+
+
+def test_a_generic_name_is_still_no_credit() -> None:
+    found = violations(full_length("The Sun reports Powell spoke."), SEGMENT_BUDGET_S, Facts())
+    assert found == ["credit:Sun"]
+    found = violations(
+        full_length("The Democratic Party says the U.S. shifts under Trump."),
+        SEGMENT_BUDGET_S,
+        POLITICS,
+    )
+    assert "credit:Democratic Party" in found
+
+
+def test_an_acronym_of_a_lowercase_phrase_needs_content_words() -> None:
+    phrases = ["Rules on augmented reality apply under new rules."]
+
+    assert ungrounded_entities("Then AR apps grew.", phrases) == []
+    assert ungrounded_entities("Then the UN acted.", phrases) == ["UN"]
+    assert ungrounded_entities("Then VR apps grew.", phrases) == ["VR"]
+
+
+def test_a_spelled_out_acronym_has_to_fit_letter_for_letter() -> None:
+    phrases = ["Apple will speak at WWDC.", "The FAA acted."]
+
+    assert ungrounded_entities("Then Worldwide Developers Conference.", phrases) == []
+    assert ungrounded_entities("Then World Developers Conference.", phrases) == [
+        "World Developers Conference"
+    ]
+    assert ungrounded_entities("Then Fake Alarm.", phrases) == ["Fake Alarm"]
+
+
 def test_a_feed_name_inside_a_longer_name_still_does_not_credit_it() -> None:
     story = Facts(source="CNBC Top News", needs_attribution=True)
 

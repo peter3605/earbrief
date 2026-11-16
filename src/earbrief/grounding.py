@@ -12,7 +12,10 @@ story it was written from, with four checks:
   apostrophe matches a straight one, the lowercase tail of a compound
   ("Nvidia-related") is not part of the name, and a sentence may open on an
   inflected common word ("Taken", "Details", "Regional"), see
-  :func:`_common_word`.
+  :func:`_common_word`. A few common-knowledge names count when the entry
+  names what they stand for ("American" for its "U.S.", "Capitol Hill" for its
+  Congress), see :data:`_GENERIC_NAMES`, and an acronym may stand for the
+  entry's lowercase phrase ("AR" for "augmented reality").
 - **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
   its own rather than inside a longer name ("Mercedes Formula 1" does not
   credit the outlet Formula 1).
@@ -525,6 +528,27 @@ _SENTENCE_OPENERS = frozenset(
         "talks",
         "together",
         "women",
+        # Bare common nouns a sentence opens on (EAR-B20). The common-word rule
+        # cannot take a bare word, since web2 lists "trump" and "musk", so these
+        # are listed: each is an abstract noun no person or outlet goes by alone.
+        "analysis",
+        "commentary",
+        "coverage",
+        "data",
+        "demand",
+        "evidence",
+        "growth",
+        "industry",
+        "market",
+        "momentum",
+        "policy",
+        "pressure",
+        "uncertainty",
+        # Heads of sentence-opening compounds: "High-profile", "Well-known".
+        "high",
+        "low",
+        "self",
+        "well",
     ]
 )
 #: A lone sentence-opening word with one of these endings is taken for a group
@@ -696,13 +720,17 @@ def _entity_candidates(text: str) -> Iterator[list[str]]:
     named = {_clean(word).lower() for run, initial in runs for word in run[initial:]}
     for run, initial in runs:
         words = [_clean(word) for word in run]
+        # The head of a compound with a lowercase tail is the word the sentence
+        # opens on: "High-profile" opens on "high", "Musk-backed" on "Musk".
+        head = _name_parts(words[:1])[0].lower() if words and _name_parts(words[:1]) else ""
         if (
             initial
             and words
             and (
                 words[0].lower() in _SENTENCE_OPENERS
+                or head in _SENTENCE_OPENERS
                 or (len(words) == 1 and words[0].lower().endswith(_ROLE_PLURALS))
-                or (words[0].lower() not in named and _common_word(words[0]))
+                or (head not in named and _common_word(head))
             )
         ):
             words = words[1:]
@@ -788,17 +816,188 @@ def _name_parts(words: Sequence[str]) -> list[str]:
     ]
 
 
+# ── Generic names ──────────────────────────────────────────────────────────
+#
+# A few names are common knowledge rather than a claim (EAR-B20): "American" in
+# a story about the U.S., "Capitol Hill" for the entry's Congress, "Earth" in a
+# space story. Each group below is grounded only when the entry already names
+# what it stands for, except the three bodies anyone may mention. A name here is
+# exempt from the entity check only: crediting it ("the Sun reports",
+# "Democrats said ... according to the Democratic Party") still has to be
+# grounded in the entry, so an invented source is still caught.
+
+
+@dataclass(frozen=True)
+class _GenericNames:
+    #: What the entry has to contain, lowercased: a word of it, or (for an
+    #: acronym) a word it writes in capitals.
+    words: frozenset[str]
+    capitals: frozenset[str]
+    #: The names that then count as grounded, each as lowercased words.
+    names: tuple[tuple[str, ...], ...]
+
+
+_GENERIC_NAMES: tuple[_GenericNames, ...] = (
+    # The country by any of its everyday names. "US" has to be written in
+    # capitals: a lowercase "us" in the entry is the pronoun.
+    _GenericNames(
+        # Congress, in English-language news, is the U.S. Congress: an entry
+        # about it is about the U.S. ("US chip export rules").
+        words=frozenset({"america", "american", "americans", "congress", "congressional"}),
+        capitals=frozenset({"us", "usa"}),
+        names=(
+            ("us",),
+            ("usa",),
+            ("america",),
+            ("american",),
+            ("americans",),
+            ("united", "states"),
+        ),
+    ),
+    _GenericNames(
+        words=frozenset({"britain", "british"}),
+        capitals=frozenset({"uk"}),
+        names=(("uk",), ("britain",), ("british",), ("great", "britain"), ("united", "kingdom")),
+    ),
+    # A party by its members or its full name: the entry's "Democratic-controlled
+    # Congress" makes "Democrats" and "the Democratic Party" no new claim.
+    _GenericNames(
+        words=frozenset({"democrat", "democrats", "democratic"}),
+        capitals=frozenset(),
+        names=(("democrat",), ("democrats",), ("democratic",), ("democratic", "party")),
+    ),
+    _GenericNames(
+        words=frozenset({"republican", "republicans"}),
+        capitals=frozenset({"gop"}),
+        names=(("republican",), ("republicans",), ("gop",), ("republican", "party")),
+    ),
+    # Congress by where it sits.
+    _GenericNames(
+        words=frozenset({"congress", "congressional"}),
+        capitals=frozenset(),
+        names=(("capitol", "hill"), ("capitol",)),
+    ),
+    # Bodies any story may mention: no person or organization goes by one alone
+    # in the news, and "Moon said" or "the Sun reports" is still a credit.
+    _GenericNames(
+        words=frozenset(),
+        capitals=frozenset(),
+        names=(("earth",), ("sun",), ("moon",)),
+    ),
+)
+
+
+def _generic_names(known: set[str], spelled: set[str]) -> list[tuple[str, ...]]:
+    """The common-knowledge names an entry with these words allows, longest first."""
+    allowed = [
+        name
+        for group in _GENERIC_NAMES
+        if (not group.words and not group.capitals)
+        or group.words & known
+        or group.capitals & spelled
+        for name in group.names
+    ]
+    return sorted(allowed, key=len, reverse=True)
+
+
+def _without_generic_names(parts: Sequence[str], generic: Sequence[tuple[str, ...]]) -> list[str]:
+    """``parts`` with every common-knowledge name removed: "Capitol Hill Republicans" is
+    "Republicans" when only Congress is in the entry."""
+    lowered = [part.lower() for part in parts]
+    kept: list[str] = []
+    i = 0
+    while i < len(parts):
+        for name in generic:
+            if tuple(lowered[i : i + len(name)]) == name:
+                i += len(name)
+                break
+        else:
+            kept.append(parts[i])
+            i += 1
+    return kept
+
+
+# ── Acronyms of lowercase phrases ──────────────────────────────────────────
+
+
+def _phrase_acronyms(phrases: Sequence[str]) -> set[str]:
+    """The initials of each run of lowercase words: "augmented reality" gives "ar".
+
+    A short word, a filler or a word a sentence may open on ends a run, so
+    "under new rules" does not give "UN".
+    """
+    found: set[str] = set()
+    for phrase in phrases:
+        words = [_clean(match.group()) for match in _WORD.finditer(phrase)]
+        for start in range(len(words)):
+            initials = ""
+            for word in words[start : start + 4]:
+                if (
+                    not (word.isalpha() and word.islower() and len(word) >= 3)
+                    or word in _ACRONYM_FILLER
+                    or word in _SENTENCE_OPENERS
+                ):
+                    break
+                initials += word[0]
+                if len(initials) > 1:
+                    found.add(initials)
+    return found
+
+
+def _compound_initials(word: str) -> set[str]:
+    """What ``word`` may give an acronym: its first letter, or for a compound of
+    two dictionary words ("worldwide", "network") the first letter of each."""
+    found = {word[0]}
+    words = _web2("words")
+    for split in range(_MIN_STEM, len(word) - _MIN_STEM + 1):
+        if word[:split] in words and word[split:] in words:
+            found.add(word[0] + word[split])
+    return found
+
+
+def _abbreviates(parts: Sequence[str], acronym: str) -> bool:
+    """Whether the capitalized ``parts`` spell ``acronym`` out, a compound word
+    giving a letter for each half: "Worldwide Developers Conference" is WWDC.
+
+    Plain initials ("United States" for U.S.) are :func:`_acronyms`' job.
+    """
+    words = [p.lower() for p in parts if p.lower() not in _ACRONYM_FILLER]
+    if len(words) < 2 or not all(w.isalpha() for w in words):
+        return False
+    spellings = {""}
+    for word in words:
+        spellings = {
+            spelled + initials
+            for spelled in spellings
+            for initials in _compound_initials(word)
+            if acronym.startswith(spelled + initials)
+        }
+    return acronym in spellings
+
+
 def ungrounded_entities(text: str, phrases: Sequence[str]) -> list[str]:
     """The names in ``text`` found in none of ``phrases``."""
     known = {word for phrase in phrases for word in _word_set(phrase)}
     acronyms = _acronyms(phrases)
     spelled = _written_acronyms(phrases)
+    lowercase_acronyms = _phrase_acronyms(phrases)
+    generic = _generic_names(known, spelled)
     missing: list[str] = []
     for words in _entity_candidates(text):
-        parts = _name_parts(words)
-        if _acronyms([" ".join(parts)]) & spelled and len(parts) > 1:
-            continue  # "United States" for the entry's "U.S."
-        if not all(_word_is_known(part, known, acronyms) for part in parts):
+        parts = _without_generic_names(_name_parts(words), generic)
+        if not parts:
+            continue
+        if len(parts) > 1 and (
+            _acronyms([" ".join(parts)]) & spelled
+            or any(_abbreviates(parts, acronym) for acronym in spelled)
+        ):
+            continue  # "United States" for the entry's "U.S.", WWDC spelled out
+        if not all(
+            _word_is_known(part, known, acronyms)
+            # "AR" for the entry's "augmented reality".
+            or (part.isupper() and part.lower() in lowercase_acronyms)
+            for part in parts
+        ):
             missing.append(" ".join(words))
     return missing
 
