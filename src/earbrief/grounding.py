@@ -14,15 +14,20 @@ story it was written from, with four checks:
   inflected common word ("Taken", "Details", "Regional"), see
   :func:`_common_word`. A few common-knowledge names count when the entry
   names what they stand for ("American" for its "U.S.", "Capitol Hill" for its
-  Congress), see :data:`_GENERIC_NAMES`, and an acronym may stand for the
-  entry's lowercase phrase ("AR" for "augmented reality").
+  Congress), see :data:`_GENERIC_NAMES`, a country counts for the entry's
+  adjective ("China" for its "Chinese"), and an acronym may stand for the
+  entry's lowercase phrase ("AR" for "augmented reality"). A nationality or
+  country the entry does not name ("Brazilian" for a footballer it never
+  places, "American" for a story it only sets in the U.S.) is still rejected:
+  it is a fact from the model's own knowledge, which the script prompt forbids.
 - **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
   its own rather than inside a longer name ("Mercedes Formula 1" does not
   credit the outlet Formula 1). A wire service may go by either name ("the
   Associated Press" for "AP"), see :data:`_OUTLET_ALIASES`.
 - **Credits.** A segment may credit ("X is reporting", "according to X", "X
   says") only the story's outlets or a name the story itself contains. Crediting
-  an outlet the story does not come from is a fabricated source.
+  an outlet the story does not come from is a fabricated source. A wire
+  service the entry names counts by its other name too.
 - **Speculation.** A segment may hedge ("could signal", "is likely to", "may
   have to") only when its story's own entry is tentative or is an argument
   (analysis or opinion). A hedge on a plain report is the host guessing at
@@ -36,7 +41,9 @@ What this deliberately leaves alone:
 - A bare "one" is not a number. It is too often a pronoun ("one of the").
 - Spoken ordinals ("the third time") are not numbers either, unless they end a
   run of number words: "three hundredth" is 300 and "twenty-first" is 21, so an
-  entry's "300th" grounds the first and not "four hundredth".
+  entry's "300th" grounds the first and not "four hundredth". An entry's own
+  ordinal does ground its cardinal, as its digits would: "eighth title" (like
+  "8th") grounds "eight titles".
 - "About two thirds" is allowed for a percentage within two points of it, which
   the voice guide asks for. Every other number is exact: "about forty" does not
   ground a payload's 41.
@@ -50,7 +57,7 @@ from __future__ import annotations
 import gzip
 import math
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from fractions import Fraction
@@ -376,6 +383,11 @@ def ungrounded_numbers(text: str, payload: str) -> list[str]:
         for other in (number.bare, number.alternative):
             if other is not None:
                 known.add(other)
+    # The entry's "eighth title" grounds "eight titles" as its "8th" would
+    # (EAR-B22). Only in the payload: in the text a lone ordinal is no number.
+    for token in _tokens(payload):
+        if token.word in _ORDINALS:
+            known.update(Fraction(v) for v in _integers([_ORDINALS[token.word]]))
 
     missing: list[str] = []
     for number in _numbers(text):
@@ -607,6 +619,42 @@ _SENTENCE_OPENERS = frozenset(
         "policy",
         "pressure",
         "uncertainty",
+        # Bare adjectives, determiners and discourse adverbs a sentence opens on
+        # (EAR-B22): "Multiple sources", "Federal officials", "Nonetheless, the".
+        # Listed, not inferred: nothing in web2 tells "Federal officials" from
+        # "Pentagon officials" (both a dictionary word before a plural noun), and
+        # an adjective-ending rule (-ic, -al) would also let "Democratic",
+        # "Catholic" and "Pacific" open a sentence unchecked. Each is a word no
+        # person or outlet goes by alone; a name it heads ("Federal Reserve",
+        # "Department of Transportation") still has its other words checked.
+        "additionally",
+        "besides",
+        "certain",
+        "current",
+        "department",
+        "federal",
+        "former",
+        "furthermore",
+        "future",
+        "hence",
+        "indeed",
+        "likewise",
+        "local",
+        "moreover",
+        "multiple",
+        "nevertheless",
+        "nonetheless",
+        "numerous",
+        "otherwise",
+        "particular",
+        "previous",
+        "recent",
+        "regardless",
+        "several",
+        "specific",
+        "therefore",
+        "thus",
+        "various",
         # Heads of sentence-opening compounds: "High-profile", "Well-known".
         "high",
         "low",
@@ -848,9 +896,25 @@ _ADJECTIVE_ENDINGS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
-def _word_is_known(word: str, known: set[str], acronyms: set[str]) -> bool:
+def _adjective_bases(known: set[str]) -> set[str]:
+    """The names the entry's adjectives are made from: "china" for its "Chinese",
+    "brazil" for "Brazilian" (EAR-B22). The other way round from the adjective
+    rule in :func:`_word_is_known`, and matched exactly, never fuzzily: the
+    entry naming a country's people or things names the country."""
+    return {
+        lowered[: -len(ending)] + stem
+        for lowered in known
+        for ending, stems in _ADJECTIVE_ENDINGS
+        if lowered.endswith(ending) and len(lowered) - len(ending) >= 3
+        for stem in stems
+    }
+
+
+def _word_is_known(
+    word: str, known: set[str], acronyms: set[str], bases: Container[str] = ()
+) -> bool:
     lowered = word.lower()
-    if lowered in known or lowered in acronyms:
+    if lowered in known or lowered in acronyms or lowered in bases:
         return True
     for ending, stems in _ADJECTIVE_ENDINGS:
         base = lowered[: -len(ending)]
@@ -898,6 +962,8 @@ class _GenericNames:
     capitals: frozenset[str]
     #: The names that then count as grounded, each as lowercased words.
     names: tuple[tuple[str, ...], ...]
+    #: Phrases the entry also has to contain, one of them, when set.
+    phrases: frozenset[str] = frozenset()
 
 
 _GENERIC_NAMES: tuple[_GenericNames, ...] = (
@@ -934,6 +1000,21 @@ _GENERIC_NAMES: tuple[_GenericNames, ...] = (
         capitals=frozenset({"gop"}),
         names=(("republican",), ("republicans",), ("gop",), ("republican", "party")),
     ),
+    # Both parties of Congress (EAR-B22): "members of Congress from both parties"
+    # are Democrats and Republicans, as definitionally as Congress is the U.S.
+    # Congress. Not "both parties" alone, which a lawsuit or a deal also has.
+    _GenericNames(
+        words=frozenset({"congress", "congressional"}),
+        capitals=frozenset(),
+        names=(
+            ("democrat",),
+            ("democrats",),
+            ("democratic",),
+            ("republican",),
+            ("republicans",),
+        ),
+        phrases=frozenset({"both parties", "bipartisan"}),
+    ),
     # Congress by where it sits.
     _GenericNames(
         words=frozenset({"congress", "congressional"}),
@@ -950,14 +1031,23 @@ _GENERIC_NAMES: tuple[_GenericNames, ...] = (
 )
 
 
-def _generic_names(known: set[str], spelled: set[str]) -> list[tuple[str, ...]]:
+def _entry_text(phrases: Sequence[str]) -> str:
+    """The entry as one lowercased run of words, for :attr:`_GenericNames.phrases`."""
+    words = (_clean(match.group()).lower() for p in phrases for match in _WORD.finditer(p))
+    return f" {' '.join(words)} "
+
+
+def _generic_names(known: set[str], spelled: set[str], text: str = "") -> list[tuple[str, ...]]:
     """The common-knowledge names an entry with these words allows, longest first."""
     allowed = [
         name
         for group in _GENERIC_NAMES
-        if (not group.words and not group.capitals)
-        or group.words & known
-        or group.capitals & spelled
+        if (
+            (not group.words and not group.capitals)
+            or group.words & known
+            or group.capitals & spelled
+        )
+        and (not group.phrases or any(f" {phrase} " in text for phrase in group.phrases))
         for name in group.names
     ]
     return sorted(allowed, key=len, reverse=True)
@@ -1044,7 +1134,8 @@ def ungrounded_entities(text: str, phrases: Sequence[str]) -> list[str]:
     acronyms = _acronyms(phrases)
     spelled = _written_acronyms(phrases)
     lowercase_acronyms = _phrase_acronyms(phrases)
-    generic = _generic_names(known, spelled)
+    generic = _generic_names(known, spelled, _entry_text(phrases))
+    bases = _adjective_bases(known)
     missing: list[str] = []
     for words in _entity_candidates(text):
         parts = _without_generic_names(_name_parts(words), generic)
@@ -1056,7 +1147,7 @@ def ungrounded_entities(text: str, phrases: Sequence[str]) -> list[str]:
         ):
             continue  # "United States" for the entry's "U.S.", WWDC spelled out
         if not all(
-            _word_is_known(part, known, acronyms)
+            _word_is_known(part, known, acronyms, bases)
             # "AR" for the entry's "augmented reality".
             or (part.isupper() and part.lower() in lowercase_acronyms)
             for part in parts
@@ -1290,6 +1381,17 @@ def _name_is_known(name: str, phrases: Sequence[str]) -> bool:
     return all(_word_is_known(part, known, acronyms) for part in parts)
 
 
+def _alias_is_named(name: str, phrases: Sequence[str]) -> bool:
+    """Whether the entry names the wire service ``name`` by its other name: an
+    entry's "the AP said" lets the segment credit "the Associated Press"
+    (EAR-B22). An acronym counts only as written in capitals ("AP", not "ap")."""
+    key = _alias_key(name)
+    others = {alias for group in _OUTLET_ALIASES if key in group for alias in group - {key}}
+    spelled = _written_acronyms(phrases)
+    text = _entry_text(phrases).replace("-", " ")
+    return any(alias in spelled if " " not in alias else f" {alias} " in text for alias in others)
+
+
 # ── Speculation ────────────────────────────────────────────────────────────
 
 #: Phrasings that claim what may happen rather than what did, by name. A bare
@@ -1361,7 +1463,11 @@ def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
     for name in credited_names(text):
         if any(credits_outlet(name, outlet) for outlet in outlets):
             credited = True
-        elif not _name_is_known(name, story_phrases) and name not in entities:
+        elif (
+            not _name_is_known(name, story_phrases)
+            and not _alias_is_named(name, story_phrases)
+            and name not in entities
+        ):
             found.append(f"credit:{name}")
     if story.needs_attribution and not (
         credited or any(names_outlet(text, outlet) for outlet in outlets)

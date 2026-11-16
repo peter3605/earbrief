@@ -35,7 +35,7 @@ The checks are invariants of what would air, never wording:
 
 - **grounding**: every aired segment passes :func:`earbrief.grounding.violations`
   again (numbers, entities, credits, attribution, speculation and length), and
-  at least half of the payload's stories kept their segment;
+  at least two thirds of the payload's stories kept their segment;
 - **budget**: each segment reads within the per-segment budget, the open and
   sign-off stay short, and the stories add up to at least the floor's worth;
 - **attribution**: a single-source story names its outlet, a story with a
@@ -116,13 +116,12 @@ RERECORD = (
 )
 #: The share of a payload's stories that must keep their segment. The stage
 #: drops a segment that fails grounding twice rather than fail the episode, and
-#: grounding favours false rejections (a sentence opening on a bare common word,
-#: "Multiple", "Specific"; a country the entry only implies, "American" in a
-#: story about a Chinese spy plot), so a drop or two is not a failure; losing
-#: more than half of a fixed story set is a regression in the prompt or the
-#: model. After EAR-B20, tech-and-politics still aired only 4 of 6 on most live
-#: runs, so 2/3 would sit on the line.
-MIN_AIRED_SHARE = 1 / 2
+#: grounding favours false rejections (a nationality the entry only implies,
+#: "American" in a story about a Chinese spy plot, stays rejected), so a drop
+#: is not a failure; losing more than a third of a fixed story set is a
+#: regression in the prompt, the model or grounding. Raised from 1/2 by EAR-B22,
+#: once tech-and-politics aired at least 5 of 6 on three live runs in a row.
+MIN_AIRED_SHARE = 2 / 3
 #: The token cap when ``LLM_TOKEN_CAP`` is unset, for the whole session. A
 #: payload takes about 5-10 thousand tokens on a cheap model.
 DEFAULT_TOKEN_CAP = 150_000

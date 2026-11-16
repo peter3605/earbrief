@@ -675,6 +675,19 @@ def test_a_wrong_spelled_ordinal_is_still_rejected(ordinal: str, number: str) ->
     assert f"number:{number}" in violations(full_length(text), SEGMENT_BUDGET_S, MILESTONE)
 
 
+def test_an_entrys_spelled_ordinal_grounds_its_cardinal() -> None:
+    story = Facts(
+        title="Rory McIlroy wins eighth Race to Dubai title",
+        summary="Rory McIlroy secured his eighth Race to Dubai title, equaling the record.",
+        entities=[{"name": "Rory McIlroy", "type": "person"}],
+        source="BBC Sport Golf",
+    )
+    text = "Rory McIlroy has now won the Race to Dubai title eight times."
+    assert "number" not in kinds(violations(full_length(text), SEGMENT_BUDGET_S, story))
+    text = "Rory McIlroy has now won the Race to Dubai title nine times."
+    assert "number:9" in violations(full_length(text), SEGMENT_BUDGET_S, story)
+
+
 WIRE = Facts(
     title="Metro fare rise approved",
     summary="Metro approved a fare rise in Washington, officials said.",
@@ -729,6 +742,104 @@ def test_a_feed_name_inside_a_longer_name_still_does_not_credit_it() -> None:
     assert "attribution" in kinds(
         violations(full_length("Powell spoke on CNBC Top News Asia."), SEGMENT_BUDGET_S, story)
     )
+
+
+# ── Bare openers, implied countries and both parties (EAR-B22) ─────────────
+
+SPY = Facts(
+    title="Nvidia CEO Jensen Huang involved in Chinese spy plot investigation",
+    summary=(
+        "Nvidia CEO Jensen Huang has been reported as a possible target of a Chinese spy plot "
+        "according to The New York Times. This has raised concerns about national security."
+    ),
+    entities=[
+        {"name": "Jensen Huang", "type": "person"},
+        {"name": "Nvidia", "type": "org"},
+        {"name": "The New York Times", "type": "org"},
+    ],
+    source="The Verge",
+    cites_source="The New York Times",
+    needs_attribution=True,
+)
+RONALDINHO = Facts(
+    title="Ronaldinho joins Italian Serie C team Ravenna",
+    summary="Ronaldinho signed with Italian Serie C team Ravenna, the club said.",
+    entities=[{"name": "Ronaldinho", "type": "person"}, {"name": "Ravenna", "type": "org"}],
+    source="ESPN Soccer",
+    needs_attribution=True,
+)
+
+
+@pytest.mark.parametrize(
+    "opener",
+    [
+        "Multiple reports point the same way.",
+        "Specific details remain unclear.",
+        "Federal officials have not commented.",
+        "Department officials have not commented.",
+        "Future steps remain unclear.",
+        "Nonetheless, the details remain unclear.",
+        "Several questions remain.",
+    ],
+)
+def test_a_sentence_may_open_on_a_bare_adjective_or_adverb(opener: str) -> None:
+    text = f"The Verge, citing The New York Times, reports on Nvidia. {opener}"
+
+    assert violations(full_length(text), SEGMENT_BUDGET_S, SPY) == []
+
+
+def test_a_name_a_bare_opener_heads_still_has_its_other_words_checked() -> None:
+    assert ungrounded_entities("Federal Bureau officials spoke.", PHRASES) == ["Bureau"]
+    # Mid-sentence the word is a name again, and the entry has to have it.
+    assert ungrounded_entities("Then Department officials spoke.", PHRASES) == ["Department"]
+
+
+def test_a_country_counts_for_the_entrys_adjective() -> None:
+    text = "The Verge, citing The New York Times, reports Nvidia's CEO was a target of China."
+    assert violations(full_length(text), SEGMENT_BUDGET_S, SPY) == []
+    text = "ESPN reports Ronaldinho will play in Italy for Ravenna."
+    assert violations(full_length(text), SEGMENT_BUDGET_S, RONALDINHO) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "story", "missing"),
+    [
+        # A nationality or country the entry only implies is the model's own
+        # knowledge: the story never says the plot is about the U.S.
+        ("Then American officials spoke about Nvidia.", SPY, "entity:American"),
+        ("Then US officials spoke about Nvidia.", SPY, "entity:US"),
+        ("Then Washington responded to the Chinese plot.", SPY, "entity:Washington"),
+        ("ESPN reports the Brazilian joins Ravenna.", RONALDINHO, "entity:Brazilian"),
+        ("ESPN reports Ronaldinho, from Brazil, joins Ravenna.", RONALDINHO, "entity:Brazil"),
+        # The White House implies the president acted.
+        ("Then the White House responded.", CONGRESS, "entity:White House"),
+    ],
+)
+def test_a_country_the_entry_only_implies_is_still_rejected(
+    text: str, story: Facts, missing: str
+) -> None:
+    assert missing in violations(full_length(text), SEGMENT_BUDGET_S, story)
+
+
+def test_both_parties_of_congress_are_democrats_and_republicans() -> None:
+    text = "MarketWatch reports Democratic and Republican members want rules, says an analyst."
+    assert violations(full_length(text), SEGMENT_BUDGET_S, CONGRESS) == []
+    # Not for "both parties" outside Congress, nor Congress without both parties.
+    deal = Facts(summary="Both parties to the deal signed it in Washington.")
+    assert "entity:Democrats" in violations(
+        full_length("Then Democrats signed it."), SEGMENT_BUDGET_S, deal
+    )
+    assert ungrounded_entities(
+        "Then Democrats acted.", ["Congress called for stricter export controls."]
+    ) == ["Democrats"]
+
+
+def test_a_wire_service_the_entry_names_may_be_credited_by_its_other_name() -> None:
+    story = Facts(summary="Jerome Powell said the Federal Reserve held rates, the AP said.")
+    text = "According to the Associated Press, Jerome Powell held rates, Reuters reports."
+    assert violations(full_length(text), SEGMENT_BUDGET_S, story) == []
+    text = "According to Agence France-Presse, Jerome Powell held rates, Reuters reports."
+    assert "entity:Agence France-Presse" in violations(full_length(text), SEGMENT_BUDGET_S, story)
 
 
 # ── The stage ──────────────────────────────────────────────────────────────
