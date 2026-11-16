@@ -84,7 +84,8 @@ def _key(env: str, missing: type[Exception]) -> str:
 
 @dataclass
 class _Http:
-    api_key: str
+    #: Kept out of the repr, so a traceback or a test failure cannot print it.
+    api_key: str = field(repr=False)
     base_url: str = DEFAULT_BASE_URL
     #: Tests inject an ``httpx.MockTransport`` here.
     transport: httpx.AsyncBaseTransport | None = None

@@ -1,0 +1,76 @@
+{
+  "description": "A thin day: three eligible stories, so a short episode. Carries large dollar figures, a forward-looking report credited to Bloomberg, and an analyst's argument.",
+  "episode_date": "2026-11-15",
+  "yesterday": [],
+  "stories": [
+    {
+      "story_id": 1,
+      "title": "Van Gogh art sale tests the market and collector confidence",
+      "summary": "An art auction in New York next week expects to exceed $2 billion as many masterpieces come to market for the first time in decades. A Van Gogh piece valued at $180 million is part of the sale.",
+      "entities": [
+        {
+          "name": "Van Gogh",
+          "type": "person"
+        },
+        {
+          "name": "New York",
+          "type": "place"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "CNBC Top News",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 2,
+      "title": "Apple preparing to announce first smart glasses at WWDC in June 2024",
+      "summary": "Apple’s first smart glasses without augmented reality features are expected to be announced at WWDC in June 2024 with shipments later that year. The glasses will integrate new Siri AI capabilities and support app controls.",
+      "entities": [
+        {
+          "name": "Apple",
+          "type": "org"
+        },
+        {
+          "name": "Siri",
+          "type": "product"
+        },
+        {
+          "name": "WWDC",
+          "type": "event"
+        },
+        {
+          "name": "Mark Gurman",
+          "type": "person"
+        },
+        {
+          "name": "Meta",
+          "type": "org"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "The Verge",
+      "cites_source": "Bloomberg",
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 3,
+      "title": "Analyst Says U.S. Is Becoming More Socialist Under Trump 2.0",
+      "summary": "An analyst stated that the U.S. is shifting toward increased state control under the second Trump administration. The analyst also discussed what changes might occur with a Democratic-controlled Congress.",
+      "entities": [
+        {
+          "name": "U.S.",
+          "type": "place"
+        },
+        {
+          "name": "Trump",
+          "type": "person"
+        }
+      ],
+      "claim_type": "analysis",
+      "source": "MarketWatch Top Stories",
+      "cites_source": null,
+      "independent_source_count": 1
+    }
+  ]
+}

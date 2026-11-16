@@ -570,7 +570,7 @@ Reports: nDCG against observed completions, overlap with the shipped selection, 
 
 ### Script regression tests
 
-A frozen set of ~20 past story payloads. On each CI run: generate scripts, assert structural properties rather than exact wording —
+A frozen set of past story payloads. Generate scripts and assert structural properties rather than exact wording —
 
 - every entity and number is grounded
 - length within budget
@@ -578,7 +578,7 @@ A frozen set of ~20 past story payloads. On each CI run: generate scripts, asser
 - no `speculation` content
 - judge score ≥ 3.5
 
-This is how you test a non-deterministic component; assertions are on invariants, not strings.
+This is how you test a non-deterministic component; assertions are on invariants, not strings. The live run is a local check, made before a prompt or model change; CI makes no paid model calls and instead replays recorded live replies through validation, grounding and the judge's parsing, at no cost (EAR-B5).
 
 ---
 
@@ -667,7 +667,7 @@ Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a 
 - Thompson-sampling exploration with graduation
 - Adaptive `length_budget_s`
 - Offline replay harness + baselines
-- Automated judge, script regression tests in CI
+- Automated judge, script regression tests (live locally, replayed in CI)
 - Metrics dashboard, spend cap, alerting
 
 **Done when:** replay shows the ranking beating recency and importance baselines.

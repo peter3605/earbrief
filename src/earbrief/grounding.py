@@ -15,6 +15,10 @@ story it was written from, with four checks:
 - **Credits.** A segment may credit ("X is reporting", "according to X", "X
   says") only the story's outlets or a name the story itself contains. Crediting
   an outlet the story does not come from is a fabricated source.
+- **Speculation.** A segment may hedge ("could signal", "is likely to", "may
+  have to") only when its story's own entry is tentative or is an argument
+  (analysis or opinion). A hedge on a plain report is the host guessing at
+  what comes next, which is a claim no source made.
 - **Length.** ``est_seconds`` is within 25% of the per-segment budget, and the
   word count does not exceed it, since ``est_seconds`` is only the model's own
   claim about its text.
@@ -76,6 +80,8 @@ class StoryFacts(Protocol):
     def cites_source(self) -> str | None: ...
     @property
     def needs_attribution(self) -> bool: ...
+    @property
+    def claim_type(self) -> str: ...
 
 
 def spoken_seconds(script_text: str) -> int:
@@ -838,6 +844,58 @@ def _name_is_known(name: str, phrases: Sequence[str]) -> bool:
     return all(_word_is_known(part, known, acronyms) for part in parts)
 
 
+# ── Speculation ────────────────────────────────────────────────────────────
+
+#: Phrasings that claim what may happen rather than what did, by name. A bare
+#: "could" is not one ("people could see it"), so "could" counts only before a
+#: verb of consequence.
+HEDGES: Mapping[str, re.Pattern[str]] = {
+    "could": re.compile(
+        r"\bcould (?:well |also |eventually )?(?:signal|mean|lead|affect|reshape|shift|change|"
+        r"impact|hurt|help|boost|raise|lower|push|spark|trigger|cause|prompt|pave|open|face|"
+        r"have (?:ripple|an? |big|major|wider|lasting)|be (?:a |the |an )?(?:sign|turning|start|"
+        r"beginning|blow|boon|setback))",
+        re.IGNORECASE,
+    ),
+    "might": re.compile(r"\bmight\b", re.IGNORECASE),
+    # "May" is also a month; only the lowercase verb counts.
+    "may": re.compile(r"\bmay (?!\d)"),
+    "likely": re.compile(r"\b(?:un)?likely\b", re.IGNORECASE),
+    "probably": re.compile(r"\bprobabl[ey]\b", re.IGNORECASE),
+    "perhaps": re.compile(r"\b(?:perhaps|possibly|presumably)\b", re.IGNORECASE),
+    "expected": re.compile(r"\b(?:is|are|was|were) expected to\b", re.IGNORECASE),
+    "poised": re.compile(r"\b(?:poised|on track|bound) to\b", re.IGNORECASE),
+    "remains to be seen": re.compile(r"\b(?:remains to be seen|time will tell)\b", re.IGNORECASE),
+    "speculation": re.compile(r"\bspeculat\w*|\brumou?r", re.IGNORECASE),
+}
+#: Words that make an entry tentative or forward-looking itself. A segment may
+#: paraphrase that ("suggesting" as "may", "expects" as "is expected to").
+_ENTRY_HEDGES = re.compile(
+    r"\b(?:suggest\w*|expect\w*|could|might|may|likely|plan\w*|aims?|will|would|"
+    r"possibl\w*|potential\w*|set to|scheduled|forecast\w*|predict\w*|concern\w*)\b",
+    re.IGNORECASE,
+)
+#: Claim types that are an argument about what may be, not a report of what is.
+_ARGUMENTS = frozenset({"analysis", "opinion", "speculation"})
+
+
+def hedges(text: str) -> list[str]:
+    """The hedges in ``text``, by name, in :data:`HEDGES` order."""
+    return [name for name, pattern in HEDGES.items() if pattern.search(text)]
+
+
+def tentative(story: StoryFacts) -> bool:
+    """Whether a story's own entry hedges, or argues rather than reports."""
+    return story.claim_type in _ARGUMENTS or bool(
+        _ENTRY_HEDGES.search(f"{story.title} {story.summary}")
+    )
+
+
+def speculation(text: str, story: StoryFacts) -> list[str]:
+    """The hedges ``text`` adds to a story that has none of its own."""
+    return [] if tentative(story) else hedges(text)
+
+
 # ── The check ──────────────────────────────────────────────────────────────
 
 
@@ -863,6 +921,7 @@ def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
         credited or any(names_outlet(text, outlet) for outlet in outlets)
     ):
         found.append(f"attribution:{story.source}")
+    found += [f"speculation:{hedge}" for hedge in speculation(text, story)]
     if est_seconds < MIN_BUDGET_SECONDS:
         found.append(f"length:est_seconds {est_seconds} under {MIN_BUDGET_SECONDS}")
     elif est_seconds > MAX_BUDGET_SECONDS:

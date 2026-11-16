@@ -1,0 +1,149 @@
+{
+  "description": "A full day: six stories, led by technology. Covers a story crediting another outlet (The New York Times), one whose cites_source is its own source, an analysis piece, a two-source story with a dollar figure, and single-source reporting throughout.",
+  "episode_date": "2026-11-15",
+  "yesterday": [],
+  "stories": [
+    {
+      "story_id": 1,
+      "title": "SpaceX Starship flight 15 reaches orbit",
+      "summary": "SpaceX launched its Starship rocket on its 15th test flight, successfully powering the upper stage into low-Earth orbit. The launch occurred under ideal weather conditions at Starbase, Texas, marking the second time Starship reached orbit.",
+      "entities": [
+        {
+          "name": "SpaceX",
+          "type": "org"
+        },
+        {
+          "name": "Starship",
+          "type": "product"
+        },
+        {
+          "name": "Starbase Texas",
+          "type": "place"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "Ars Technica",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 2,
+      "title": "Nvidia CEO Jensen Huang involved in Chinese spy plot investigation",
+      "summary": "Nvidia CEO Jensen Huang has been reported as a possible target of a Chinese spy plot according to The New York Times. This has raised concerns about national security and Nvidia's leadership.",
+      "entities": [
+        {
+          "name": "Jensen Huang",
+          "type": "person"
+        },
+        {
+          "name": "Nvidia",
+          "type": "org"
+        },
+        {
+          "name": "The New York Times",
+          "type": "org"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "The Verge",
+      "cites_source": "The New York Times",
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 3,
+      "title": "Congress seeks to tighten AI chip export rules after Nvidia spy scandal",
+      "summary": "Following the reported Nvidia CEO spy scandal, members of Congress from both parties have called for stricter AI chip export controls. They have requested testimony from Nvidia executives and Commerce officials.",
+      "entities": [
+        {
+          "name": "Nvidia",
+          "type": "org"
+        },
+        {
+          "name": "Jensen Huang",
+          "type": "person"
+        },
+        {
+          "name": "Chuck Schumer",
+          "type": "person"
+        },
+        {
+          "name": "Tim Scott",
+          "type": "person"
+        },
+        {
+          "name": "Commerce Department",
+          "type": "org"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "The Verge",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 4,
+      "title": "Nvidia turmoil and Democratic control could reshape AI trade according to ETF experts",
+      "summary": "ETF experts suggest that leadership issues at Nvidia and the Democratic majority in Congress might shift AI demand toward other Big Tech companies and rival chipmakers. This could lead to changes in the AI investment landscape.",
+      "entities": [
+        {
+          "name": "Nvidia",
+          "type": "org"
+        },
+        {
+          "name": "Democratic Congress",
+          "type": "org"
+        }
+      ],
+      "claim_type": "analysis",
+      "source": "CNBC Top News",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 5,
+      "title": "Eric Trump-backed robot startup misses payroll amid CEO loan controversy",
+      "summary": "Foundation Future Industries, a robot startup backed by Eric Trump, has run low on cash and missed employee payroll. CEO Sankaet Pathak is under scrutiny for borrowing $4.6 million from the company to purchase a home.",
+      "entities": [
+        {
+          "name": "Eric Trump",
+          "type": "person"
+        },
+        {
+          "name": "Foundation Future Industries",
+          "type": "org"
+        },
+        {
+          "name": "Sankaet Pathak",
+          "type": "person"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "CNBC Earnings",
+      "cites_source": null,
+      "independent_source_count": 2
+    },
+    {
+      "story_id": 6,
+      "title": "FAA ground stop linked to copper wire replacement work",
+      "summary": "Transportation Secretary Sean Duffy stated that the FAA's nationwide ground stop on Friday was related to replacing outdated copper wire with fiber optic lines at a remote FAA facility. The maintenance was routine, and the exact cause of the problem remains unclear.",
+      "entities": [
+        {
+          "name": "Sean Duffy",
+          "type": "person"
+        },
+        {
+          "name": "FAA",
+          "type": "org"
+        },
+        {
+          "name": "Chicago O'Hare International Airport",
+          "type": "place"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "The Verge",
+      "cites_source": "The Verge",
+      "independent_source_count": 1
+    }
+  ]
+}

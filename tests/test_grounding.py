@@ -20,7 +20,9 @@ from earbrief.grounding import (
     MIN_BUDGET_WORDS,
     SEGMENT_BUDGET_S,
     credited_names,
+    hedges,
     outlet_names,
+    speculation,
     ungrounded_entities,
     ungrounded_numbers,
     violations,
@@ -53,6 +55,7 @@ class Facts:
     source: str = "Reuters"
     cites_source: str | None = None
     needs_attribution: bool = False
+    claim_type: str = "reported_fact"
 
 
 CLEAN = "Reuters reports Powell said rates stay at 4.25 percent."
@@ -612,3 +615,43 @@ async def test_a_single_source_story_needs_its_outlet_named(conn: Connection, it
 
     assert report.grounding_dropped == 1
     assert len(aired(conn)) == 4
+
+
+# ── Speculation ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("guess", "hedge"),
+    [
+        ("The decision could signal more cuts.", "speculation:could"),
+        ("It might hurt borrowers.", "speculation:might"),
+        ("Officials may have to answer for it.", "speculation:may"),
+        ("The next step is likely a hearing.", "speculation:likely"),
+        ("Rates are expected to fall.", "speculation:expected"),
+        ("It remains to be seen what follows.", "speculation:remains to be seen"),
+    ],
+)
+def test_a_guess_on_a_plain_report_is_speculation(guess: str, hedge: str) -> None:
+    assert violations(full_length(f"{CLEAN} {guess}"), SEGMENT_BUDGET_S, Facts()) == [hedge]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "People could see it from the street.",  # "could" as ability, not a guess
+        "Reuters reported it in May.",  # the month
+    ],
+)
+def test_ordinary_words_are_not_speculation(text: str) -> None:
+    assert hedges(text) == []
+    assert speculation(text, Facts()) == []
+
+
+def test_a_tentative_entry_may_be_told_tentatively() -> None:
+    facts = Facts(summary="Jerome Powell said the Federal Reserve expects to cut rates.")
+    assert speculation("Rates are expected to fall and may keep falling.", facts) == []
+
+
+@pytest.mark.parametrize("claim_type", ["analysis", "opinion"])
+def test_an_argument_may_be_told_as_one(claim_type: str) -> None:
+    assert speculation("Rates could shift demand.", Facts(claim_type=claim_type)) == []

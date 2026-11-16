@@ -214,6 +214,30 @@ uv run pytest tests/test_script.py
 | `JUDGE_MODEL` | `small` | The judge's model. Live: `gpt-4.1-mini` |
 | `JUDGE_THRESHOLD` | `3.5` | A draft scoring under this is rewritten, if the regeneration is unused |
 
+#### Script regression (EAR-B5)
+
+`tests/test_script_regression.py` writes scripts for the frozen story sets in
+`tests/fixtures/frozen/` through `earbrief.script.compose` and checks
+invariants: grounding, budget, attribution, no speculation, nothing about the
+prompt on air, and a judge score of at least 3.5. It runs two ways:
+
+- **Replay, free, in the default suite and CI.** The live replies recorded in
+  `tests/fixtures/frozen/replies/` are fed back through `compose`, so
+  validation, grounding, the regeneration and the judge's parsing run for real
+  with no provider. CI never calls a paid model and needs no provider key.
+- **Live, local, before a prompt or model change.** It costs a few cents:
+
+  ```sh
+  set -a; source .env; set +a
+  uv run pytest -m script_regression -s                            # check
+  EARBRIEF_RECORD_REPLIES=1 uv run pytest -m script_regression -s  # check and re-record
+  ```
+
+Each recorded call is keyed by a hash of what was sent, so after a change to
+the script or judge prompt, `prompts/voice.md`, a payload or grounding, replay
+fails naming the call with no reply. Run the live check with
+`EARBRIEF_RECORD_REPLIES=1` and commit the new replies with the change.
+
 ### Traffic and weather
 
 `src/earbrief/local.py` writes a DC-area traffic-and-weather segment from that

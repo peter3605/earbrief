@@ -115,6 +115,10 @@ LOCKED_STATUSES = frozenset({"rendered", "published"})
 #: What the prompt asks a segment to be, in words: above the middle of the
 #: budget, because gpt-4.1's drafts came in about a fifth under what was asked.
 _AIM_WORDS = "170-200"
+#: The same aim in sentences, which models keep count of better than words:
+#: the script regression run (EAR-B5) saw cheap models stop at 120-131 words
+#: when asked for words alone.
+_AIM_SENTENCES = "eleven to thirteen"
 
 DEFAULT_VOICE_PATH = Path(__file__).resolve().parents[2] / "prompts" / "voice.md"
 
@@ -144,7 +148,8 @@ Rules:
   Never credit an outlet that is not the story's source or cites_source.
 - Each segment is one story of {MIN_BUDGET_WORDS}-{MAX_BUDGET_WORDS} words, which is
   {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS} seconds read aloud at 150 words a minute. Aim for
-  {_AIM_WORDS} words: drafts run shorter than they feel. Count them: a segment
+  {_AIM_WORDS} words, which is {_AIM_SENTENCES} spoken sentences of about fifteen
+  words: drafts run shorter than they feel. Count them: a segment
   under {MIN_BUDGET_WORDS} words is rejected, whatever est_seconds says. est_seconds is
   the word count divided by {WORDS_PER_SECOND:g}, as an integer, and must be
   {MIN_BUDGET_SECONDS}-{MAX_BUDGET_SECONDS}: never round it up past {MAX_BUDGET_SECONDS}.
@@ -152,6 +157,13 @@ Rules:
   facts: what happened, who is involved and what they said, why it matters to
   the listener, and what the entry says comes next. Restating a point in plain
   words is fine; a new name, number, date or place is not.
+- Do not speculate. Say what could, might, may or is likely to happen only
+  where that story's entry says so, and then credit it to the entry's source.
+  No guesses at consequences, markets or what something "could signal", and
+  no "may have to", "could face" or "is likely to" of your own: why a story
+  matters is what the entry says happened, not what might follow from it.
+- The listener never hears about this input: no "the entry", "the payload",
+  "the story says" or what the entry leaves out. Just tell the story.
 - The open is about 15 seconds and the sign-off about 10. They contain no news
   beyond naming stories that are in the payload.
 - Use each story_id once, exactly as given.
@@ -163,6 +175,7 @@ Rules:
   the reasons given. Rewrite them to fix it: remove a number or name the story's
   entry does not have, rather than rewording it. A "length:reads" reason means
   the segment was too short or too long: rewrite it to {MIN_BUDGET_WORDS}-{MAX_BUDGET_WORDS} words.
+  A "speculation" reason names a guess at what may happen: say what happened.
   Write every story again.
 - If "critique" is present, an editor scored an earlier draft of this episode
   low, for the reasons given. Rewrite the whole episode to address them, without
@@ -619,6 +632,48 @@ async def script(
     if len(picks) < MIN_SEGMENTS:
         log.info("script: only %d eligible stories; a short episode", len(picks))
 
+    try:
+        draft, verdict = await compose(
+            client,
+            config,
+            budget,
+            episode_date=episode_date,
+            picks=picks,
+            rules=rules,
+            yesterday=judges.yesterday(conn, episode_date) if config.judge else (),
+            report=report,
+        )
+    except ScriptError:
+        _mark_failed(conn, episode_id)
+        raise
+    scores = {chosen.story.story_id: chosen.score for chosen in selection}
+    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local)
+    return report
+
+
+async def compose(
+    client: LLMClient,
+    config: ScriptConfig,
+    budget: TokenBudget,
+    *,
+    episode_date: dt.date,
+    picks: Sequence[Pick],
+    rules: Sequence[Rule] = (),
+    yesterday: Sequence[str] = (),
+    report: ScriptReport | None = None,
+) -> tuple[Draft, Verdict | None]:
+    """The script that would air for ``picks``, and its verdict. No database.
+
+    This is the stage between selection and the write: the script call, its
+    validation, grounding, the one regeneration and the judge. :func:`script`
+    wraps it; the script regression tests (``pytest -m script_regression``) call
+    it directly on frozen payloads. ``yesterday`` is the previous episode's
+    story segments, which only the judge reads.
+
+    Raises :class:`ScriptError` when there is no script to air. Marking the
+    episode failed is the caller's business.
+    """
+    report = report if report is not None else ScriptReport()
     sent = [p.story_id for p in picks]
     by_id = {p.story_id: p for p in picks}
     system = config.system_prompt()
@@ -645,18 +700,15 @@ async def script(
     except (BudgetExhaustedError, LLMUnavailableError) as exc:
         # An outage on every provider publishes nothing: no episode beats a
         # garbage one, and the run alerts on the failed script stage.
-        _mark_failed(conn, episode_id)
         raise ScriptError(f"{exc}; no script for {episode_date}") from exc
 
     usable = first or second
     if usable is None:
-        _mark_failed(conn, episode_id)
         raise ScriptError(f"two unusable drafts for {episode_date}; publishing nothing")
 
     report.grounding_dropped = len(failed.keys() - passed.keys())
     if not passed:
         _log_rejection_rate(report, reasons)
-        _mark_failed(conn, episode_id)
         raise ScriptError(f"no segment passed grounding for {episode_date}; publishing nothing")
 
     draft = Draft(usable.open, [passed[i] for i in sent if i in passed], usable.signoff)
@@ -669,17 +721,15 @@ async def script(
             episode_date=episode_date,
             draft=draft,
             picks=picks,
-            yesterday=judges.yesterday(conn, episode_date),
+            yesterday=yesterday,
             regeneration_left=second is None,
             rules=rules,
             report=report,
             reasons=reasons,
         )
     _log_rejection_rate(report, reasons)
-    scores = {chosen.story.story_id: chosen.score for chosen in selection}
     report.judge_score = verdict.score if verdict else None
-    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local)
-    return report
+    return draft, verdict
 
 
 async def _judged(
