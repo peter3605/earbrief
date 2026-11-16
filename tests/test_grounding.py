@@ -232,6 +232,7 @@ PHRASES = [
         "the Guardian reports.",
         "Supporters call it overdue.",  # a group, capitalized only by the sentence
         "Nothing changes yet.",
+        "Then Austrian officials replied.",  # an adjective of a name in the story
     ],
 )
 def test_entities_that_are_grounded(text: str) -> None:
@@ -414,6 +415,99 @@ def test_a_credit_to_a_name_the_story_contains_passes() -> None:
             Facts(),
         )
         == []
+    )
+
+
+# ── False rejections (EAR-B18, from EAR-B5's and EAR-B16's live runs) ────
+
+DELAYS = Facts(
+    title="FAA orders flight cuts at Chicago O'Hare International Airport",
+    summary=(
+        "The FAA ordered airlines to cut flights at Chicago O'Hare International Airport "
+        "after a shortage of controllers, and Nvidia shares fell on chip export rules. "
+        "ETF experts said investors pulled 2 billion dollars from technology funds."
+    ),
+    entities=[
+        {"name": "FAA", "type": "org"},
+        {"name": "Chicago O'Hare International Airport", "type": "place"},
+        {"name": "Nvidia", "type": "org"},
+    ],
+    source="CNBC Top News",
+    needs_attribution=True,
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A curly apostrophe where the entry has a straight one.
+        "CNBC reports the FAA ordered cuts at Chicago O\u2019Hare International Airport.",
+        "CNBC reports flights at O\u2019Hare\u2019s gates were cut.",
+        # The lowercase tail of a compound whose head is a known name.
+        "CNBC reports Nvidia-related funds fell after FAA-wide flight cuts.",
+        # A sentence opening on an inflected common word.
+        "Taken together, the FAA cuts and the Nvidia slide hit investors, CNBC reports.",
+        "CNBC reports the FAA cut flights. Missing from the order is an end date.",
+        "CNBC reports the FAA cut flights. Details remain scarce. Fans of flying wait.",
+        "CNBC reports the FAA cut flights. Regional airports wait. Repeated delays follow.",
+        "CNBC reports the FAA cut flights. Attention turns to Nvidia. Coaches wait too.",
+        "CNBC reports the FAA cut flights. Throughout the day, delays grew.",
+        # The outlet named by the feed's whole name.
+        "CNBC Top News reports the FAA cut flights at O'Hare.",
+        "The FAA cut flights at O'Hare, according to CNBC Top News.",
+        "Nvidia shares fell, ETF experts said, speaking to CNBC Top News.",
+        "ETF experts, speaking to CNBC Top News, said investors pulled two billion dollars.",
+    ],
+)
+def test_good_segments_are_not_rejected_over_spelling_or_sentence_openers(text: str) -> None:
+    assert violations(full_length(text), SEGMENT_BUDGET_S, DELAYS) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        # A bare word, though the dictionary lists it, is still a name.
+        ("Musk spoke.", ["Musk"]),
+        # The dictionary also lists these as names.
+        ("Kelly spoke.", ["Kelly"]),
+        ("Paris hosted it.", ["Paris"]),
+        # A derived word is not stripped from a name it starts mid-run.
+        ("Then Regional Transit spoke.", ["Regional Transit"]),
+        # Used as a name mid-sentence, so a name at the start too.
+        ("Gates spoke. Then Bill Gates left.", ["Gates", "Bill Gates"]),
+        # A capitalized tail of a compound is part of the name.
+        ("Then Powell-Biden spoke.", ["Powell-Biden"]),
+    ],
+)
+def test_names_stay_names_after_the_common_word_rule(text: str, missing: list[str]) -> None:
+    assert ungrounded_entities(text, PHRASES) == missing
+
+
+def test_a_compound_of_an_unknown_name_is_still_rejected() -> None:
+    assert ungrounded_entities("Then Tesla-related funds fell.", PHRASES) == ["Tesla-related"]
+
+
+def test_an_adjective_of_a_name_in_the_entry_is_grounded() -> None:
+    phrases = ["Congress seeks export rules", "Europe agreed."]
+    text = "Then Congressional interest grew, and the European tour began."
+
+    assert ungrounded_entities(text, phrases) == []
+    assert ungrounded_entities("Then Canadian interest grew.", phrases) == ["Canadian"]
+
+
+def test_an_acronym_the_entry_writes_may_be_spelled_out() -> None:
+    phrases = ["Analyst says the U.S. is shifting under Trump", "The FAA cut flights."]
+    text = "Then the United States shifted. Then the Federal Aviation Administration acted."
+
+    assert ungrounded_entities(text, phrases) == []
+    assert ungrounded_entities("Then the United Kingdom shifted.", phrases) == ["United Kingdom"]
+
+
+def test_a_feed_name_inside_a_longer_name_still_does_not_credit_it() -> None:
+    story = Facts(source="CNBC Top News", needs_attribution=True)
+
+    assert "attribution" in kinds(
+        violations(full_length("Powell spoke on CNBC Top News Asia."), SEGMENT_BUDGET_S, story)
     )
 
 

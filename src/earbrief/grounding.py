@@ -8,7 +8,11 @@ story it was written from, with four checks:
   say numbers aloud ("three point one percent", "twenty-four to seventeen"), so
   numbers are compared as values, whichever way each side wrote them.
 - **Entities fuzzy-match** the payload. A capitalized run in the text has to be
-  found there, allowing for a surname alone, a plural or an acronym.
+  found there, allowing for a surname alone, a plural or an acronym. A curly
+  apostrophe matches a straight one, the lowercase tail of a compound
+  ("Nvidia-related") is not part of the name, and a sentence may open on an
+  inflected common word ("Taken", "Details", "Regional"), see
+  :func:`_common_word`.
 - **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
   its own rather than inside a longer name ("Mercedes Formula 1" does not
   credit the outlet Formula 1).
@@ -37,12 +41,15 @@ in the logged rate, while a false pass puts an invented fact on air.
 
 from __future__ import annotations
 
+import gzip
 import math
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from fractions import Fraction
+from functools import cache
+from pathlib import Path
 from typing import Protocol
 
 #: Speaking rate used for any estimate from word count. 150 words a minute is a
@@ -457,6 +464,7 @@ _SENTENCE_OPENERS = frozenset(
         "though",
         "three",
         "through",
+        "throughout",
         "to",
         "today",
         "tomorrow",
@@ -568,7 +576,94 @@ _POSSESSIVE = re.compile(r"['\u2019]s?$", re.IGNORECASE)
 
 
 def _clean(word: str) -> str:
-    return _POSSESSIVE.sub("", word.rstrip(".")).replace(".", "")
+    # A curly apostrophe is the same letter as a straight one (O\u2019Hare, O'Hare).
+    return _POSSESSIVE.sub("", word.rstrip(".")).replace(".", "").replace("\u2019", "'")
+
+
+# ── Common words ───────────────────────────────────────────────────────────
+#
+# A sentence capitalizes its first word, so "Details remain scarce" looks like a
+# name. Listing every such word does not end (EAR-B18's live runs found Taken,
+# Missing, Fans, Coaches, Details, Regional, Repeated, Attention, Congressional),
+# so a dictionary decides instead: Webster's Second (1934, public domain, the
+# BSD /usr/share/dict/web2), vendored in data/: web2_words is every all-lowercase
+# alphabetic line of web2, web2_names every capitalized alphabetic line of web2
+# or /usr/share/dict/propernames, lowercased; both sorted, one per line, gzipped.
+#
+# Only an inflected or derived form counts, never a bare word: web2 lists
+# "trump", "musk" and "pence", and an invented "Musk said" must still fail. A
+# surname that is a plural or "-ing" of a common word ("Gates", "Rivers",
+# "Harding") slips through when it opens a sentence alone, as "Sanders" already
+# did through _ROLE_PLURALS; a name the segment also uses mid-sentence does not.
+
+_DATA = Path(__file__).parent / "data"
+
+#: Inflections web2 does not list: the stem, with one of these endings, has to
+#: be a word. "Coaches" is "coach", "Taking" is "take".
+_INFLECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ies", ("y",)),
+    ("ied", ("y",)),
+    ("ches", ("ch",)),
+    ("shes", ("sh",)),
+    ("sses", ("ss",)),
+    ("xes", ("x",)),
+    ("s", ("",)),
+    ("ed", ("", "e")),
+    ("ing", ("", "e")),
+)
+#: Derivations web2 does list: the word itself and its stem both have to be
+#: words. "Regional" and "region", "Taken" and "take"; "Kelly" is not "kel".
+_DERIVATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ional", ("",)),
+    ("ial", ("", "e", "y")),
+    ("al", ("", "e")),
+    ("ation", ("", "e")),
+    ("ion", ("", "e")),
+    ("ment", ("",)),
+    ("ness", ("",)),
+    ("ity", ("", "e")),
+    ("ive", ("", "e")),
+    ("ous", ("", "e")),
+    ("ful", ("",)),
+    ("less", ("",)),
+    ("ably", ("able",)),
+    ("ibly", ("ible",)),
+    ("ly", ("",)),
+    ("en", ("e",)),
+)
+_MIN_STEM = 3
+
+
+@cache
+def _web2(name: str) -> frozenset[str]:
+    with gzip.open(_DATA / f"web2_{name}.txt.gz", "rt", encoding="utf-8") as lines:
+        return frozenset(line.strip() for line in lines if line.strip())
+
+
+def _common_word(word: str) -> bool:
+    """Whether ``word`` is an inflected or derived common word, not a name.
+
+    "Details", "Taken", "Missing", "Regional" and "Attention" are; "Biden",
+    "Musk" (a bare word, though web2 lists it), "Kelly" and "Paris" (which the
+    dictionary also lists as names) are not.
+    """
+    lowered = word.lower()
+    if not lowered.isalpha() or lowered in _web2("names"):
+        return False
+    words = _web2("words")
+    for ending, stems in _INFLECTIONS:
+        if lowered.endswith(ending):
+            base = lowered[: -len(ending)]
+            if any(len(base + s) >= _MIN_STEM and base + s in words for s in stems):
+                return True
+    if lowered not in words:
+        return False
+    for ending, stems in _DERIVATIONS:
+        if lowered.endswith(ending):
+            base = lowered[: -len(ending)]
+            if len(base) >= _MIN_STEM and any(base + s in words for s in stems):
+                return True
+    return False
 
 
 def _capitalized_runs(text: str) -> Iterator[tuple[list[str], bool]]:
@@ -595,7 +690,11 @@ def _capitalized_runs(text: str) -> Iterator[tuple[list[str], bool]]:
 
 def _entity_candidates(text: str) -> Iterator[list[str]]:
     """Each name ``text`` mentions, as cleaned words with openers and titles removed."""
-    for run, initial in _capitalized_runs(text):
+    runs = list(_capitalized_runs(text))
+    # A word the text also capitalizes mid-sentence is a name there, so it is
+    # one at the start of a sentence too ("Gates said ... Bill Gates").
+    named = {_clean(word).lower() for run, initial in runs for word in run[initial:]}
+    for run, initial in runs:
         words = [_clean(word) for word in run]
         if (
             initial
@@ -603,6 +702,7 @@ def _entity_candidates(text: str) -> Iterator[list[str]]:
             and (
                 words[0].lower() in _SENTENCE_OPENERS
                 or (len(words) == 1 and words[0].lower().endswith(_ROLE_PLURALS))
+                or (words[0].lower() not in named and _common_word(words[0]))
             )
         ):
             words = words[1:]
@@ -645,10 +745,26 @@ def _acronyms(phrases: Sequence[str]) -> set[str]:
     return found
 
 
+#: Endings that make an adjective of a name: "Congressional" for Congress,
+#: "European" for Europe, "Canadian" for Canada.
+_ADJECTIVE_ENDINGS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ional", ("",)),
+    ("ian", ("", "a", "y")),
+    ("ean", ("e",)),
+    ("an", ("", "a")),
+    ("ese", ("", "a")),
+    ("ish", ("", "land")),
+)
+
+
 def _word_is_known(word: str, known: set[str], acronyms: set[str]) -> bool:
     lowered = word.lower()
     if lowered in known or lowered in acronyms:
         return True
+    for ending, stems in _ADJECTIVE_ENDINGS:
+        base = lowered[: -len(ending)]
+        if lowered.endswith(ending) and len(base) >= 3 and any(base + s in known for s in stems):
+            return True
     return any(
         SequenceMatcher(None, lowered, candidate).ratio() >= FUZZY_MATCH
         # "Fed" for "Federal": a short form, not merely a shared start.
@@ -658,16 +774,44 @@ def _word_is_known(word: str, known: set[str], acronyms: set[str]) -> bool:
     )  # fmt: skip
 
 
+def _name_parts(words: Sequence[str]) -> list[str]:
+    """The parts of a name to look up: "Nvidia-related" is "Nvidia", "Coca-Cola" both.
+
+    The lowercase tail of a compound describes the name rather than being part
+    of it ("FAA-wide", "AI-related").
+    """
+    return [
+        part
+        for word in words
+        for i, part in enumerate(word.split("-"))
+        if part and (i == 0 or not part[0].islower())
+    ]
+
+
 def ungrounded_entities(text: str, phrases: Sequence[str]) -> list[str]:
     """The names in ``text`` found in none of ``phrases``."""
     known = {word for phrase in phrases for word in _word_set(phrase)}
     acronyms = _acronyms(phrases)
+    spelled = _written_acronyms(phrases)
     missing: list[str] = []
     for words in _entity_candidates(text):
-        parts = [part for word in words for part in word.split("-") if part]
+        parts = _name_parts(words)
+        if _acronyms([" ".join(parts)]) & spelled and len(parts) > 1:
+            continue  # "United States" for the entry's "U.S."
         if not all(_word_is_known(part, known, acronyms) for part in parts):
             missing.append(" ".join(words))
     return missing
+
+
+def _written_acronyms(phrases: Sequence[str]) -> set[str]:
+    """The acronyms ``phrases`` write out in capitals: "U.S." and "FAA" give "us", "faa"."""
+    return {
+        cleaned.lower()
+        for phrase in phrases
+        for match in _WORD.finditer(phrase)
+        for cleaned in [_clean(match.group())]
+        if len(cleaned) > 1 and cleaned.isupper() and cleaned.isalpha()
+    }
 
 
 # ── Attribution ────────────────────────────────────────────────────────────
@@ -737,15 +881,26 @@ def _standalone(text: str, start: int, end: int) -> bool:
     return not (after and (after.group(1)[0].isupper() or after.group(1)[0].isdigit()))
 
 
+def _full_name(outlet: str) -> str:
+    """The outlet's whole name as stored, without "The" or a parenthetical."""
+    words = _PARENTHETICAL.sub(" ", outlet).split()
+    if words and words[0].lower() == "the":
+        words = words[1:]
+    return " ".join(words)
+
+
 def names_outlet(text: str, outlet: str) -> bool:
     """Whether ``text`` credits ``outlet`` by any name a host could use for it.
 
     The name has to stand alone: "Mercedes Formula 1" names a team, not the
-    outlet Formula 1.
+    outlet Formula 1. The feed's whole name counts too: "CNBC Top News" is
+    CNBC, though "CNBC" alone there runs on into "Top".
     """
+    names = dict.fromkeys([*outlet_names(outlet), _full_name(outlet)])
     return any(
         _standalone(text, match.start(), match.end())
-        for name in outlet_names(outlet)
+        for name in names
+        if name
         for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
     )
 
@@ -824,10 +979,7 @@ def credits_outlet(name: str, outlet: str) -> bool:
     "BBC News World", but "Mercedes Formula 1" does not credit "Formula 1".
     """
     said = name.lower().split()
-    words = _PARENTHETICAL.sub(" ", outlet).split()
-    if words and words[0].lower() == "the":
-        words = words[1:]
-    full = [word.lower() for word in words]
+    full = _full_name(outlet).lower().split()
     return any(
         said == short.lower().split()
         or (len(said) > len(short.split()) and full[: len(said)] == said
@@ -840,7 +992,7 @@ def _name_is_known(name: str, phrases: Sequence[str]) -> bool:
     """Whether every word of ``name`` is in ``phrases``, with no opener skipped."""
     known = {word for phrase in phrases for word in _word_set(phrase)}
     acronyms = _acronyms(phrases)
-    parts = [part for word in name.split() for part in word.split("-") if part]
+    parts = _name_parts(name.split())
     return all(_word_is_known(part, known, acronyms) for part in parts)
 
 
