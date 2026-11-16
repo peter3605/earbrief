@@ -168,6 +168,10 @@ class SpendGuard:
                 f"{self.config.cap_cents} cent daily cap for {self.episode_date}"
             )
 
+    def allows(self, *, tokens: int = 0, characters: int = 0) -> bool:
+        """Whether that much more usage still fits under the cap."""
+        return self.spent_cents + self.config.cents(tokens, characters) <= self.config.cap_cents
+
     def record(self, conn: Connection) -> None:
         """Store the usage since the last call. The caller owns the transaction."""
         tokens = self.tokens.used - self._saved_tokens

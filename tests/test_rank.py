@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from earbrief.grounding import MAX_BUDGET_SECONDS, MIN_BUDGET_SECONDS
 from earbrief.rank import (
     MAX_PER_SOURCE,
     MIN_TOPICS,
@@ -21,6 +22,7 @@ from earbrief.rank import (
     select,
     story_slots,
 )
+from earbrief.script import MAX_SEGMENTS
 
 DAY = dt.date(2026, 11, 8)
 NOON = dt.datetime(2026, 11, 8, 12, tzinfo=dt.UTC)
@@ -208,7 +210,7 @@ def test_no_eligible_story_selects_nothing() -> None:
 
 @pytest.mark.parametrize(
     ("spare", "slots"),
-    [(-1, 2), (0, 3), (54, 3), (55, 4)],
+    [(-1, 2), (0, 3), (CONFIG.seconds_per_story - 1, 3), (CONFIG.seconds_per_story, 4)],
 )
 def test_selection_stops_at_the_target_read_time(spare: int, slots: int) -> None:
     target = CONFIG.open_signoff_seconds + 3 * CONFIG.seconds_per_story + spare
@@ -223,6 +225,20 @@ def test_the_segment_limit_applies_when_the_target_would_allow_more() -> None:
 
 def test_a_tiny_target_still_gets_one_story() -> None:
     assert story_slots(1, CONFIG) == 1
+
+
+def test_the_default_420_seconds_picks_six_stories() -> None:
+    # Six stories of about 65 s real audio plus a 15-20 s open and signoff land
+    # near 410 s. Seven, the count at 55 s a story, ran 472 s (112%) on
+    # 2026-11-15 (EAR-B17).
+    assert story_slots(420, CONFIG) == 6
+    assert len(pick([story(i) for i in range(10)], target=420, limit=MAX_SEGMENTS)) == 6
+
+
+def test_a_story_slot_is_no_shorter_than_grounding_lets_a_segment_be() -> None:
+    # Grounding rejects a segment that reads under MIN_BUDGET_SECONDS, so a slot
+    # sized below it would overfill the episode before a word is written.
+    assert MIN_BUDGET_SECONDS <= CONFIG.seconds_per_story <= MAX_BUDGET_SECONDS
 
 
 # ── Episode policy ─────────────────────────────────────────────────────────
@@ -345,3 +361,75 @@ def test_a_thin_day_runs_with_the_topics_it_has(caplog: pytest.LogCaptureFixture
 
     assert len(chosen) == 3
     assert "only 2 topics" in caplog.text
+
+
+# ── Backfill (keep and skip) ───────────────────────────────────────────────
+
+
+def backfill(
+    stories: list[Candidate], keep: list[Candidate], skip: set[int], slots: int = 6
+) -> list[int]:
+    """The ids select adds after ``keep`` for a ``slots``-story episode."""
+    target = CONFIG.open_signoff_seconds + slots * CONFIG.seconds_per_story
+    chosen = select(
+        stories, DAY, target_seconds=target, limit=MAX_SEGMENTS, config=CONFIG, keep=keep, skip=skip
+    )
+    assert [c.story.story_id for c in chosen[: len(keep)]] == [s.story_id for s in keep]
+    return [c.story.story_id for c in chosen[len(keep) :]]
+
+
+def test_a_backfill_takes_the_next_ranked_story_for_the_empty_slot() -> None:
+    stories = [story(i, importance=5 - i // 2) for i in range(1, 10)]
+    first = pick(stories, target=CONFIG.open_signoff_seconds + 6 * CONFIG.seconds_per_story)
+    dropped = first[2]
+    aired = [s for s in first if s is not dropped]
+    tried = {s.story_id for s in first}
+
+    added = backfill(stories, aired, tried)
+
+    expected = ids([s for s in stories if s.story_id not in tried], limit=1)
+    assert added == expected
+    assert dropped.story_id not in added
+
+
+def test_a_backfill_keeps_the_per_source_cap_and_the_analysis_limit() -> None:
+    # The two best stories left would be a fourth Formula 1 story and a second
+    # analysis; both are passed over for the next one that keeps the policy.
+    aired = [story(i, source="Formula 1") for i in (1, 2, 3)] + [
+        story(4, claim_type="analysis"),
+        story(5),
+    ]
+    stories = [
+        *aired,
+        story(6, source="Formula 1", importance=5),
+        story(7, claim_type="analysis", importance=5),
+        story(8, importance=1),
+        story(9, importance=1),
+    ]
+
+    assert backfill(stories, aired, {1, 2, 3, 4, 5, 10}) == [8]
+
+
+def test_a_backfill_never_picks_a_skipped_story() -> None:
+    stories = [story(i) for i in range(1, 8)]
+
+    assert backfill(stories, stories[:5], {1, 2, 3, 4, 5, 6}) == [7]
+
+
+def test_a_backfill_with_nothing_left_adds_nothing() -> None:
+    stories = [story(i) for i in range(1, 7)]
+
+    assert backfill(stories, stories[:5], {1, 2, 3, 4, 5, 6}) == []
+
+
+def test_a_backfill_still_reaches_the_topic_floor() -> None:
+    # Two topics airing and one slot left: the replacement brings the third,
+    # even though a story on a covered topic scores higher.
+    aired = [story(1, topic="soccer"), story(2, topic="soccer"), story(3, topic="markets")]
+    stories = [
+        *aired,
+        story(4, topic="soccer", importance=5),
+        story(5, topic="weather", importance=1),
+    ]
+
+    assert backfill(stories, aired, {1, 2, 3, 9}, slots=4) == [5]

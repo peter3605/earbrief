@@ -272,6 +272,7 @@ async def run_pipeline(
                 budget=tokens,
                 report=result.script,
                 local=local,
+                can_spend=lambda n: spend.allows(tokens=n),
             )
         except ScriptError as exc:
             save()  # keeps the 'failed' status

@@ -28,8 +28,19 @@ payload" rule.
 
 **Grounding** (:mod:`earbrief.grounding`) checks each surviving segment against
 its own story. A draft with a failing segment gets one regeneration, told why,
-and any segment that still fails is dropped: the episode runs shorter rather
-than not at all. Only a draft with no story segment left fails the episode.
+and any segment that still fails is dropped. Only a draft with no story
+segment left fails the episode.
+
+**Backfill** (EAR-B17). One story segment is about a sixth of the episode, so
+a dropped story would take it well under ``SCRIPT_LENGTH_S``. Its slot goes to
+the next-ranked eligible story instead (:func:`earbrief.rank.select` with
+``keep``/``skip``, so the source cap, the analysis limit and the topic floor
+still hold), written by a call of its own and grounded like the rest, for at
+most :data:`MAX_BACKFILL_ROUNDS` rounds. When the pool, the token cap or the
+spend cap runs out first, the episode airs what it has. The open previews the
+stories and segments may carry transitions, so whenever what airs differs from
+what the draft was written for, one more call rewrites the open, sign-off and
+transitions around the final segments (``written`` in the prompt).
 
 **The judge** (:mod:`earbrief.judge`, when ``ScriptConfig.judge`` is set) then
 scores the draft that would air. There is one regeneration per episode, not one
@@ -59,7 +70,7 @@ import os
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,6 +122,14 @@ MAX_SEGMENT_SECONDS = 95
 #: The two episode statuses after scripting. A script cannot be replaced once
 #: its audio exists.
 LOCKED_STATUSES = frozenset({"rendered", "published"})
+#: Backfill calls an episode may make for stories grounding dropped (EAR-B17).
+#: Each is one script call for that round's replacements, and a replacement
+#: that fails is replaced again in the next round rather than regenerated.
+MAX_BACKFILL_ROUNDS = 2
+#: What airs when the episode's set of stories changed and the reframing call
+#: could not run or gave nothing usable: an open naming no story.
+FALLBACK_OPEN = "This is the briefing for {date}."
+FALLBACK_SIGNOFF = "That is the briefing. Until tomorrow."
 
 #: What the prompt asks a segment to be, in words: above the middle of the
 #: budget, because gpt-4.1's drafts came in about a fifth under what was asked.
@@ -127,7 +146,8 @@ You write the script for one episode of a private daily news podcast.
 
 Input is JSON: {{"date", "length_budget_s", "stories": [{{"story_id", "title",
 "summary", "entities", "claim_type", "source", "cites_source",
-"needs_attribution"}}], "style"?: ["..."], "rejected"?: [{{"story_id", "reasons"}}]}}.
+"needs_attribution"}}], "style"?: ["..."], "rejected"?: [{{"story_id", "reasons"}}],
+"critique"?: "...", "written"?: [{{"story_id", "text"}}]}}.
 The stories are in running order. Cover each in its own segment, in that order.
 
 Reply with JSON only, no prose and no code fence:
@@ -180,6 +200,11 @@ Rules:
 - If "critique" is present, an editor scored an earlier draft of this episode
   low, for the reasons given. Rewrite the whole episode to address them, without
   breaking any rule above.
+- If "written" is present, every story segment is already written and final,
+  and "stories" is exactly what airs, in that order. Return each written text
+  as given, changing only a transition at its start: drop one that points at a
+  story not in this list, or add one short clause where it now follows a story
+  it links to. Then write the open and the sign-off for these stories only.
 
 How the show sounds:
 
@@ -252,6 +277,11 @@ class ScriptReport:
     grounding_rejected: int = 0
     #: Stories that lost their segment because no attempt passed grounding.
     grounding_dropped: int = 0
+    #: Backfill calls made, and the replacement stories that aired from them.
+    backfill_calls: int = 0
+    backfilled: int = 0
+    #: The open and sign-off were rewritten for a changed set of stories.
+    reframed: bool = False
     segments_written: int = 0
     #: Judge calls made (0-2), and the stored score of what was written.
     judge_calls: int = 0
@@ -308,21 +338,20 @@ def _strip_fence(reply: str) -> str:
     return match.group(1) if match else reply
 
 
-def parse_reply(reply: str, sent: Sequence[int]) -> tuple[Draft | None, int]:
-    """The usable draft in a reply, or None, plus how many segments were dropped.
+def _read_reply(
+    reply: str, sent: Sequence[int]
+) -> tuple[str | None, list[Segment], str | None, int] | None:
+    """A reply's open, its valid segments in running order, its sign-off and drops.
 
-    Segments are checked one by one. A segment for an id that was not sent, a
-    second segment for one story, empty text, or an ``est_seconds`` outside
-    45-95 is dropped. Segments come back in running order whatever order the
-    model used. The draft is usable only with an open, a sign-off and at least
-    :func:`required` segments.
+    None when the reply is not a JSON object. See :func:`parse_reply` for which
+    segments are dropped.
     """
     try:
         document = json.loads(_strip_fence(reply))
     except json.JSONDecodeError:
-        return None, 0
+        return None
     if not isinstance(document, dict):
-        return None, 0
+        return None
     entries = document.get("segments")
     entries = entries if isinstance(entries, list) else []
 
@@ -337,7 +366,22 @@ def parse_reply(reply: str, sent: Sequence[int]) -> tuple[Draft | None, int]:
 
     opening = _text(document.get("open"), 1000)
     signoff = _text(document.get("signoff"), 600)
-    segments = [by_story[i] for i in sent if i in by_story]
+    return opening, [by_story[i] for i in sent if i in by_story], signoff, dropped
+
+
+def parse_reply(reply: str, sent: Sequence[int]) -> tuple[Draft | None, int]:
+    """The usable draft in a reply, or None, plus how many segments were dropped.
+
+    Segments are checked one by one. A segment for an id that was not sent, a
+    second segment for one story, empty text, or an ``est_seconds`` outside
+    45-95 is dropped. Segments come back in running order whatever order the
+    model used. The draft is usable only with an open, a sign-off and at least
+    :func:`required` segments.
+    """
+    read = _read_reply(reply, sent)
+    if read is None:
+        return None, 0
+    opening, segments, signoff, dropped = read
     if not (opening and signoff) or len(segments) < required(len(sent)):
         return None, dropped
     return Draft(opening, segments, signoff), dropped
@@ -378,12 +422,14 @@ def build_prompt(
     rejected: Mapping[int, Sequence[str]] | None = None,
     rules: Sequence[Rule] = (),
     critique: str | None = None,
+    written: Mapping[int, str] | None = None,
 ) -> str:
     """The request payload.
 
     ``rules`` are the active preference rules; their style notes are carried as
-    ``style``. ``rejected`` carries grounding's reasons into a regeneration, and
-    ``critique`` the judge's notes.
+    ``style``. ``rejected`` carries grounding's reasons into a regeneration,
+    ``critique`` the judge's notes, and ``written`` the final story segments
+    that a reframing call writes the open and sign-off around.
     """
     feedback = (
         {"rejected": [{"story_id": i, "reasons": list(why)} for i, why in rejected.items()]}
@@ -412,6 +458,11 @@ def build_prompt(
             **style,
             **feedback,
             **({"critique": critique} if critique else {}),
+            **(
+                {"written": [{"story_id": i, "text": t} for i, t in written.items()]}
+                if written
+                else {}
+            ),
         },
         ensure_ascii=False,
     )
@@ -536,7 +587,15 @@ async def _ask(
     prompt: str,
     sent: Sequence[int],
     report: ScriptReport,
+    *,
+    partial: bool = False,
 ) -> Draft | None:
+    """One script call and its validated draft.
+
+    With ``partial``, any valid segments come back, with an open or sign-off
+    that may be empty, and None only when the reply is not JSON at all: a
+    backfill or reframing call keeps what it can.
+    """
     budget.check()
     completion = await client.complete(
         LLMRequest(
@@ -549,6 +608,13 @@ async def _ask(
     )
     report.completions += 1
     budget.charge(completion.input_tokens + completion.output_tokens)
+    if partial:
+        read = _read_reply(completion.text, sent)
+        if read is None:
+            return None
+        opening, segments, signoff, dropped = read
+        report.dropped_segments += dropped
+        return Draft(opening or "", segments, signoff or "")
     draft, dropped = parse_reply(completion.text, sent)
     report.dropped_segments += dropped
     return draft
@@ -596,8 +662,14 @@ async def script(
     budget: TokenBudget,
     report: ScriptReport | None = None,
     local: LocalSegment | None = None,
+    can_spend: Callable[[int], bool] | None = None,
 ) -> ScriptReport:
     """Write the script for ``episode_date``'s episode.
+
+    ``can_spend`` says whether a call of about that many tokens still fits the
+    day's spend cap; the pipeline passes its spend guard's. It gates only the
+    optional calls (backfill and reframing), since the stage itself was
+    checked before it started.
 
     ``local`` is the morning's traffic and weather (:mod:`earbrief.local`). It
     is written right after the open, as written, outside the story slots: it is
@@ -615,16 +687,36 @@ async def script(
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
     rules = active_rules(conn)
-    selection = select(
-        _candidates(conn, episode_date),
-        episode_date,
-        target_seconds=config.length_budget_s,
-        limit=MAX_SEGMENTS,
-        config=load_config(config.ranking_path),
-        profile=profile_embedding(conn),
-        rules=rules,
-    )
-    picks = [chosen.story for chosen in selection]
+    candidates = _candidates(conn, episode_date)
+    ranking = load_config(config.ranking_path)
+    profile = profile_embedding(conn)
+
+    def choose(keep: Sequence[Pick] = (), skip: Collection[int] = ()) -> list[Pick]:
+        chosen = select(
+            candidates,
+            episode_date,
+            target_seconds=config.length_budget_s,
+            limit=MAX_SEGMENTS,
+            config=ranking,
+            profile=profile,
+            rules=rules,
+            keep=keep,
+            skip=skip,
+        )
+        for c in chosen:
+            scores.setdefault(c.story.story_id, c.score)
+        return [c.story for c in chosen]
+
+    scores: dict[int, float] = {}
+    picks = choose()
+    # Everything sent to the model once, so a backfill never retries a story.
+    tried = {p.story_id for p in picks}
+
+    def backfill(aired: Sequence[Pick]) -> list[Pick]:
+        fresh = choose(keep=aired, skip=tried)[len(aired) :]
+        tried.update(p.story_id for p in fresh)
+        return fresh
+
     report.picked = len(picks)
     if not picks:
         _mark_failed(conn, episode_id)
@@ -642,11 +734,12 @@ async def script(
             rules=rules,
             yesterday=judges.yesterday(conn, episode_date) if config.judge else (),
             report=report,
+            backfill=backfill,
+            can_spend=can_spend,
         )
     except ScriptError:
         _mark_failed(conn, episode_id)
         raise
-    scores = {chosen.story.story_id: chosen.score for chosen in selection}
     report.segments_written = _write(conn, episode_id, draft, scores, verdict, local)
     return report
 
@@ -661,6 +754,8 @@ async def compose(
     rules: Sequence[Rule] = (),
     yesterday: Sequence[str] = (),
     report: ScriptReport | None = None,
+    backfill: Callable[[Sequence[Pick]], Sequence[Pick]] | None = None,
+    can_spend: Callable[[int], bool] | None = None,
 ) -> tuple[Draft, Verdict | None]:
     """The script that would air for ``picks``, and its verdict. No database.
 
@@ -670,10 +765,20 @@ async def compose(
     it directly on frozen payloads. ``yesterday`` is the previous episode's
     story segments, which only the judge reads.
 
+    **Backfill** (EAR-B17): ``backfill`` is given the stories airing so far, in
+    running order, and returns the next-ranked eligible stories for the slots
+    grounding emptied (see :func:`earbrief.rank.select`). Up to
+    :data:`MAX_BACKFILL_ROUNDS` calls write them; whatever is still missing
+    when the rounds or the pool run out, the episode airs without. Whenever the
+    aired set is not the set the draft was written for, one reframing call
+    rewrites the open, the sign-off and any transition for the final set, so
+    the open never previews a story that does not air.
+
     Raises :class:`ScriptError` when there is no script to air. Marking the
     episode failed is the caller's business.
     """
     report = report if report is not None else ScriptReport()
+    spent_before = budget.used
     sent = [p.story_id for p in picks]
     by_id = {p.story_id: p for p in picks}
     system = config.system_prompt()
@@ -711,7 +816,41 @@ async def compose(
         _log_rejection_rate(report, reasons)
         raise ScriptError(f"no segment passed grounding for {episode_date}; publishing nothing")
 
-    draft = Draft(usable.open, [passed[i] for i in sent if i in passed], usable.signoff)
+    aired = [by_id[i] for i in sent if i in passed]
+    # About what one more script call costs, for the spend check.
+    per_call = (budget.used - spent_before) // max(1, report.completions)
+    affordable = (lambda: can_spend(per_call)) if can_spend else (lambda: True)
+    if backfill is not None and len(aired) < len(picks):
+        aired = await _backfill(
+            client,
+            config,
+            budget,
+            episode_date=episode_date,
+            aired=aired,
+            slots=len(picks),
+            passed=passed,
+            backfill=backfill,
+            affordable=affordable,
+            rules=rules,
+            report=report,
+            reasons=reasons,
+        )
+
+    draft = Draft(usable.open, [passed[p.story_id] for p in aired], usable.signoff)
+    reframed = [p.story_id for p in aired] != sent
+    if reframed:
+        draft = await _reframe(
+            client,
+            config,
+            budget,
+            episode_date=episode_date,
+            draft=draft,
+            aired=aired,
+            affordable=affordable,
+            rules=rules,
+            report=report,
+            reasons=reasons,
+        )
     verdict: Verdict | None = None
     if config.judge is not None:
         draft, verdict = await _judged(
@@ -720,9 +859,9 @@ async def compose(
             budget,
             episode_date=episode_date,
             draft=draft,
-            picks=picks,
+            picks=aired,
             yesterday=yesterday,
-            regeneration_left=second is None,
+            regeneration_left=second is None and not reframed,
             rules=rules,
             report=report,
             reasons=reasons,
@@ -730,6 +869,118 @@ async def compose(
     _log_rejection_rate(report, reasons)
     report.judge_score = verdict.score if verdict else None
     return draft, verdict
+
+
+async def _backfill(
+    client: LLMClient,
+    config: ScriptConfig,
+    budget: TokenBudget,
+    *,
+    episode_date: dt.date,
+    aired: Sequence[Pick],
+    slots: int,
+    passed: dict[int, Segment],
+    backfill: Callable[[Sequence[Pick]], Sequence[Pick]],
+    affordable: Callable[[], bool],
+    rules: Sequence[Rule],
+    report: ScriptReport,
+    reasons: Counter[str],
+) -> list[Pick]:
+    """The stories that air once the emptied slots are refilled, in running order.
+
+    Replacements go after the stories already airing, in rank order, and their
+    passing segments are added to ``passed``. A round stops the backfill when
+    the pool, the token cap or the spend cap runs out; none of them fails the
+    episode.
+    """
+    aired = list(aired)
+    for _ in range(MAX_BACKFILL_ROUNDS):
+        short = slots - len(aired)
+        if short <= 0:
+            break
+        fresh = list(backfill(aired))[:short]
+        if not fresh:
+            log.info("backfill: no eligible story left; airing %d of %d", len(aired), slots)
+            break
+        if not affordable():
+            log.info("backfill: the spend cap leaves no room; airing %d of %d", len(aired), slots)
+            break
+        sent = [p.story_id for p in fresh]
+        log.info("backfill: %d slots empty; writing stories %s", short, sent)
+        # The episode budget, scaled to these stories, so the model does not
+        # stretch one segment to fill the whole show.
+        length = max(1, config.length_budget_s * len(fresh) // slots)
+        prompt = build_prompt(episode_date, length, fresh, rules=rules)
+        try:
+            draft = await _ask(
+                client, config, budget, config.system_prompt(), prompt, sent, report, partial=True
+            )
+        except (BudgetExhaustedError, LLMUnavailableError) as exc:
+            log.warning("backfill: stopping, %s", exc)
+            break
+        report.backfill_calls += 1
+        ok: dict[int, Segment] = {}
+        if draft is not None:
+            ok, _ = _ground(draft, {p.story_id: p for p in fresh}, report, reasons)
+        for pick in fresh:
+            if pick.story_id in ok:
+                aired.append(pick)
+                passed[pick.story_id] = ok[pick.story_id]
+                report.backfilled += 1
+            else:
+                report.grounding_dropped += 1
+    return aired
+
+
+async def _reframe(
+    client: LLMClient,
+    config: ScriptConfig,
+    budget: TokenBudget,
+    *,
+    episode_date: dt.date,
+    draft: Draft,
+    aired: Sequence[Pick],
+    affordable: Callable[[], bool],
+    rules: Sequence[Rule],
+    report: ScriptReport,
+    reasons: Counter[str],
+) -> Draft:
+    """``draft`` with its open, sign-off and transitions written for ``aired``.
+
+    One call, given the final segments as ``written``. A returned segment
+    airs only if it passes grounding; otherwise the written one does. If the
+    call cannot run or gives no open and sign-off, a fixed open and sign-off
+    that name no story air instead of the stale ones.
+    """
+    report.reframed = True
+    written = {s.story_id: s for s in draft.segments}
+    fallback = Draft(
+        FALLBACK_OPEN.format(date=episode_date.isoformat()), list(draft.segments), FALLBACK_SIGNOFF
+    )
+    if not affordable():
+        log.info("script: the spend cap leaves no room to reframe; using the fixed open")
+        return fallback
+    sent = [p.story_id for p in aired]
+    prompt = build_prompt(
+        episode_date,
+        config.length_budget_s,
+        aired,
+        rules=rules,
+        written={i: s.text for i, s in written.items()},
+    )
+    log.info("script: reframing the open and sign-off for the %d stories airing", len(aired))
+    try:
+        reply = await _ask(
+            client, config, budget, config.system_prompt(), prompt, sent, report, partial=True
+        )
+    except (BudgetExhaustedError, LLMUnavailableError) as exc:
+        log.warning("script: no reframe, using the fixed open: %s", exc)
+        return fallback
+    if reply is None or not (reply.open and reply.signoff):
+        log.info("script: the reframe was unusable; using the fixed open")
+        return fallback
+    rewritten, _ = _ground(reply, {p.story_id: p for p in aired}, report, reasons)
+    return Draft(reply.open, [rewritten.get(i, written[i]) for i in sent], reply.signoff)
 
 
 async def _judged(
@@ -875,6 +1126,8 @@ def _summary(report: ScriptReport, budget: TokenBudget) -> str:
         f"{report.segments_written} segments written, {report.dropped_segments} dropped\n"
         f"grounding: {report.grounding_rejected} of {report.grounding_checked} rejected "
         f"({report.grounding_rejection_rate:.1%}), {report.grounding_dropped} dropped\n"
+        f"backfill: {report.backfilled} aired from {report.backfill_calls} calls"
+        f"{', open and sign-off reframed' if report.reframed else ''}\n"
         f"judge: {_judge_summary(report)}\n"
         f"{report.completions} completions, {budget.used} of {budget.limit} tokens"
     )

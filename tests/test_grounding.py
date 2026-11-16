@@ -37,6 +37,7 @@ from test_script import (
     episode_status,
     full_length,
     grounded,
+    reframed,
     segments,
     story_ids,
 )
@@ -947,9 +948,13 @@ async def test_a_segment_failing_twice_is_dropped_and_the_episode_runs_short(
     items.many(MIN_SEGMENTS)
     bad = answer(spoil(0, 1))
 
-    report = await run(conn, FakeLLMClient([bad, bad]))
+    # Every story was picked, so nothing is left to backfill with: the episode
+    # runs short, and one more call rewrites the open for the stories left.
+    report = await run(conn, FakeLLMClient([bad, bad, reframed]))
 
-    assert report.completions == 2
+    assert report.completions == 3
+    assert report.backfill_calls == 0
+    assert report.reframed
     assert report.grounding_dropped == 2
     assert len(aired(conn)) == MIN_SEGMENTS - 2
     assert episode_status(conn) == "scripted"
@@ -977,9 +982,9 @@ async def test_an_unusable_regeneration_still_airs_what_passed(
 ) -> None:
     items.many(5)
 
-    report = await run(conn, FakeLLMClient([answer(spoil(0)), "not json"]))
+    report = await run(conn, FakeLLMClient([answer(spoil(0)), "not json", reframed]))
 
-    assert report.completions == 2
+    assert report.completions == 3
     assert report.grounding_dropped == 1
     assert len(aired(conn)) == 4
     assert episode_status(conn) == "scripted"
@@ -991,9 +996,12 @@ async def test_there_is_no_third_attempt_after_a_rescued_unusable_draft(
 ) -> None:
     items.many(5)
 
-    report = await run(conn, FakeLLMClient(["not json", answer(spoil(0))]))
+    client = FakeLLMClient(["not json", answer(spoil(0)), reframed])
+    report = await run(conn, client)
 
-    assert report.completions == 2
+    # The third call only reframes the open; it is not a third attempt.
+    assert report.completions == 3
+    assert "written" in prompt_payload(client.requests[2])
     assert report.grounding_dropped == 1
     assert len(aired(conn)) == 4
 
@@ -1036,7 +1044,7 @@ async def test_a_single_source_story_needs_its_outlet_named(conn: Connection, it
         body["segments"][0] = grounded(first) | {"text": f"{first['title']}."}
         return json.dumps(body)
 
-    report = await run(conn, FakeLLMClient([uncredited, uncredited]))
+    report = await run(conn, FakeLLMClient([uncredited, uncredited, reframed]))
 
     assert report.grounding_dropped == 1
     assert len(aired(conn)) == 4

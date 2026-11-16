@@ -196,29 +196,57 @@ def select[C: Candidate](
     config: RankConfig,
     profile: Sequence[float] | None = None,
     rules: Sequence[Rule] = (),
+    keep: Sequence[C] = (),
+    skip: Collection[int] = (),
 ) -> list[Scored[C]]:
     """The episode's stories in running order, with their scores.
 
     ``stories`` is every candidate, before the credibility rules. ``rules`` are
     the active preference rules. Equal stories keep the order given.
+
+    **Backfill** (EAR-B17) passes ``keep``, stories already airing, which open
+    the selection in the order given and count toward every episode policy, and
+    ``skip``, the ids of stories that must not be picked (those already tried).
+    What follows ``keep`` in the result is then the next-ranked eligible stories
+    for the slots left, under the same source cap, analysis limit and topic floor.
+    Scores are over the whole pool either way, so a story scores what it did in
+    the first selection.
     """
-    remaining = [s for s in eligible(stories, episode_date) if not excluded(s, rules)]
-    if not remaining:
+    pool = [s for s in eligible(stories, episode_date) if not excluded(s, rules)]
+    if not pool:
         return []
 
-    remaining_at_start = list(remaining)
     slots = min(limit, story_slots(target_seconds, config))
-    newest = max(s.last_seen_at for s in remaining)
+    newest = max(s.last_seen_at for s in pool)
     scores = {
-        s.story_id: score(s, config, newest=newest, profile=profile, rules=rules) for s in remaining
+        s.story_id: score(s, config, newest=newest, profile=profile, rules=rules) for s in pool
     }
+    kept = {s.story_id for s in keep}
+    remaining = [s for s in pool if s.story_id not in kept and s.story_id not in skip]
     redundancy = dict.fromkeys(scores, 0.0)
-    goal = min(MIN_TOPICS, _reachable_topics(remaining, (), 0, slots))
 
     picks: list[Scored[C]] = []
     covered: set[str] = set()
     analysis = 0
     per_source: Counter[str] = Counter()
+
+    def take(pick: C) -> None:
+        nonlocal analysis
+        picks.append(Scored(pick, scores.get(pick.story_id, 0.0)))
+        if pick in remaining:
+            remaining.remove(pick)
+        if pick.topic:
+            covered.add(pick.topic)
+        analysis += pick.claim_type == ANALYSIS
+        per_source[pick.source] += 1
+        for story in remaining:
+            redundancy[story.story_id] = max(
+                redundancy[story.story_id], cosine(story.embedding, pick.embedding)
+            )
+
+    for story in keep:
+        take(story)
+    goal = min(MIN_TOPICS, _reachable_topics(remaining, covered, analysis, slots - len(picks)))
 
     def relevance(story: C) -> float:
         lam = config.mmr_lambda
@@ -254,19 +282,9 @@ def select[C: Candidate](
         pick = next((s for s in ranked if keeps_topic_goal(s)), None)
         if pick is None:
             break
+        take(pick)
 
-        picks.append(Scored(pick, scores[pick.story_id]))
-        remaining.remove(pick)
-        if pick.topic:
-            covered.add(pick.topic)
-        analysis += pick.claim_type == ANALYSIS
-        per_source[pick.source] += 1
-        for story in remaining:
-            redundancy[story.story_id] = max(
-                redundancy[story.story_id], cosine(story.embedding, pick.embedding)
-            )
-
-    log.info("rank: eligible by source: %s", _by_source(remaining_at_start))
+    log.info("rank: eligible by source: %s", _by_source(pool))
     log.info("rank: %d picks by source: %s", len(picks), _by_source(p.story for p in picks))
     if len(covered) < MIN_TOPICS:
         log.info("rank: only %d topics in %d picks on a thin day", len(covered), len(picks))
