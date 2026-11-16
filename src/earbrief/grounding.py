@@ -18,7 +18,8 @@ story it was written from, with four checks:
   entry's lowercase phrase ("AR" for "augmented reality").
 - **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
   its own rather than inside a longer name ("Mercedes Formula 1" does not
-  credit the outlet Formula 1).
+  credit the outlet Formula 1). A wire service may go by either name ("the
+  Associated Press" for "AP"), see :data:`_OUTLET_ALIASES`.
 - **Credits.** A segment may credit ("X is reporting", "according to X", "X
   says") only the story's outlets or a name the story itself contains. Crediting
   an outlet the story does not come from is a fabricated source.
@@ -33,7 +34,9 @@ story it was written from, with four checks:
 What this deliberately leaves alone:
 
 - A bare "one" is not a number. It is too often a pronoun ("one of the").
-- Spoken ordinals ("the third time") are not numbers either.
+- Spoken ordinals ("the third time") are not numbers either, unless they end a
+  run of number words: "three hundredth" is 300 and "twenty-first" is 21, so an
+  entry's "300th" grounds the first and not "four hundredth".
 - "About two thirds" is allowed for a percentage within two points of it, which
   the voice guide asks for. Every other number is exact: "about forty" does not
   ground a payload's 41.
@@ -120,6 +123,42 @@ _DENOMINATORS = {
     "fifths": 5, "tenth": 10, "tenths": 10,
 }  # fmt: skip
 _NUMBER_WORDS = {*_UNITS, *_TEENS, *_TENS, "hundred", *_SCALES}
+#: Spelled ordinals, by the cardinal they stand for. Alone an ordinal is not a
+#: number ("the third time"), but one that ends a run of number words is part of
+#: it (EAR-B23): "three hundredth" is 300, "twenty-first" is 21.
+_UNIT_ORDINALS = {
+    "first": "one", "second": "two", "third": "three", "fourth": "four", "fifth": "five",
+    "sixth": "six", "seventh": "seven", "eighth": "eight", "ninth": "nine",
+}  # fmt: skip
+_TEEN_AND_TENS_ORDINALS = {
+    "tenth": "ten", "eleventh": "eleven", "twelfth": "twelve", "thirteenth": "thirteen",
+    "fourteenth": "fourteen", "fifteenth": "fifteen", "sixteenth": "sixteen",
+    "seventeenth": "seventeen", "eighteenth": "eighteen", "nineteenth": "nineteen",
+    "twentieth": "twenty", "thirtieth": "thirty", "fortieth": "forty", "fiftieth": "fifty",
+    "sixtieth": "sixty", "seventieth": "seventy", "eightieth": "eighty", "ninetieth": "ninety",
+}  # fmt: skip
+_SCALE_ORDINALS = {
+    "hundredth": "hundred", "thousandth": "thousand", "millionth": "million",
+    "billionth": "billion", "trillionth": "trillion",
+}  # fmt: skip
+_ORDINALS = {**_UNIT_ORDINALS, **_TEEN_AND_TENS_ORDINALS, **_SCALE_ORDINALS}
+
+
+def _ordinal_follows(previous: str | None, ordinal: str | None) -> bool:
+    """Whether ``ordinal`` completes a run of number words ending in ``previous``.
+
+    "Hundredth" follows any number word, "first" a tens or a scale word
+    ("twenty-first", "three hundred first"), "tenth" to "ninetieth" only a scale
+    word. "One fifth" and "three tenths" stay fractions.
+    """
+    if ordinal in _SCALE_ORDINALS:
+        return previous in _NUMBER_WORDS
+    if ordinal in _UNIT_ORDINALS:
+        return previous in _TENS or previous in ("hundred", *_SCALES)
+    if ordinal in _TEEN_AND_TENS_ORDINALS:
+        return previous in ("hundred", *_SCALES)
+    return False
+
 
 _NUMBER_TOKEN = re.compile(
     r"(?<![\w.])(?P<digits>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
@@ -206,14 +245,21 @@ def _run_end(tokens: Sequence[_Token], start: int) -> int:
         word = tokens[end].word
         if word in _NUMBER_WORDS:
             end += 1
+        elif _ordinal_follows(tokens[end - 1].word, word):
+            return end + 1  # an ordinal ends the run
         elif (
             word == "and"
             and tokens[end - 1].word in ("hundred", *_SCALES)
             and end + 1 < len(tokens)
             and tokens[end + 1].joined
-            and tokens[end + 1].word in _NUMBER_WORDS
+            and (
+                tokens[end + 1].word in _NUMBER_WORDS
+                or _ordinal_follows(tokens[end - 1].word, tokens[end + 1].word)
+            )
         ):
             end += 2
+            if tokens[end - 1].word in _ORDINALS:
+                return end
         else:
             break
     return end
@@ -249,6 +295,8 @@ class _Number:
     bare: Fraction | None = None
     #: A lone "one", which is usually not a number at all.
     lone_one: bool = False
+    #: Another reading of the same words: "thirty-second" is 32nd, or 30 seconds.
+    alternative: Fraction | None = None
 
 
 def _numbers(text: str) -> Iterator[_Number]:
@@ -281,6 +329,16 @@ def _numbers(text: str) -> Iterator[_Number]:
 
         end = _run_end(tokens, index)
         words = [t.word or "" for t in tokens[index:end] if t.word != "and"]
+        if words[-1] in _ORDINALS:
+            *cardinals, ordinal = words
+            *leading, last = _integers([*cardinals, _ORDINALS[ordinal]])
+            for value in leading:
+                yield _Number(Fraction(value))
+            # "Second" is also the unit: "a thirty-second ad" is 30 seconds long.
+            alternative = Fraction(_integers(cardinals)[-1]) if ordinal == "second" else None
+            yield _Number(Fraction(last), alternative=alternative)
+            index = end
+            continue
         values = _integers(words)
         *leading, last = values
         for value in leading:
@@ -315,8 +373,9 @@ def ungrounded_numbers(text: str, payload: str) -> list[str]:
     fractions: set[Fraction] = set()
     for number in _numbers(payload):
         (fractions if number.is_fraction else known).add(number.value)
-        if number.bare is not None:
-            known.add(number.bare)
+        for other in (number.bare, number.alternative):
+            if other is not None:
+                known.add(other)
 
     missing: list[str] = []
     for number in _numbers(text):
@@ -327,7 +386,11 @@ def ungrounded_numbers(text: str, payload: str) -> list[str]:
                 abs(value - number.value * 100) <= FRACTION_POINTS for value in known
             )
         else:
-            grounded = number.value in known or number.value in fractions
+            grounded = (
+                number.value in known
+                or number.value in fractions
+                or (number.alternative is not None and number.alternative in known)
+            )
         if not grounded:
             missing.append(_display(number.value))
     return missing
@@ -1088,6 +1151,33 @@ def _full_name(outlet: str) -> str:
     return " ".join(words)
 
 
+#: Wire services and outlets a host may name either way, each group one outlet
+#: (EAR-B23): "citing the Associated Press" credits a story that cites "AP". A
+#: closed table, not fuzzy matching, so an outlet the story lacks still fails.
+#: Lowercase, with hyphens as spaces.
+_OUTLET_ALIASES: tuple[frozenset[str], ...] = (
+    frozenset({"ap", "associated press", "the associated press"}),
+    frozenset({"afp", "agence france presse"}),
+    frozenset({"upi", "united press international"}),
+    frozenset({"reuters", "thomson reuters"}),
+    frozenset({"dpa", "deutsche presse agentur"}),
+    frozenset({"ani", "asian news international"}),
+    frozenset({"pti", "press trust of india"}),
+    frozenset({"cp", "canadian press", "the canadian press"}),
+    frozenset({"aap", "australian associated press"}),
+)
+
+
+def _alias_key(name: str) -> str:
+    return " ".join(name.lower().replace("-", " ").split())
+
+
+def _outlet_aliases(outlet: str) -> list[str]:
+    """Every other name :data:`_OUTLET_ALIASES` gives the outlet, as stored there."""
+    names = {_alias_key(name) for name in [*outlet_names(outlet), _full_name(outlet)] if name}
+    return sorted(alias for group in _OUTLET_ALIASES if group & names for alias in group - names)
+
+
 def names_outlet(text: str, outlet: str) -> bool:
     """Whether ``text`` credits ``outlet`` by any name a host could use for it.
 
@@ -1096,11 +1186,13 @@ def names_outlet(text: str, outlet: str) -> bool:
     CNBC, though "CNBC" alone there runs on into "Top".
     """
     names = dict.fromkeys([*outlet_names(outlet), _full_name(outlet)])
+    patterns = [re.escape(name) for name in names if name] + [
+        r"[\s-]+".join(map(re.escape, alias.split())) for alias in _outlet_aliases(outlet)
+    ]
     return any(
         _standalone(text, match.start(), match.end())
-        for name in names
-        if name
-        for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
+        for pattern in patterns
+        for match in re.finditer(rf"(?<!\w){pattern}(?!\w)", text, flags=re.IGNORECASE)
     )
 
 
@@ -1175,8 +1267,11 @@ def credits_outlet(name: str, outlet: str) -> bool:
     """Whether a credited ``name`` is ``outlet``, by any name a host could use for it.
 
     The whole credited name has to be the outlet: "BBC" and "BBC News" credit
-    "BBC News World", but "Mercedes Formula 1" does not credit "Formula 1".
+    "BBC News World", but "Mercedes Formula 1" does not credit "Formula 1". A
+    wire service's other name counts: "Associated Press" credits "AP".
     """
+    if _alias_key(name) in _outlet_aliases(outlet):
+        return True
     said = name.lower().split()
     full = _full_name(outlet).lower().split()
     return any(

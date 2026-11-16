@@ -187,6 +187,16 @@ def test_a_segment_in_the_voice_of_the_show_passes() -> None:
         ("one of the largest", "no figures here"),
         ("the G7 met in 5G", "no figures here"),
         ("the third time", "no figures here"),
+        # Spelled compound ordinals (EAR-B23).
+        ("his three hundredth career goal", "his 300th career goal"),
+        ("his three-hundredth career goal", "his 300th career goal"),
+        ("the twenty-first century", "the 21st century"),
+        ("the three hundred and fifth game", "the 305th game"),
+        ("its two thousandth flight", "its 2,000th flight"),
+        ("a thirty-second ad", "a 30-second ad"),  # the unit, not 32nd
+        ("the twenty-second time", "the 22nd time"),
+        ("one fifth of voters", "20% of voters"),  # still a fraction
+        ("the hundredth time", "no figures here"),  # a lone ordinal
     ],
 )
 def test_numbers_that_are_grounded(text: str, payload: str) -> None:
@@ -202,6 +212,10 @@ def test_numbers_that_are_grounded(text: str, payload: str) -> None:
         ("twenty-four to sixteen", "won 24-17", ["16"]),
         ("two thirds of voters", "40% of voters", ["0.6666666666666666"]),
         ("two people", "people were hurt", ["2"]),
+        ("his four hundredth career goal", "his 300th career goal", ["400"]),
+        ("his three hundred fourth career goal", "his 300th career goal", ["304"]),
+        ("the twenty-second time", "the 21st time", ["22"]),
+        ("a thirty-second ad", "a 31-second ad", ["32"]),
     ],
 )
 def test_numbers_that_are_not(text: str, payload: str, missing: list[str]) -> None:
@@ -633,6 +647,80 @@ def test_a_spelled_out_acronym_has_to_fit_letter_for_letter() -> None:
         "World Developers Conference"
     ]
     assert ungrounded_entities("Then Fake Alarm.", phrases) == ["Fake Alarm"]
+
+
+# ── Spelled-out ordinals and wire services (EAR-B23) ───────────────────────
+
+MILESTONE = Facts(
+    title="Ovechkin aiming for his 300th career goal",
+    summary="Alex Ovechkin is aiming for his 300th career goal against the Rangers.",
+    entities=[{"name": "Alex Ovechkin", "type": "person"}],
+    source="ESPN NHL",
+)
+
+
+@pytest.mark.parametrize("ordinal", ["three hundredth", "three-hundredth"])
+def test_a_spelled_ordinal_grounds_the_entrys_figure(ordinal: str) -> None:
+    text = f"Ovechkin is aiming for his {ordinal} career goal."
+
+    assert "number" not in kinds(violations(full_length(text), SEGMENT_BUDGET_S, MILESTONE))
+
+
+@pytest.mark.parametrize(
+    ("ordinal", "number"), [("four hundredth", "400"), ("three hundred fourth", "304")]
+)
+def test_a_wrong_spelled_ordinal_is_still_rejected(ordinal: str, number: str) -> None:
+    text = f"Ovechkin is aiming for his {ordinal} career goal."
+
+    assert f"number:{number}" in violations(full_length(text), SEGMENT_BUDGET_S, MILESTONE)
+
+
+WIRE = Facts(
+    title="Metro fare rise approved",
+    summary="Metro approved a fare rise in Washington, officials said.",
+    entities=[{"name": "Metro", "type": "org"}],
+    source="WTOP Local",
+    cites_source="AP",
+    needs_attribution=True,
+)
+
+
+@pytest.mark.parametrize(
+    "credit",
+    [
+        "WTOP, citing the Associated Press, reports that Metro approved a fare rise.",
+        "WTOP, citing AP, reports that Metro approved a fare rise.",
+        "According to the Associated Press, Metro approved a fare rise.",
+        "The Associated Press reports that Metro approved a fare rise.",
+    ],
+)
+def test_a_wire_service_may_be_credited_by_either_name(credit: str) -> None:
+    assert violations(full_length(credit), SEGMENT_BUDGET_S, WIRE) == []
+
+
+def test_the_aliases_run_both_ways_and_cover_other_wires() -> None:
+    story = Facts(source="Agence France-Presse", needs_attribution=True)
+    assert violations(full_length("AFP reports Powell spoke."), SEGMENT_BUDGET_S, story) == []
+    story = Facts(source="Associated Press", needs_attribution=True)
+    assert violations(full_length("AP reports Powell spoke."), SEGMENT_BUDGET_S, story) == []
+
+
+@pytest.mark.parametrize(
+    ("credit", "outlet"),
+    [
+        ("WTOP, citing Reuters, reports that Metro approved a fare rise.", "Reuters"),
+        ("According to AFP, Metro approved a fare rise.", "AFP"),
+        ("According to Agence France-Presse, Metro approved a fare rise.", "Agence France-Presse"),
+        (
+            "According to United Press International, Metro approved a fare rise.",
+            "United Press International",
+        ),
+    ],
+)
+def test_a_wire_service_the_story_lacks_is_still_rejected(credit: str, outlet: str) -> None:
+    # A name the entry lacks is rejected as an entity, which stands for the credit.
+    found = violations(full_length(credit), SEGMENT_BUDGET_S, WIRE)
+    assert {f"entity:{outlet}", f"credit:{outlet}"} & set(found)
 
 
 def test_a_feed_name_inside_a_longer_name_still_does_not_credit_it() -> None:
