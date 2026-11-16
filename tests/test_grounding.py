@@ -308,6 +308,67 @@ def test_the_cited_outlet_counts_as_the_attribution() -> None:
     assert violations(full_length("Nature reports Powell spoke."), SEGMENT_BUDGET_S, story) == []
 
 
+# ── The cited outlet (EAR-B21: science-and-sport story 2) ─────────────────
+
+WEBB = Facts(
+    title="James Webb telescope finds ancient water and carbon dioxide ice around Beta Pictoris",
+    summary=(
+        "Astronomers using the James Webb Space Telescope detected water and carbon dioxide "
+        "ice in the debris disk surrounding the young star Beta Pictoris."
+    ),
+    entities=[
+        {"name": "James Webb Space Telescope", "type": "product"},
+        {"name": "Beta Pictoris", "type": "place"},
+        {"name": "Space Telescope Science Institute", "type": "org"},
+    ],
+    source="Ars Technica",
+    cites_source="Science",
+    needs_attribution=True,
+)
+
+
+def test_crediting_only_the_carrying_outlet_is_rejected_for_the_cited_one() -> None:
+    text = "Ars Technica reports the James Webb Space Telescope found ice around Beta Pictoris."
+
+    assert violations(full_length(text), SEGMENT_BUDGET_S, WEBB) == ["attribution:Science"]
+
+
+def test_the_cited_outlet_is_required_without_needs_attribution_too() -> None:
+    story = Facts(source="Reuters", cites_source="Nature")
+
+    assert violations(full_length(CLEAN), SEGMENT_BUDGET_S, story) == ["attribution:Nature"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ars Technica, citing the journal Science, says Webb found ice around Beta Pictoris.",
+        "According to Science, the James Webb Space Telescope found ice around Beta Pictoris.",
+        "Science reports the James Webb Space Telescope found ice around Beta Pictoris.",
+    ],
+)
+def test_crediting_the_cited_journal_passes(text: str) -> None:
+    assert violations(full_length(text), SEGMENT_BUDGET_S, WEBB) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ars Technica reports a win for planetary science around Beta Pictoris.",
+        "Ars Technica reports the Space Telescope Science Institute found ice at Beta Pictoris.",
+    ],
+)
+def test_the_word_science_does_not_credit_the_journal(text: str) -> None:
+    assert violations(full_length(text), SEGMENT_BUDGET_S, WEBB) == ["attribution:Science"]
+
+
+def test_a_cited_outlet_with_a_long_name_still_counts_by_its_full_or_short_name() -> None:
+    story = Facts(source="WTOP Local", cites_source="CNBC Top News", needs_attribution=True)
+
+    for text in ("CNBC reports Powell spoke.", "Powell spoke, CNBC Top News is reporting."):
+        assert violations(full_length(text), SEGMENT_BUDGET_S, story) == []
+
+
 def test_an_outlet_nobody_supplied_is_rejected_as_an_entity() -> None:
     assert violations(
         full_length("Bloomberg reports Powell spoke."), SEGMENT_BUDGET_S, Facts()

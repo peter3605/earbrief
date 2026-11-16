@@ -169,6 +169,8 @@ def full_length(text: str) -> str:
 def grounded(story: dict[str, Any]) -> dict[str, Any]:
     """A segment that passes grounding: it says only what its story says, at full length."""
     body = f"{story['title']}. {story['summary']} That is from {story['source']}."
+    if story.get("cites_source"):
+        body += f" It cites {story['cites_source']}."
     return segment(story["story_id"], text=full_length(body))
 
 

@@ -23,7 +23,10 @@ story it was written from, with four checks:
 - **Attribution.** A ``needs_attribution`` segment has to name the outlet, on
   its own rather than inside a longer name ("Mercedes Formula 1" does not
   credit the outlet Formula 1). A wire service may go by either name ("the
-  Associated Press" for "AP"), see :data:`_OUTLET_ALIASES`.
+  Associated Press" for "AP"), see :data:`_OUTLET_ALIASES`. A story with a
+  ``cites_source`` has to credit that outlet, whatever ``needs_attribution``
+  says: crediting only the outlet that carried it is a misattribution. An
+  outlet named by one dictionary word ("Science") counts only capitalized.
 - **Credits.** A segment may credit ("X is reporting", "according to X", "X
   says") only the story's outlets or a name the story itself contains. Crediting
   an outlet the story does not come from is a fabricated source. A wire
@@ -1277,14 +1280,28 @@ def names_outlet(text: str, outlet: str) -> bool:
     CNBC, though "CNBC" alone there runs on into "Top".
     """
     names = dict.fromkeys([*outlet_names(outlet), _full_name(outlet)])
-    patterns = [re.escape(name) for name in names if name] + [
-        r"[\s-]+".join(map(re.escape, alias.split())) for alias in _outlet_aliases(outlet)
+    patterns = [(re.escape(name), _flags_for(name)) for name in names if name] + [
+        (r"[\s-]+".join(map(re.escape, alias.split())), re.IGNORECASE)
+        for alias in _outlet_aliases(outlet)
     ]
     return any(
         _standalone(text, match.start(), match.end())
-        for pattern in patterns
-        for match in re.finditer(rf"(?<!\w){pattern}(?!\w)", text, flags=re.IGNORECASE)
+        for pattern, flags in patterns
+        for match in re.finditer(rf"(?<!\w){pattern}(?!\w)", text, flags=flags)
     )
+
+
+def _flags_for(name: str) -> re.RegexFlag:
+    """How to match an outlet name: in any case, unless it is one dictionary word.
+
+    An outlet named by a common word ("Science", "Nature") is credited only as
+    written, capitalized: "climate science" is not a credit to the journal
+    Science (EAR-B21).
+    """
+    word = name.lower()
+    if " " not in word and word in _web2("words") and word not in _web2("names"):
+        return re.NOFLAG
+    return re.IGNORECASE
 
 
 # ── Credits ────────────────────────────────────────────────────────────────
@@ -1371,6 +1388,11 @@ def credits_outlet(name: str, outlet: str) -> bool:
             and said[: len(short.split())] == short.lower().split())
         for short in outlet_names(outlet)
     )  # fmt: skip
+
+
+def _credits(text: str, credited: Sequence[str], outlet: str) -> bool:
+    """Whether ``text`` names ``outlet`` on its own or in one of its ``credited`` names."""
+    return names_outlet(text, outlet) or any(credits_outlet(name, outlet) for name in credited)
 
 
 def _name_is_known(name: str, phrases: Sequence[str]) -> bool:
@@ -1469,7 +1491,12 @@ def violations(text: str, est_seconds: int, story: StoryFacts) -> list[str]:
             and name not in entities
         ):
             found.append(f"credit:{name}")
-    if story.needs_attribution and not (
+    # A story that cites another outlet is that outlet's reporting: crediting
+    # only the outlet that carried it misattributes it (EAR-B21). The reason
+    # names the cited outlet, so the one regeneration learns whom to credit.
+    if story.cites_source and not _credits(text, credited_names(text), story.cites_source):
+        found.append(f"attribution:{story.cites_source}")
+    elif story.needs_attribution and not (
         credited or any(names_outlet(text, outlet) for outlet in outlets)
     ):
         found.append(f"attribution:{story.source}")
