@@ -50,7 +50,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.llm import (
     EMBEDDING_DIMS,
     BudgetExhaustedError,
@@ -649,7 +649,7 @@ async def _main(limit: int | None) -> int:
             )
             conn.commit()
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     print(_summary(report, budget))
     return 0

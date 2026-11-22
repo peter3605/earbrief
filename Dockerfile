@@ -45,6 +45,11 @@ COPY src ./src
 COPY migrations ./migrations
 COPY config ./config
 COPY prompts ./prompts
+# The shared box's deploy files. deploy-box.sh pulls them out of the image it
+# is deploying, so the box needs no checkout of this private repo
+# (docs/shared-box.md). If the deploy needs another file, COPY it here and add
+# its path to image.yml.
+COPY box ./box
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 

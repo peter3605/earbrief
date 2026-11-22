@@ -82,7 +82,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief import judge as judges
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
     MAX_BUDGET_WORDS,
@@ -1168,7 +1168,7 @@ async def _main(episode_date: dt.date) -> int:
                 return 1
             conn.commit()
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     print(_summary(report, budget))
     return 0

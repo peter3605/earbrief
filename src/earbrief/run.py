@@ -14,6 +14,10 @@ without running a stage; the container image uses it as its smoke test.
 Exit status: 0 when the episode is published (now or by an earlier run), 1 when
 a stage failed (what finished before it is kept for the next run), 2 when the
 run is not configured.
+
+The last line a run prints is its outcome, ``status=published`` or
+``status=failed stage=<stage>``, so the box's journal can be checked with one
+``journalctl -u earbrief-run | tail -1`` (see :func:`outcome`).
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief import llm, normalize, script, tts
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
 from earbrief.sources import SourceConfigError, SourceSpec, load_sources
@@ -79,7 +83,7 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
             f"{result.cluster.items_joined} items joined existing ones"
         )
     if result.local is not None:
-        sources = ", ".join(f"{name} {outcome}" for name, outcome in result.local.sources.items())
+        sources = ", ".join(f"{name} {state}" for name, state in result.local.sources.items())
         lines.append(
             f"local: {'omitted' if result.local.omitted else 'traffic and weather'} ({sources})"
         )
@@ -100,6 +104,13 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
         )
     lines.append(f"spent {tokens.used} tokens, {chars.used} TTS characters")
     return "\n".join(lines)
+
+
+def outcome(failed_stage: str | None) -> str:
+    """The run's last line: what the morning check on the box reads."""
+    if failed_stage is None:
+        return "status=published"
+    return f"status=failed stage={failed_stage}"
 
 
 @dataclass(frozen=True)
@@ -148,7 +159,7 @@ def dry_run() -> int:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     finally:
         engine.dispose()
@@ -187,15 +198,18 @@ async def _main(episode_date: dt.date) -> int:
                     )
                 except PipelineError as exc:
                     print(f"{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
+                    print(outcome(exc.stage), file=sys.stderr)
                     if exc.stage in ALERT_TITLES:
                         await alert_best_effort(http, str(exc), title=ALERT_TITLES[exc.stage])
                     return 1
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
+        print(outcome("database"), file=sys.stderr)
         return 1
     finally:
         engine.dispose()
     print(summary(result, tokens, chars))
+    print(outcome(None))
     return 0
 
 

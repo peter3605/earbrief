@@ -35,7 +35,7 @@ from earbrief.local import LocalConfig
 from earbrief.normalize import NormalizeConfig
 from earbrief.publish import PublishConfig, chapters, load_segments
 from earbrief.rank import MAX_PER_SOURCE
-from earbrief.run import RESPONDERS, main
+from earbrief.run import RESPONDERS, main, outcome
 from earbrief.sources import SourceSpec
 from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
 from earbrief.worker import PipelineConfig, PipelineError, PipelineResult, run_pipeline
@@ -499,3 +499,22 @@ def test_a_dry_run_fails_when_the_database_is_unreachable(
 
     assert main(["--dry-run"]) == 1
     assert "cannot reach" in capsys.readouterr().err
+
+
+def test_a_run_ends_on_its_outcome_line() -> None:
+    assert outcome(None) == "status=published"
+    assert outcome("tts") == "status=failed stage=tts"
+
+
+def test_a_run_that_cannot_reach_the_database_says_so_without_the_password(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+    monkeypatch.setenv("DATABASE_URL", "postgres://earbrief:s3cret-pw@127.0.0.1:9/earbrief")
+
+    assert main(["--date", DAY.isoformat()]) == 1
+    err = capsys.readouterr().err
+    assert "cannot reach" in err
+    assert "s3cret-pw" not in err
+    assert err.strip().splitlines()[-1] == "status=failed stage=database"
