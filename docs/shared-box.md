@@ -138,14 +138,43 @@ PRs are merged. `BOX` below is `$(terraform output -raw box_instance_id)`.
 
 ### The first morning
 
-The box's database starts empty, so its first run normalizes every item the
-sources currently carry: about 1,200 in a local test on 2026-11-21, ~400k
-tokens, which `LLM_CENTS_PER_MILLION_TOKENS=200` prices at ~80 cents. The
-default `DAILY_SPEND_CAP_CENTS` (33) then halts the run before the script
-stage: `status=failed stage=spend_cap`, plus an ntfy push. Normalized items are
-kept, so the next day only pays for new items. To keep the first real morning
-clean, start a run by hand the day before (`systemctl start earbrief-job@run`)
-to work through the backlog, or raise the cap in SSM for the first day.
+The box's database starts empty, so its first run has to normalize every item
+the sources currently carry. On 2026-11-22 that was 2,131 items, and the run
+failed with the default limits:
+
+- **The token cap stops it first.** Normalize used the run's whole
+  `LLM_TOKEN_CAP` (400,000 tokens) on 1,254 items, then stopped early. It takes
+  items newest *id* first, which is ingest order, not publication time
+  (EAR-B24), so most of the episode's 48-hour window was still unnormalized:
+  one eligible story. The script stage then had no tokens left:
+  `script: token cap reached ... no script`, `status=failed stage=script`,
+  plus an ntfy push.
+- **The spend cap is already over.** Those 400,000 tokens price at ~80 cents
+  (`LLM_CENTS_PER_MILLION_TOKENS=200`), past the default
+  `DAILY_SPEND_CAP_CENTS` (33). A second run of the same day stops at
+  `stage=spend_cap` before it starts the script.
+
+Normalized items are kept, and a run resumes where the last one stopped. So
+prime the box once by hand, with both limits raised for that one run only:
+
+```sh
+systemd-run --unit=earbrief-prime --collect runuser -u earbrief -- \
+  env HOME=/opt/earbrief DOCKER_CONFIG=/opt/earbrief/.docker \
+  docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs \
+  run --rm --no-TTY -e LLM_TOKEN_CAP=1200000 -e DAILY_SPEND_CAP_CENTS=300 worker
+journalctl -u earbrief-prime -f -o cat     # ends with status=published
+```
+
+On 2026-11-22 the backlog cost about 710,000 tokens and 6,650 TTS characters
+over two runs, about $1.50 at the configured rates. `systemd-run` keeps the
+run off the SSM session, which would time out before the backlog is done. It is not `earbrief-job@run`, so it publishes no `JobFailed` metric
+and cannot trip the alarms. The timers keep the normal limits.
+
+**The episode date is the UTC date.** A run started after 19:00 ET (20:00 in
+summer) makes the *next* morning's episode and spends against that day's cap,
+so the 05:00 run that follows finds it already published and does nothing.
+To see the first full morning, prime before 19:00 ET, or count the morning
+after next as the first real one.
 
 ## Day to day
 
