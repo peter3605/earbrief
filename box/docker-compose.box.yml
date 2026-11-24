@@ -52,7 +52,11 @@ x-app: &app
     PREFERENCES_MODEL: gpt-4.1-mini
     TTS_MODEL: tts-1
     TTS_VOICE: alloy
-    LLM_CENTS_PER_MILLION_TOKENS: "200"
+    # The live gpt-4.1-mini + gpt-4.1 mix as measured (EAR-34), not the code's
+    # deliberately doubled default of 200. At 200 an ordinary day trips the
+    # 33 cent cap: 2026-11-24's 118,080 tokens priced at 23.6 cents, plus about
+    # 10 cents of TTS, stopped the run at stage=spend_cap (EAR-16).
+    LLM_CENTS_PER_MILLION_TOKENS: "100"
     TTS_CENTS_PER_THOUSAND_CHARACTERS: "1.5"
     PUBLIC_BASE_URL: https://earbrief.peterho.dev
     # The image's default, restated because the bind mount below relies on it.

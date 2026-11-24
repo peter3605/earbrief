@@ -415,7 +415,7 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
-| `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix, so the cap trips early |
+| `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
 | `NTFY_SERVER` | `https://ntfy.sh` | The ntfy server |
