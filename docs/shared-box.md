@@ -178,13 +178,22 @@ after next as the first real one.
 
 ## Day to day
 
-Over `aws ssm start-session --target "$BOX"`:
+`BOX` is the box's instance id. This repo keeps it as the GitHub variable
+`BOX_INSTANCE_ID` (the deploy workflow reads the same one), so set it from
+any shell in the repo, as `apps-admin` (`apps-view` cannot open a session):
+
+```sh
+export BOX=$(gh variable get BOX_INSTANCE_ID) AWS_PROFILE=apps-admin AWS_REGION=us-east-1
+aws ssm start-session --target "$BOX"
+```
+
+On the box:
 
 ```sh
 journalctl -u earbrief-job@run -n 30 --no-pager     # last line: status=published
 systemctl list-timers 'earbrief-*' --all
 systemctl start earbrief-job@run                    # (re)run today now; resumes where it stopped
-cd /opt/earbrief && sudo -u earbrief docker compose -f docker-compose.box.yml logs --tail=50 web
+sudo -u earbrief docker compose -f /opt/earbrief/docker-compose.box.yml logs --tail=50 web   # no cd: ssm-user cannot enter /opt/earbrief
 ```
 
 From the laptop: `aws s3 ls s3://earbrief-audio-426433020884/episodes/`.

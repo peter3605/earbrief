@@ -144,7 +144,8 @@ earbrief.peterho.dev first, EAR-16):
    newsletters` source exists before the first message (without it
    `/email-in` answers 503). The 05:00 run syncs it anyway; this is only so
    today's test works. Over `aws ssm start-session --target "$BOX"`:
-   `cd /opt/earbrief && sudo -u earbrief docker compose -f docker-compose.box.yml --profile oneshot run --rm oneshot python -m earbrief.sources sync`
+   `sudo -u earbrief env HOME=/opt/earbrief DOCKER_CONFIG=/opt/earbrief/.docker docker compose -f /opt/earbrief/docker-compose.box.yml --profile oneshot run --rm oneshot python -m earbrief.sources sync`
+   (the session's `ssm-user` cannot enter `/opt/earbrief`, so no `cd`)
    (prints `inserted  Forwarded newsletters`).
 4. Deploy the Worker with its two secrets:
    `cd email-worker && npx wrangler@4 login && npx wrangler@4 deploy`,
