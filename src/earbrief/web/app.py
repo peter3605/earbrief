@@ -47,6 +47,14 @@
   adds each show's title and description to the statements the seed is the
   mean of (:mod:`earbrief.opml`). Behind the **admin** token, not the feed's: it
   rewrites the profile wholesale, which a leaked feed URL must not be able to.
+- ``POST /email-in`` — the webhook the Cloudflare Email Worker
+  (``email-worker/``) posts each forwarded newsletter to: the raw RFC 822
+  message as the body, ``Authorization: Bearer <EMAIL_IN_SECRET>``. Stored as
+  one ``raw_items`` row under the ``email`` source named by ``EMAIL_IN_SOURCE``
+  (:mod:`earbrief.email_in`). With the secret unset, or a wrong one, it is a
+  404 like every other guarded route. A message too big is 413, one with
+  nothing to store is 422, and no enabled email source is 503 — any non-2xx
+  makes the Worker bounce the message, so the sender hears about it.
 
 Every URL in the feed is ``PUBLIC_BASE_URL`` plus the row's app-relative
 ``audio_url``, so the box's hostname lives in config, not here.
@@ -79,9 +87,10 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, feed_tokens, listens, opml, preferences
+from earbrief import __version__, email_in, feed_tokens, listens, opml, preferences
 from earbrief import profile as profiles
 from earbrief.db import database_url
+from earbrief.ingest import FeedItem
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
@@ -142,6 +151,11 @@ class WebConfig:
     embed_model: str = "embed"
     #: The interests file that pre-fills the setup form.
     interests_path: Path = profiles.DEFAULT_INTERESTS_PATH
+    #: The secret the email Worker authenticates with. ``None`` means no
+    #: ``/email-in``.
+    email_in_secret: str | None = None
+    #: The ``sources.name`` forwarded newsletters are stored under.
+    email_in_source: str = email_in.DEFAULT_SOURCE
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -154,6 +168,8 @@ class WebConfig:
             preferences_model=os.environ.get("PREFERENCES_MODEL") or "small",
             embed_model=os.environ.get("EMBED_MODEL") or "embed",
             interests_path=profiles.interests_path(),
+            email_in_secret=os.environ.get("EMAIL_IN_SECRET") or None,
+            email_in_source=os.environ.get("EMAIL_IN_SOURCE") or email_in.DEFAULT_SOURCE,
         )
 
     @property
@@ -600,6 +616,31 @@ async def _interpret_setup(
         return None
 
 
+# ── Email-in ───────────────────────────────────────────────────────────────
+
+
+async def email_message(request: Request) -> FeedItem:
+    """The posted message, parsed into the row it becomes.
+
+    An async dependency so the body is read with a cap rather than buffered
+    whole, while the route stays sync like the other writers and takes its
+    transaction from ``get_tx``.
+    """
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > email_in.MAX_EMAIL_BYTES:
+            raise HTTPException(status_code=413)
+    try:
+        return email_in.parse_message(bytes(raw))
+    except email_in.EmailInError as exc:
+        log.warning("email-in: refused a message: %s", exc)
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+EmailItem = Annotated[FeedItem, Depends(email_message)]
+
+
 # ── App ────────────────────────────────────────────────────────────────────
 
 
@@ -628,6 +669,8 @@ def create_app(
         log.warning("LISTEN_SALT is unset: audio requests will not be logged")
     if not config.admin_token:
         log.warning("ADMIN_TOKEN is unset: /admin will 404")
+    if not config.email_in_secret:
+        log.warning("EMAIL_IN_SECRET is unset: /email-in will 404")
 
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
@@ -797,6 +840,28 @@ def create_app(
         if seed is not None:
             return _setup_redirect(t, "seeded")
         return _setup_redirect(t, "unseeded" if parsed.interests else "no-interests")
+
+    def require_email_in_secret(request: Request) -> None:
+        scheme, _, given = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not _same_secret(given.strip(), config.email_in_secret):
+            raise HTTPException(status_code=404)
+
+    # Route-level, so a bad secret is refused before the body is read or a
+    # connection opened (EmailItem and Tx resolve after it).
+    @app.post("/email-in", include_in_schema=False, dependencies=[Depends(require_email_in_secret)])
+    def receive_email(item: EmailItem, conn: Tx) -> dict[str, int | bool]:
+        try:
+            stored = email_in.store(conn, item, source_name=config.email_in_source)
+        except email_in.NoEmailSourceError as exc:
+            log.error("email-in: %s; run `python -m earbrief.sources sync`", exc)
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        log.info(
+            "email-in: raw_item %s %s (%r)",
+            stored.raw_item_id,
+            "stored" if stored.inserted else "already stored",
+            item.raw_title,
+        )
+        return {"raw_item_id": stored.raw_item_id, "inserted": stored.inserted}
 
     @app.get("/audio/{name}", include_in_schema=False)
     def audio(name: str, request: Request, conn: Tx) -> FileResponse:

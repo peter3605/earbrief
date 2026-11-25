@@ -1,0 +1,8 @@
+{
+  "name": "earbrief-email-in",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

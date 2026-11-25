@@ -67,3 +67,14 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+      # The email-in Worker (email-worker/) is plain JavaScript with no
+      # dependencies; its tests use Node's built-in runner.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the email Worker
+        working-directory: email-worker
+        run: node --test

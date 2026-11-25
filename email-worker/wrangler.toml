@@ -1,0 +1,23 @@
+# The Cloudflare Email Worker for earbrief's email-in address (EAR-B8).
+# Cloudflare Email Routing hands it each message sent to the ingest address;
+# it drops senders not on ALLOWED_SENDERS and posts the rest to WEBHOOK_URL.
+#
+# Deploy:   cd email-worker && npx wrangler@4 deploy
+# Secrets (never in this file):
+#   npx wrangler@4 secret put EMAIL_IN_SECRET   # same value as SSM /earbrief/EMAIL_IN_SECRET
+#   npx wrangler@4 secret put ALLOWED_SENDERS   # comma-separated, e.g. me@gmail.com,me@work.com
+#
+# The ingest address itself (earbrief-in-<random>@peterho.dev) lives only in the
+# Cloudflare dashboard's routing rule, which points it at this Worker. Nothing
+# here knows it, so this file can be public.
+
+name = "earbrief-email-in"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+[vars]
+WEBHOOK_URL = "https://earbrief.peterho.dev/email-in"
+
+[observability]
+enabled = true
