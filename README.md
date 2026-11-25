@@ -198,7 +198,7 @@ set -a; . ./.env; set +a
 uv run python -m earbrief.normalize --limit 10
 ```
 
-`--limit` takes the next N candidates, newest first, so running it twice
+`--limit` takes the next N candidates, newest published first, so running it twice
 processes two different batches. A re-run of the *same* items is what the
 cache makes free.
 
@@ -208,9 +208,18 @@ cache makes free.
   (the extraction model, embedding model and prompt version together). A
   re-run makes no calls, including for entries already dropped. The same text
   in two feeds costs one extraction.
-- Newest items first, a page at a time, committing after each batch. When the
-  token cap stops a run, today's news is what got done, and an interrupted run
-  keeps what it paid for.
+- Newest published first (`published_at`, or `fetched_at` for an undated
+  item), a page at a time, committing after each batch. Ingest order is no
+  guide: a backlog ingested last gets the highest ids. In the daily run the
+  episode's 48-hour window goes first, then everything else, so when the token
+  cap stops a run, today's news is what got done, and an interrupted run keeps
+  what it paid for.
+- In the daily run normalize stops with `SCRIPT_TOKEN_RESERVE` tokens of the cap
+  still unspent, and as soon as the day's spend cap would no longer fit those
+  tokens plus `TTS_CHARACTER_RESERVE` characters. (A day whose cap cannot fit
+  them even before normalize is left to the spend-cap checks, with a warning.) So a backlog (a first run,
+  the morning after an outage) cannot leave the script and TTS nothing to spend.
+  The command `python -m earbrief.normalize` keeps no reserve.
 
 Configuration, all from the environment:
 
@@ -222,6 +231,8 @@ Configuration, all from the environment:
 | `NORMALIZE_MODEL` | `small` | Extraction model. Live: `gpt-4.1-mini` |
 | `EMBED_MODEL` | `embed` | Embedding model (must return 1536 dimensions). Live: `text-embedding-3-small` |
 | `LLM_TOKEN_CAP` | `400000` | Tokens one run may spend across all LLM calls |
+| `SCRIPT_TOKEN_RESERVE` | `50000` | Tokens of that cap the daily run's normalize leaves for the script |
+| `TTS_CHARACTER_RESERVE` | `8000` | TTS characters the daily spend cap must still fit when the daily run's normalize stops |
 
 There is deliberately no default provider. Falling back to the fake would
 publish a fabricated episode, and falling back to a live provider would spend

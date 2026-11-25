@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -67,7 +68,7 @@ from earbrief.llm import LLMClient, TokenBudget
 from earbrief.local import LocalConfig, LocalReport, local_segment
 from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
 from earbrief.publish import PublishConfig, PublishError, PublishReport, publish
-from earbrief.script import ScriptConfig, ScriptError, ScriptReport, script
+from earbrief.script import ScriptConfig, ScriptError, ScriptReport, script, window
 from earbrief.sources import SourceSpec, SyncReport, sync_sources
 from earbrief.tts import CharacterBudget, TTSClient, TTSConfig, TTSError, TTSReport, tts
 
@@ -82,6 +83,15 @@ STAGES: tuple[str, ...] = (
     "tts",
     "publish",
 )
+
+#: Tokens normalize leaves unspent for the script stage, so a backlog (a first
+#: run, or the morning after an outage) cannot take the whole cap. A script with
+#: its judge and backfill rounds is design section 13's ~10,000 tokens
+#: (``SpendConfig.script_tokens``); this leaves it five times that.
+DEFAULT_SCRIPT_RESERVE_TOKENS = 50_000
+#: TTS characters the day's spend cap must still fit when normalize stops. An
+#: episode at the default seven minutes; 2026-11-22's took 6,650.
+DEFAULT_TTS_RESERVE_CHARACTERS = 8_000
 
 #: Where a run starts, by the status of the day's episode when it begins.
 RESUME_AT: dict[str | None, str | None] = {
@@ -108,6 +118,11 @@ class PipelineConfig:
     cluster: ClusterConfig = field(default_factory=ClusterConfig)
     #: The traffic-and-weather segment's sources; None leaves it out.
     local: LocalConfig | None = None
+    #: Tokens of the run's cap that normalize may not spend. Normalize also
+    #: stops once the day's spend cap would no longer fit this many tokens and
+    #: ``tts_reserve_characters`` characters, if it fitted them to begin with.
+    script_reserve_tokens: int = DEFAULT_SCRIPT_RESERVE_TOKENS
+    tts_reserve_characters: int = DEFAULT_TTS_RESERVE_CHARACTERS
 
     @classmethod
     def from_env(cls) -> PipelineConfig:
@@ -119,6 +134,12 @@ class PipelineConfig:
             spend=SpendConfig.from_env(),
             cluster=ClusterConfig.from_env(),
             local=LocalConfig.from_env(),
+            script_reserve_tokens=int(
+                os.environ.get("SCRIPT_TOKEN_RESERVE") or DEFAULT_SCRIPT_RESERVE_TOKENS
+            ),
+            tts_reserve_characters=int(
+                os.environ.get("TTS_CHARACTER_RESERVE") or DEFAULT_TTS_RESERVE_CHARACTERS
+            ),
         )
 
 
@@ -233,8 +254,31 @@ async def run_pipeline(
 
     if "normalize" in todo:
         guard("normalize", tokens=config.spend.normalize_tokens)
+
+        def keeps_reserve() -> bool:
+            return spend.allows(
+                tokens=config.script_reserve_tokens, characters=config.tts_reserve_characters
+            )
+
+        # A day that cannot fit the reserve even now is left to the stage
+        # guards, as before: holding normalize back would only turn a spend
+        # cap stop into an episode with no stories.
+        hold_back = keeps_reserve()
+        if not hold_back:
+            log.warning(
+                "normalize: the %s cent cap cannot fit the script and TTS reserve; "
+                "normalize is not held back",
+                config.spend.cap_cents,
+            )
         result.normalize = await normalize(
-            conn, llm, config=config.normalize, budget=tokens, on_batch=save
+            conn,
+            llm,
+            config=config.normalize,
+            budget=tokens,
+            on_batch=save,
+            window=window(episode_date),
+            reserve=config.script_reserve_tokens,
+            can_spend=keeps_reserve if hold_back else None,
         )
         result.stages_run.append("normalize")
         save()

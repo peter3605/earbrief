@@ -7,6 +7,7 @@ no replies at all.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from collections.abc import Callable
@@ -85,13 +86,19 @@ class RawItems:
         self.source_id = source_id
         self.n = 0
 
-    def add(self, *, content_hash: str | None = None, source_id: int | None = None) -> int:
+    def add(
+        self,
+        *,
+        content_hash: str | None = None,
+        source_id: int | None = None,
+        published_at: dt.datetime | None = None,
+    ) -> int:
         self.n += 1
         return self.conn.execute(
             text("""
                 INSERT INTO raw_items (source_id, external_id, url, raw_title, raw_body,
-                                       content_hash)
-                VALUES (:source_id, :ext, :url, :title, :body, :hash)
+                                       content_hash, published_at)
+                VALUES (:source_id, :ext, :url, :title, :body, :hash, :published_at)
                 RETURNING id
             """),
             {
@@ -101,6 +108,7 @@ class RawItems:
                 "title": f"<b>Raw</b> title {self.n}",
                 "body": f"<p>Body {self.n} &amp; more.</p>",
                 "hash": content_hash or f"hash-{self.n}",
+                "published_at": published_at,
             },
         ).scalar_one()
 
@@ -124,8 +132,18 @@ async def run(
     config: NormalizeConfig = CONFIG,
     tokens: TokenBudget | None = None,
     limit: int | None = None,
+    window: tuple[dt.datetime, dt.datetime] | None = None,
+    reserve: int = 0,
 ):
-    return await normalize(conn, client, config=config, budget=tokens or budget(), limit=limit)
+    return await normalize(
+        conn,
+        client,
+        config=config,
+        budget=tokens or budget(),
+        limit=limit,
+        window=window,
+        reserve=reserve,
+    )
 
 
 def items(conn: Connection) -> dict[int, dict[str, Any]]:
@@ -392,6 +410,59 @@ async def test_newest_first_and_limit(conn: Connection, raw: RawItems) -> None:
     assert report.considered == 12
     assert set(items(conn)) == set(ids[-12:])
     assert prompt_items(client.requests[0])[0]["raw_item_id"] == ids[-1]
+
+
+WINDOW = (dt.datetime(2026, 11, 21, tzinfo=dt.UTC), dt.datetime(2026, 11, 23, tzinfo=dt.UTC))
+
+
+async def test_the_window_goes_first_whatever_the_ids(conn: Connection, raw: RawItems) -> None:
+    start, end = WINDOW
+    hour = dt.timedelta(hours=1)
+    today = [raw.add(published_at=end - n * hour) for n in (5, 1, 3)]
+    # Ingested later, so higher ids: a month-old backlog, an item dated after
+    # the window (a wrong feed clock), and one with no date, fetched now.
+    old = [raw.add(published_at=start - n * dt.timedelta(days=1)) for n in (30, 2)]
+    future = raw.add(published_at=end + hour)
+    undated = raw.add()
+    client = FakeLLMClient([answer_all()] * 2)
+
+    await run(conn, client, window=WINDOW)
+
+    sent = [item["raw_item_id"] for r in client.requests for item in prompt_items(r)]
+    # The window newest first, then the rest newest first: fetched_at stands in
+    # for the missing date, and the test's transaction began after the window.
+    assert sent == [today[1], today[2], today[0], undated, future, old[1], old[0]]
+
+
+async def test_without_a_window_publication_time_orders_not_ids(
+    conn: Connection, raw: RawItems
+) -> None:
+    start, _ = WINDOW
+    newer = raw.add(published_at=start)
+    older = raw.add(published_at=start - dt.timedelta(days=3))
+    client = FakeLLMClient([answer_all()])
+
+    await run(conn, client)
+
+    assert [i["raw_item_id"] for i in prompt_items(client.requests[0])] == [newer, older]
+
+
+async def test_the_reserve_is_left_unspent(conn: Connection, raw: RawItems) -> None:
+    raw.many(30)
+
+    def costly(request: LLMRequest) -> Completion:
+        return Completion(answer_all()(request), input_tokens=900, output_tokens=200)
+
+    client = FakeLLMClient([costly] * 3)
+    tokens = budget(limit=5_000)
+
+    report = await run(conn, client, tokens=tokens, reserve=3_000)
+
+    # 1,100 a call: after two, only the reserve and less is left.
+    assert len(client.requests) == 2
+    assert report.budget_exhausted
+    assert report.written == 2 * BATCH_SIZE
+    assert tokens.limit - tokens.used >= 2_000
 
 
 async def test_the_token_cap_stops_the_run_and_keeps_what_was_paid_for(

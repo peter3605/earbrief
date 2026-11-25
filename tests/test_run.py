@@ -30,9 +30,10 @@ import httpx
 import pytest
 from sqlalchemy import Connection, text
 
+from earbrief.guards import SpendConfig
 from earbrief.llm import OfflineLLMClient, TokenBudget
 from earbrief.local import LocalConfig
-from earbrief.normalize import NormalizeConfig
+from earbrief.normalize import NormalizeConfig, prompt_items
 from earbrief.publish import PublishConfig, chapters, load_segments
 from earbrief.rank import MAX_PER_SOURCE
 from earbrief.run import RESPONDERS, main, outcome
@@ -74,9 +75,14 @@ def config(tmp_path: Path) -> PipelineConfig:
     )
 
 
-def rss(stories: int, day: dt.date = DAY) -> bytes:
-    """A feed of ``stories`` distinct items, all inside ``day``'s window."""
+def rss(stories: int, day: dt.date = DAY, *, backlog: int = 0) -> bytes:
+    """A feed of ``stories`` distinct items, all inside ``day``'s window.
+
+    ``backlog`` appends that many more, published weeks before the window. They
+    come after the stories in the feed, so ingest gives them the higher ids.
+    """
     noon = dt.datetime.combine(day, dt.time(12), dt.UTC)
+    old = noon - dt.timedelta(days=30)
     items = "".join(
         f"""
         <item>
@@ -87,6 +93,16 @@ def rss(stories: int, day: dt.date = DAY) -> bytes:
           <pubDate>{format_datetime(noon - dt.timedelta(minutes=n))}</pubDate>
         </item>"""
         for n in range(stories)
+    ) + "".join(
+        f"""
+        <item>
+          <title>Archive item {n}</title>
+          <link>https://example.invalid/run/archive/{n}</link>
+          <guid>archive-{n}</guid>
+          <description>Archive item {n}, from weeks ago. Nobody needs it today.</description>
+          <pubDate>{format_datetime(old - dt.timedelta(hours=n))}</pubDate>
+        </item>"""
+        for n in range(backlog)
     )
     return f"""<?xml version="1.0"?>
 <rss version="2.0"><channel><title>Run test</title>
@@ -170,8 +186,10 @@ async def run(
     tts_client: FakeTTSClient | None = None,
     day: dt.date = DAY,
     local: dict[str, tuple[int, bytes]] | None = None,
+    backlog: int = 0,
+    tokens: TokenBudget | None = None,
 ) -> Run:
-    feed = Feed(rss(stories, day), local)
+    feed = Feed(rss(stories, day, backlog=backlog), local)
     llm = OfflineLLMClient(RESPONDERS)
     tts_client = tts_client or FakeTTSClient()
     async with feed.client() as http:
@@ -183,7 +201,7 @@ async def run(
             http=http,
             sources=[SOURCE],
             config=config,
-            tokens=TokenBudget(limit=10_000_000),
+            tokens=tokens or TokenBudget(limit=10_000_000),
             characters=CharacterBudget(limit=10_000_000),
             checkpoint=checkpoints,
         )
@@ -340,6 +358,72 @@ async def test_a_day_with_nothing_eligible_fails_and_keeps_the_failure(
     assert raised.value.stage == "script"
     assert raised.value.result.stages_run == ["ingest", "normalize", "cluster"]
     assert [e["status"] for e in episodes(conn)] == ["failed"]
+
+
+async def test_a_backlog_cannot_starve_the_window_or_the_script(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    """EAR-B24: the box's first run normalized old backlog and had no script.
+
+    Two hundred archive items, ingested after the day's six stories (so with
+    higher ids), would cost about 34,000 tokens to normalize. The cap is 15,000.
+    The day's stories go first all the same, and the script still gets its
+    reserve.
+    """
+    config = replace(config, script_reserve_tokens=8_000)
+    tokens = TokenBudget(limit=15_000)
+
+    done = await run(conn, config, Checkpoints(conn), backlog=200, tokens=tokens)
+
+    raw = {r.id: r.raw_title for r in conn.execute(text("SELECT id, raw_title FROM raw_items"))}
+    in_window = {i for i, title in raw.items() if not title.startswith("Archive item")}
+    assert len(in_window) == 6
+    assert min(raw.keys() - in_window) > max(in_window), "the backlog must have the higher ids"
+
+    sent = [
+        item["raw_item_id"]
+        for request in done.llm.requests
+        if request.task == "normalize"
+        for item in prompt_items(request)
+    ]
+    assert set(sent[: len(in_window)]) == in_window
+    assert done.result.normalize is not None and done.result.normalize.budget_exhausted
+    assert len(set(sent) - in_window) < 200, "the cap must stop normalize short of the backlog"
+
+    assert "script" in done.result.stages_run
+    assert done.result.script is not None and done.result.script.picked == MAX_PER_SOURCE
+    assert [e["status"] for e in episodes(conn)] == ["published"]
+    assert tokens.used <= tokens.limit
+
+
+async def test_a_backlog_cannot_spend_the_day_past_the_script_and_tts(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    """The box's spend cap binds before its token cap; the same backlog must not trip it.
+
+    Priced at 1,000 cents a million tokens, normalizing the whole backlog would
+    cost about 34 cents against a 25 cent cap, and the run would stop at
+    ``stage=spend_cap`` before the script. Normalize stops while the cap still
+    fits the reserve instead.
+    """
+    config = replace(
+        config,
+        spend=SpendConfig(
+            cap_cents=25,
+            cents_per_million_tokens=1_000,
+            cents_per_thousand_characters=1,
+            normalize_tokens=1_000,
+            script_tokens=3_000,
+        ),
+        script_reserve_tokens=8_000,
+        tts_reserve_characters=3_000,
+    )
+
+    done = await run(conn, config, Checkpoints(conn), backlog=200)
+
+    assert done.result.normalize is not None and done.result.normalize.budget_exhausted
+    assert done.result.stages_run[-3:] == ["script", "tts", "publish"]
+    assert [e["status"] for e in episodes(conn)] == ["published"]
 
 
 # ── Sources ────────────────────────────────────────────────────────────────

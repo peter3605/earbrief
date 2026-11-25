@@ -138,42 +138,39 @@ PRs are merged. `BOX` below is `$(terraform output -raw box_instance_id)`.
 
 ### The first morning
 
-The box's database starts empty, so its first run has to normalize every item
-the sources currently carry. On 2026-11-22 that was 2,131 items, and the run
-failed with the default limits:
+The box's database starts empty, so its first run finds every item the sources
+currently carry. On 2026-11-22 that was 2,131 items. Normalize took them in
+ingest order, spent the whole `LLM_TOKEN_CAP` (400,000 tokens) on old backlog,
+and left the script nothing: `script: token cap reached ... no script`,
+`status=failed stage=script`. Those tokens were also past the day's spend cap.
 
-- **The token cap stops it first.** Normalize used the run's whole
-  `LLM_TOKEN_CAP` (400,000 tokens) on 1,254 items, then stopped early. It takes
-  items newest *id* first, which is ingest order, not publication time
-  (EAR-B24), so most of the episode's 48-hour window was still unnormalized:
-  one eligible story. The script stage then had no tokens left:
-  `script: token cap reached ... no script`, `status=failed stage=script`,
-  plus an ntfy push.
-- **The spend cap is already over.** Those 400,000 tokens price at ~80 cents
-  (`LLM_CENTS_PER_MILLION_TOKENS=200`), past the default
-  `DAILY_SPEND_CAP_CENTS` (33). A second run of the same day stops at
-  `stage=spend_cap` before it starts the script.
+Since EAR-B24 the run normalizes the episode's 48-hour window first, newest
+first, and stops while the token cap still has `SCRIPT_TOKEN_RESERVE` (50,000)
+left and the day's spend cap still fits that plus `TTS_CHARACTER_RESERVE`
+(8,000 characters): about 17 cents of the 33 at the box's rates. A first run, or the morning after an outage, publishes
+with the normal limits and logs `normalize: ... stopping early`. The backlog it
+skips is older than the window, so no later episode would use it either.
 
-Normalized items are kept, and a run resumes where the last one stopped. So
-prime the box once by hand, with both limits raised for that one run only:
+Priming by hand is no longer needed. If a backlog ever has to be normalized in
+full, run normalize on its own with the limits raised for that run only. The
+command keeps no reserve:
 
 ```sh
 systemd-run --unit=earbrief-prime --collect runuser -u earbrief -- \
   env HOME=/opt/earbrief DOCKER_CONFIG=/opt/earbrief/.docker \
   docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs \
-  run --rm --no-TTY -e LLM_TOKEN_CAP=1200000 -e DAILY_SPEND_CAP_CENTS=300 worker
-journalctl -u earbrief-prime -f -o cat     # ends with status=published
+  run --rm --no-TTY -e LLM_TOKEN_CAP=1200000 worker python -m earbrief.normalize
+journalctl -u earbrief-prime -f -o cat
 ```
 
-On 2026-11-22 the backlog cost about 710,000 tokens and 6,650 TTS characters
-over two runs, about $1.50 at the configured rates. `systemd-run` keeps the
-run off the SSM session, which would time out before the backlog is done. It is not `earbrief-job@run`, so it publishes no `JobFailed` metric
-and cannot trip the alarms. The timers keep the normal limits.
+`systemd-run` keeps the run off the SSM session, which would time out first.
+It is not `earbrief-job@run`, so it publishes no `JobFailed` metric and cannot
+trip the alarms.
 
 **The episode date is the UTC date.** A run started after 19:00 ET (20:00 in
 summer) makes the *next* morning's episode and spends against that day's cap,
 so the 05:00 run that follows finds it already published and does nothing.
-To see the first full morning, prime before 19:00 ET, or count the morning
+To see the first full morning, run before 19:00 ET, or count the morning
 after next as the first real one.
 
 ## Day to day

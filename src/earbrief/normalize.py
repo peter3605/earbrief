@@ -22,8 +22,17 @@ invents.
 
 Three choices here are about running on a small shared box:
 
-- **Newest first, a page at a time.** The day's backlog is never held in memory.
-  When the token cap stops a run early, today's news is what got normalized.
+- **The episode's window first, then newest first, a page at a time.** Given
+  the episode's 48-hour window, every item published inside it is normalized
+  before any item outside it, newest publication first. Ingest order is no
+  guide: a source added after an outage brings weeks of backlog with the
+  highest ids. The backlog is never held in memory, and when the token cap
+  stops a run early, today's news is what got normalized.
+- **A reserve is kept for the stages after it.** The pipeline passes
+  ``reserve``, and normalize stops while that many tokens of the cap are still
+  unspent. It also passes ``can_spend``, which says whether the day's spend cap
+  still fits the script and the episode's audio. So a backlog can cost the
+  episode some old items but never its script.
 - **Items are written from the cache in SQL**, so a 1536-float vector is never
   read back into Python.
 - **The caller owns the transaction**, as with ingest. ``on_batch`` is the hook
@@ -34,6 +43,7 @@ Three choices here are about running on a small shared box:
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import html
 import json
 import logging
@@ -46,7 +56,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import anyio
-from sqlalchemy import Connection, create_engine, text
+from sqlalchemy import Connection, TextClause, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
@@ -301,24 +311,40 @@ def prompt_items(request: LLMRequest) -> list[dict[str, Any]]:
 
 # ── Database ───────────────────────────────────────────────────────────────
 
-# Newest first, keyset-paged. Skips rows already normalized under this
-# model_version and rows whose text the model has already been rejected on.
-_SELECT_CANDIDATES = text("""
-    SELECT r.id AS raw_item_id, s.name AS source, r.raw_title AS title,
-           r.raw_body AS body, r.content_hash
-    FROM raw_items r
-    JOIN sources s ON s.id = r.source_id
-    LEFT JOIN items i ON i.raw_item_id = r.id
-    WHERE r.id < :before
-      AND (i.id IS NULL OR i.model_version <> :mv)
-      AND NOT EXISTS (
-            SELECT 1 FROM normalize_cache c
-            WHERE c.content_hash = r.content_hash
-              AND c.model_version = :mv
-              AND c.extraction IS NULL)
-    ORDER BY r.id DESC
-    LIMIT :page
-""")
+# What clustering calls an item's time: when it was published, or when it was
+# fetched if the feed gave no date. NOT NULL, because fetched_at is.
+_SEEN_AT = "COALESCE(r.published_at, r.fetched_at)"
+_IN_WINDOW = f"({_SEEN_AT} >= :start AND {_SEEN_AT} < :end)"
+
+#: The phases of one run: the episode's window, then everything else. Without
+#: a window there is one phase over every row.
+_PHASES = {"window": _IN_WINDOW, "rest": f"NOT {_IN_WINDOW}", "all": "TRUE"}
+
+
+def _select_candidates(phase: str) -> TextClause:
+    """Newest first by publication time, keyset-paged on (seen_at, id).
+
+    Skips rows already normalized under this model_version and rows whose text
+    the model has already been rejected on.
+    """
+    return text(f"""
+        SELECT r.id AS raw_item_id, s.name AS source, r.raw_title AS title,
+               r.raw_body AS body, r.content_hash, {_SEEN_AT} AS seen_at
+        FROM raw_items r
+        JOIN sources s ON s.id = r.source_id
+        LEFT JOIN items i ON i.raw_item_id = r.id
+        WHERE ({_SEEN_AT}, r.id) < (:before_at, :before_id)
+          AND {_PHASES[phase]}
+          AND (i.id IS NULL OR i.model_version <> :mv)
+          AND NOT EXISTS (
+                SELECT 1 FROM normalize_cache c
+                WHERE c.content_hash = r.content_hash
+                  AND c.model_version = :mv
+                  AND c.extraction IS NULL)
+        ORDER BY {_SEEN_AT} DESC, r.id DESC
+        LIMIT :page
+    """)
+
 
 _SELECT_CACHED = text("""
     SELECT extraction IS NOT NULL AS accepted FROM normalize_cache
@@ -359,19 +385,33 @@ _WRITE_ITEM = text("""
 """)
 
 
-def _candidates(conn: Connection, mv: str) -> Iterator[Candidate]:
-    before = 2**63 - 1
-    while True:
-        rows = (
-            conn.execute(_SELECT_CANDIDATES, {"before": before, "mv": mv, "page": PAGE_SIZE})
-            .mappings()
-            .all()
-        )
-        if not rows:
-            return
-        for row in rows:
-            yield Candidate(**row)
-        before = rows[-1]["raw_item_id"]
+#: The keyset's starting point: later than any item's time.
+_FAR_FUTURE = dt.datetime(9999, 1, 1, tzinfo=dt.UTC)
+
+
+def _candidates(
+    conn: Connection, mv: str, window: tuple[dt.datetime, dt.datetime] | None
+) -> Iterator[Candidate]:
+    phases = ("window", "rest") if window else ("all",)
+    start, end = window or (None, None)
+    for phase in phases:
+        query = _select_candidates(phase)
+        before_at, before_id = _FAR_FUTURE, 2**63 - 1
+        while True:
+            params = {
+                "before_at": before_at,
+                "before_id": before_id,
+                "start": start,
+                "end": end,
+                "mv": mv,
+                "page": PAGE_SIZE,
+            }
+            rows = conn.execute(query, params).mappings().all()
+            if not rows:
+                break
+            for row in rows:
+                yield Candidate(**{k: v for k, v in row.items() if k != "seen_at"})
+            before_at, before_id = rows[-1]["seen_at"], rows[-1]["raw_item_id"]
 
 
 def _vector_literal(vector: Sequence[float]) -> str:
@@ -389,11 +429,17 @@ class _Run:
         config: NormalizeConfig,
         budget: TokenBudget,
         on_batch: Callable[[], None] | None,
+        window: tuple[dt.datetime, dt.datetime] | None = None,
+        reserve: int = 0,
+        can_spend: Callable[[], bool] | None = None,
     ) -> None:
         self.conn = conn
         self.client = client
         self.config = config
         self.budget = budget
+        self.window = window
+        self.reserve = reserve
+        self.can_spend = can_spend or (lambda: True)
         self.on_batch = on_batch or (lambda: None)
         self.mv = config.model_version
         self.report = NormalizeReport()
@@ -406,8 +452,22 @@ class _Run:
             )
         self.report.written += len(candidates)
 
+    def stop_reason(self) -> str | None:
+        """Why no further call may be made, or None while one may."""
+        used, limit = self.budget.used, self.budget.limit
+        if used >= limit - self.reserve:
+            return f"token cap reached: {used} of {limit} used, {self.reserve} kept for the script"
+        if not self.can_spend():
+            return "daily spend cap reached: the rest is kept for the script and TTS"
+        return None
+
+    def check(self) -> None:
+        reason = self.stop_reason()
+        if reason is not None:
+            raise BudgetExhaustedError(reason)
+
     async def ask(self, batch: Sequence[Candidate]) -> dict[int, dict[str, Any]]:
-        self.budget.check()
+        self.check()
         completion = await self.client.complete(
             LLMRequest(
                 model=self.config.model,
@@ -441,7 +501,7 @@ class _Run:
         valid = await self.ask(heads)
         missing = [c for c in heads if c.raw_item_id not in valid]
         retried = False
-        if missing and not self.budget.exhausted:
+        if missing and self.stop_reason() is None:
             log.info("normalize: retrying %d invalid entries", len(missing))
             valid |= await self.ask(missing)
             retried = True
@@ -504,7 +564,7 @@ class _Run:
         pending: dict[str, list[Candidate]] = {}
         page_hits: list[Candidate] = []
         try:
-            for candidate in _candidates(self.conn, self.mv):
+            for candidate in _candidates(self.conn, self.mv, self.window):
                 if limit is not None and self.report.considered >= limit:
                     break
                 self.report.considered += 1
@@ -556,13 +616,21 @@ async def normalize(
     budget: TokenBudget,
     limit: int | None = None,
     on_batch: Callable[[], None] | None = None,
+    window: tuple[dt.datetime, dt.datetime] | None = None,
+    reserve: int = 0,
+    can_spend: Callable[[], bool] | None = None,
 ) -> NormalizeReport:
-    """Normalize up to ``limit`` raw items, newest first.
+    """Normalize up to ``limit`` raw items, newest publication first.
+
+    With ``window`` (the episode's, from :func:`earbrief.script.window`), every
+    item inside it comes before any item outside it. ``reserve`` tokens of the
+    budget are left unspent for the stages after this one, and the stage stops
+    as soon as ``can_spend`` returns False.
 
     Opens no transaction of its own (the caller owns it). ``on_batch`` runs
     after each batch is written, and the command passes ``conn.commit``.
     """
-    return await _Run(conn, client, config, budget, on_batch).run(limit)
+    return await _Run(conn, client, config, budget, on_batch, window, reserve, can_spend).run(limit)
 
 
 # ── Offline responder (LLM_PROVIDER=fake) ──────────────────────────────────
