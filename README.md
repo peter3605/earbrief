@@ -136,9 +136,16 @@ earbrief.peterho.dev first, EAR-16):
    `umask 077 && openssl rand -base64 32 | tr -d '\n' > /tmp/email-in-secret`
 2. Store it for the box:
    `AWS_PROFILE=apps-admin aws ssm put-parameter --name /earbrief/EMAIL_IN_SECRET --type SecureString --value file:///tmp/email-in-secret`.
-   The web container's env must carry it as `EMAIL_IN_SECRET` (redeploy web).
-3. Load the allowlist into the production database: `python -m earbrief.sources sync`
-   (adds `Forwarded newsletters`).
+   Then redeploy, so `deploy.sh` renders it into `/opt/earbrief/.env` with
+   the other `/earbrief/*` parameters (the web container reads that file):
+   `gh workflow run image.yml --ref main && gh run watch`. Until it is there,
+   `POST /email-in` answers 404 and the Worker bounces every message.
+3. Load the allowlist into the production database, so the `Forwarded
+   newsletters` source exists before the first message (without it
+   `/email-in` answers 503). The 05:00 run syncs it anyway; this is only so
+   today's test works. Over `aws ssm start-session --target "$BOX"`:
+   `cd /opt/earbrief && sudo -u earbrief docker compose -f docker-compose.box.yml --profile oneshot run --rm oneshot python -m earbrief.sources sync`
+   (prints `inserted  Forwarded newsletters`).
 4. Deploy the Worker with its two secrets:
    `cd email-worker && npx wrangler@4 login && npx wrangler@4 deploy`,
    `npx wrangler@4 secret put EMAIL_IN_SECRET < /tmp/email-in-secret`, and
