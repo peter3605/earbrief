@@ -121,6 +121,9 @@ def test_spending_exactly_the_cap_is_allowed() -> None:
     guard.check("script", tokens=10)
     with pytest.raises(SpendCapExceededError):
         guard.check("script", tokens=11)
+    # The same line, asked without raising, gates the script stage's backfill.
+    assert guard.allows(tokens=10)
+    assert not guard.allows(tokens=11)
 
 
 async def test_an_ordinary_day_fits_the_default_cap_and_records_its_cost(

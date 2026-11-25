@@ -49,4 +49,10 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers --strict-config"
+# The live script regression tests call a paid model, so the default run (and
+# CI) leaves them out and replays recorded replies instead;
+# `pytest -m script_regression` runs only the live ones, locally (EAR-B5).
+addopts = "-q --strict-markers --strict-config -m 'not script_regression'"
+markers = [
+    "script_regression: live-model script checks on tests/fixtures/frozen (opt in with -m)",
+]

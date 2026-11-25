@@ -61,7 +61,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.grounding import WORDS_PER_SECOND
 
 log = logging.getLogger(__name__)
@@ -636,7 +636,7 @@ async def _main(episode_date: dt.date) -> int:
                 return 1
             conn.commit()
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     print(_summary(report, budget))
     print(f"audio in {config.segment_dir(report.episode_id or 0)}")

@@ -300,6 +300,51 @@ async def test_a_recorded_live_reply_is_accepted_whole(conn: Connection, raw: Ra
     assert outage["importance"] == 4
 
 
+async def test_a_quiz_is_written_as_not_news(conn: Connection, raw: RawItems) -> None:
+    """EAR-B19: the closed ``not_news`` value survives validation and the items CHECK."""
+    quiz, news = raw.many(2)
+
+    def reply(request: LLMRequest) -> str:
+        return json.dumps({"items": [
+            valid_entry(quiz, title="Quiz to identify Formula 1 tracks from single images",
+                        event_type="quiz", claim_type="not_news", importance=1),
+            valid_entry(news),
+        ]})  # fmt: skip
+
+    report = await run(conn, FakeLLMClient([reply]))
+
+    rows = items(conn)
+    assert rows[quiz]["claim_type"] == "not_news"
+    assert rows[news]["claim_type"] == "reported_fact"
+    assert report.rejected_ids == []
+
+
+async def test_a_recorded_live_reply_marks_quizzes_not_news(
+    conn: Connection, raw: RawItems
+) -> None:
+    """A real gpt-4.1-mini reply under prompt n2 (EAR-B19).
+
+    The batch was Formula 1's "QUIZ: Can you identify these F1 tracks from just
+    one picture?" and BBC Sport's "Who am I? Plus today's other quizzes" between
+    a Starship launch and a golf result.
+    """
+    rows = raw.many(4)
+    recorded = (FIXTURES / "live_reply_gpt-4.1-mini_quizzes.txt").read_text()
+
+    def replay(request: LLMRequest) -> str:
+        ids = [item["raw_item_id"] for item in prompt_items(request)]
+        return re.sub(r'"#(\d+)"', lambda m: str(ids[int(m.group(1))]), recorded)
+
+    report = await run(conn, FakeLLMClient([replay]))
+
+    written = items(conn)
+    assert report.rejected_ids == []
+    # Newest first: "#0" is the newest row.
+    newest_first = rows[::-1]
+    claim_types = [written[i]["claim_type"] for i in newest_first]
+    assert claim_types == ["reported_fact", "not_news", "reported_fact", "not_news"]
+
+
 async def test_the_same_text_from_two_sources_costs_one_extraction(
     conn: Connection, raw: RawItems, new_source: NewSource
 ) -> None:
@@ -429,6 +474,17 @@ async def test_the_offline_client_runs_the_stage_end_to_end(
 )
 def test_validate_entry_rejects(overrides: dict[str, Any]) -> None:
     assert validate_entry(valid_entry(1, **overrides)) is None
+
+
+@pytest.mark.parametrize("claim_type", ["feature", "quiz", "not news", "listicle", None])
+def test_validate_entry_rejects_a_claim_type_outside_the_closed_set(claim_type: Any) -> None:
+    assert validate_entry(valid_entry(1, claim_type=claim_type)) is None
+
+
+def test_the_prompt_defines_not_news_for_quizzes_puzzles_and_listicles() -> None:
+    assert "speculation|not_news" in SYSTEM_PROMPT
+    for kind in ("quiz", "puzzle", "listicle", '"guess the ..."'):
+        assert kind in SYSTEM_PROMPT
 
 
 def test_validate_entry_trims_and_normalizes_an_empty_citation() -> None:

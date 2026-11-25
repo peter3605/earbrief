@@ -42,7 +42,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.script import window
 
 log = logging.getLogger(__name__)
@@ -265,7 +265,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         with engine.begin() as conn:
             report = cluster(conn, episode_date=args.date, config=ClusterConfig.from_env())
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     finally:
         engine.dispose()

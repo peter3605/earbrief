@@ -34,7 +34,8 @@ from earbrief.llm import OfflineLLMClient, TokenBudget
 from earbrief.local import LocalConfig
 from earbrief.normalize import NormalizeConfig
 from earbrief.publish import PublishConfig, chapters, load_segments
-from earbrief.run import RESPONDERS, main
+from earbrief.rank import MAX_PER_SOURCE
+from earbrief.run import RESPONDERS, main, outcome
 from earbrief.sources import SourceSpec
 from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
 from earbrief.worker import PipelineConfig, PipelineError, PipelineResult, run_pipeline
@@ -217,7 +218,8 @@ async def test_a_run_takes_the_feed_to_a_published_episode(
     assert episode["audio_url"] == f"/audio/{episode['id']}.mp3"
     assert first.result.publish is not None
     assert first.result.publish.path == config.publish.episode_path(episode["id"])
-    assert first.result.script is not None and first.result.script.picked == 6
+    # One feed, so the per-source cap holds its six stories to three.
+    assert first.result.script is not None and first.result.script.picked == MAX_PER_SOURCE
 
 
 async def test_two_runs_make_one_episode_and_the_same_audio(
@@ -399,7 +401,7 @@ async def test_a_published_episode_has_traffic_and_weather_after_the_open(
     assert kinds[-1] == "signoff"
     # It takes no ranked slot: every story picked still has its segment.
     assert done.result.script is not None
-    assert kinds.count("story") == done.result.script.picked == 6
+    assert kinds.count("story") == done.result.script.picked == MAX_PER_SOURCE
     (local,) = [r for r in rows if r["kind"] == "local"]
     assert local["story_id"] is None
     assert "high of 52 degrees" in local["script_text"]
@@ -497,3 +499,22 @@ def test_a_dry_run_fails_when_the_database_is_unreachable(
 
     assert main(["--dry-run"]) == 1
     assert "cannot reach" in capsys.readouterr().err
+
+
+def test_a_run_ends_on_its_outcome_line() -> None:
+    assert outcome(None) == "status=published"
+    assert outcome("tts") == "status=failed stage=tts"
+
+
+def test_a_run_that_cannot_reach_the_database_says_so_without_the_password(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "fake")
+    monkeypatch.setenv("TTS_PROVIDER", "fake")
+    monkeypatch.setenv("DATABASE_URL", "postgres://earbrief:s3cret-pw@127.0.0.1:9/earbrief")
+
+    assert main(["--date", DAY.isoformat()]) == 1
+    err = capsys.readouterr().err
+    assert "cannot reach" in err
+    assert "s3cret-pw" not in err
+    assert err.strip().splitlines()[-1] == "status=failed stage=database"

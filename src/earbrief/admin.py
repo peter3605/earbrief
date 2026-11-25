@@ -25,7 +25,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief import feed_tokens
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 
 #: Opens the transaction a command runs in. Tests hand in their rolled-back one.
 Transaction = Callable[[], AbstractContextManager[Connection]]
@@ -47,7 +47,7 @@ def rotate_feed_token(begin: Transaction, now: dt.datetime) -> int:
         with begin() as conn:
             rotation = feed_tokens.rotate(conn, env_token, now)
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
     except feed_tokens.UnknownCurrentTokenError as exc:
         print(exc, file=sys.stderr)

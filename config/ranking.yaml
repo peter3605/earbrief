@@ -12,7 +12,11 @@ weights:
 
 mmr_lambda: 0.7
 
-# Fill story slots until the estimate reaches SCRIPT_LENGTH_S. Segments are
-# 45-90 seconds, and the budget is what the model writes to.
-seconds_per_story: 55
-open_signoff_seconds: 25
+# Fill story slots until the estimate reaches SCRIPT_LENGTH_S. Sized from real
+# audio, not the model's est_seconds (which runs 15-20 s high): grounding rejects
+# a segment under 133 words, so gpt-4.1 writes 140-195 and tts-1 reads a story in
+# 57-71 s (mean 65) and the open plus signoff in 15-20 s. At these numbers a
+# 420 s budget picks six stories and lands near 410 s; at 55/25 it picked seven
+# and ran 472 s (EAR-B17).
+seconds_per_story: 65
+open_signoff_seconds: 20

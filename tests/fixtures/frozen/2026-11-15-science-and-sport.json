@@ -1,0 +1,114 @@
+{
+  "description": "A full day: five stories. Two cite a journal (Cell Reports Sustainability, Science), two are sport results with ordinals and rankings, and one is a journalist's opinion.",
+  "episode_date": "2026-11-15",
+  "yesterday": [],
+  "stories": [
+    {
+      "story_id": 1,
+      "title": "COVID-19 lockdowns reduced global wildfire activity",
+      "summary": "A study published in Cell Reports Sustainability found that lower human activity during the 2020 COVID-19 lockdowns generally decreased wildfire occurrences globally. Human factors greatly influence wildfire risks, and the reduced activity had a net effect of lowering average fire activity compared to other years.",
+      "entities": [
+        {
+          "name": "Chinese Academy of Sciences",
+          "type": "org"
+        },
+        {
+          "name": "Jianghao Wang",
+          "type": "person"
+        },
+        {
+          "name": "COVID-19 pandemic",
+          "type": "event"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "Ars Technica",
+      "cites_source": "Cell Reports Sustainability",
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 2,
+      "title": "James Webb telescope finds ancient water and carbon dioxide ice around Beta Pictoris",
+      "summary": "Astronomers using the James Webb Space Telescope detected water and carbon dioxide ice in the debris disk surrounding the young star Beta Pictoris. The ice composition resembles that of Solar System comets, suggesting common ingredients for forming water-rich planets around young stars.",
+      "entities": [
+        {
+          "name": "James Webb Space Telescope",
+          "type": "product"
+        },
+        {
+          "name": "Beta Pictoris",
+          "type": "place"
+        },
+        {
+          "name": "Sarah Betti",
+          "type": "person"
+        },
+        {
+          "name": "Space Telescope Science Institute",
+          "type": "org"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "Ars Technica",
+      "cites_source": "Science",
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 3,
+      "title": "Rory McIlroy wins eighth Race to Dubai title",
+      "summary": "Rory McIlroy finished second at the DP World Tour Championship, securing his eighth Race to Dubai title, equaling the record. He finished ahead of Eugenio Chacarra in the final standings.",
+      "entities": [
+        {
+          "name": "Rory McIlroy",
+          "type": "person"
+        },
+        {
+          "name": "Eugenio Chacarra",
+          "type": "person"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "BBC Sport Golf",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 4,
+      "title": "Elina Svitolina defeats Aryna Sabalenka at WTA Finals",
+      "summary": "Elina Svitolina beat Aryna Sabalenka to end Sabalenka's season and claim a place in the WTA Finals knockout stage. Sabalenka is a former world number one.",
+      "entities": [
+        {
+          "name": "Elina Svitolina",
+          "type": "person"
+        },
+        {
+          "name": "Aryna Sabalenka",
+          "type": "person"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "BBC Sport Tennis",
+      "cites_source": null,
+      "independent_source_count": 1
+    },
+    {
+      "story_id": 5,
+      "title": "Journalist David Tremayne recalls Ron Dennis ten years after F1 departure",
+      "summary": "David Tremayne, an F1 Hall of Fame journalist, reflected on Ron Dennis’s decade-long absence from Formula 1. He remembered Dennis’s contributions and success in the sport.",
+      "entities": [
+        {
+          "name": "David Tremayne",
+          "type": "person"
+        },
+        {
+          "name": "Ron Dennis",
+          "type": "person"
+        }
+      ],
+      "claim_type": "opinion",
+      "source": "Formula 1",
+      "cites_source": null,
+      "independent_source_count": 1
+    }
+  ]
+}

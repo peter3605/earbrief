@@ -7,6 +7,7 @@ because those ids are created by the stage and cannot be known in advance.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 from collections.abc import Callable
@@ -22,6 +23,8 @@ from earbrief.cluster import cluster
 from earbrief.grounding import MIN_BUDGET_SECONDS, spoken_seconds
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import (
+    FALLBACK_OPEN,
+    MAX_BACKFILL_ROUNDS,
     MAX_SEGMENT_SECONDS,
     MAX_SEGMENTS,
     MIN_SEGMENT_SECONDS,
@@ -45,6 +48,11 @@ DAY = dt.date(2026, 11, 8)
 NOON = dt.datetime(2026, 11, 8, 12, tzinfo=dt.UTC)
 VOICE = Path(__file__).resolve().parents[1] / "prompts" / "voice.md"
 CONFIG = ScriptConfig(model="large", length_budget_s=420, voice_path=VOICE)
+#: What the default 420 s budget selects at config/ranking.yaml's 65 s a story
+#: and 20 s of open and signoff. Seven ran 112% of the budget on 2026-11-15.
+STORIES_AT_420 = 6
+#: A budget with room for MAX_SEGMENTS stories, for tests that need all seven.
+SEVEN_SLOTS = dataclasses.replace(CONFIG, length_budget_s=500)
 
 TOPICS = [
     "Senate passes transit funding bill",
@@ -61,11 +69,15 @@ TOPICS = [
 
 
 class Items:
-    """Inserts normalized items (with their raw rows) for one source."""
+    """Inserts normalized items (with their raw rows), taking the sources in turn.
 
-    def __init__(self, conn: Connection, source_id: int) -> None:
+    One source is the usual case. Give several where a test needs more stories
+    than one source may fill (:data:`earbrief.rank.MAX_PER_SOURCE`).
+    """
+
+    def __init__(self, conn: Connection, source_id: int, *more: int) -> None:
         self.conn = conn
-        self.source_id = source_id
+        self.source_ids = (source_id, *more)
         self.n = 0
 
     def add(
@@ -88,7 +100,7 @@ class Items:
                 RETURNING id
             """),
             {
-                "source_id": self.source_id,
+                "source_id": self.source_ids[(self.n - 1) % len(self.source_ids)],
                 "ext": f"ext-{self.n}",
                 "url": f"https://example.invalid/{self.n}",
                 "published_at": published_at,
@@ -125,8 +137,15 @@ class Items:
 
 @pytest.fixture
 def items(conn: Connection, new_source: NewSource) -> Items:
-    # Above the single-source threshold, so these tests are about the script stage.
-    return Items(conn, new_source("Guardian", source_class="outlet", trust_score=0.9))
+    # Above the single-source threshold, so these tests are about the script stage,
+    # and four outlets in turn, so no ten stories hit the per-source cap.
+    return Items(
+        conn,
+        *(
+            new_source(name, source_class="outlet", trust_score=0.9)
+            for name in ("Guardian", "BBC", "NPR", "PBS")
+        ),
+    )
 
 
 def story_ids(request: LLMRequest) -> list[int]:
@@ -150,6 +169,8 @@ def full_length(text: str) -> str:
 def grounded(story: dict[str, Any]) -> dict[str, Any]:
     """A segment that passes grounding: it says only what its story says, at full length."""
     body = f"{story['title']}. {story['summary']} That is from {story['source']}."
+    if story.get("cites_source"):
+        body += f" It cites {story['cites_source']}."
     return segment(story["story_id"], text=full_length(body))
 
 
@@ -170,6 +191,26 @@ def answer(
     return reply
 
 
+def reframed(request: LLMRequest) -> str:
+    """A reframing reply: the written segments as given, and an open naming every story sent."""
+    payload = prompt_payload(request)
+    assert "written" in payload, "expected a reframing call"
+    return json.dumps(
+        {
+            "open": "Today: " + "; ".join(s["title"] for s in payload["stories"]) + ".",
+            "segments": [
+                segment(
+                    w["story_id"],
+                    text=w["text"],
+                    est_seconds=min(MAX_SEGMENT_SECONDS, spoken_seconds(w["text"])),
+                )
+                for w in payload["written"]
+            ],
+            "signoff": "That is all for today.",
+        }
+    )
+
+
 async def run(
     conn: Connection,
     client: FakeLLMClient | OfflineLLMClient,
@@ -177,15 +218,18 @@ async def run(
     date: dt.date = DAY,
     tokens: TokenBudget | None = None,
     report: ScriptReport | None = None,
+    config: ScriptConfig = CONFIG,
+    can_spend: Callable[[int], bool] | None = None,
 ) -> ScriptReport:
     cluster(conn, episode_date=date)
     return await script(
         conn,
         client,
         episode_date=date,
-        config=CONFIG,
+        config=config,
         budget=tokens or TokenBudget(limit=10_000_000),
         report=report,
+        can_spend=can_spend,
     )
 
 
@@ -233,9 +277,9 @@ async def test_writes_an_open_the_story_segments_and_a_signoff(
     assert report.completions == 1
 
 
-async def test_takes_the_top_seven_by_importance(conn: Connection, items: Items) -> None:
+async def test_takes_the_top_six_by_importance(conn: Connection, items: Items) -> None:
     low = items.many(3, importance=1)
-    high = items.many(7, importance=4)
+    high = items.many(STORIES_AT_420, importance=4)
 
     await run(conn, FakeLLMClient([answer()]))
 
@@ -436,11 +480,13 @@ async def test_an_out_of_range_segment_is_dropped_and_the_rest_kept(
         segs[1]["est_seconds"] = 120
         return segs
 
-    report = await run(conn, FakeLLMClient([answer(mangle)]))
+    report = await run(conn, FakeLLMClient([answer(mangle), reframed]), config=SEVEN_SLOTS)
 
     assert len([r for r in segments(conn) if r["kind"] == "story"]) == 5
     assert report.dropped_segments == 2
-    assert report.completions == 1
+    # No story left to backfill with, so only the reframing call follows.
+    assert report.completions == 2
+    assert report.backfill_calls == 0
 
 
 async def test_an_unusable_draft_is_retried_once(conn: Connection, items: Items) -> None:
@@ -525,11 +571,174 @@ async def test_the_offline_client_runs_the_stage_end_to_end(conn: Connection, it
 
     rows = segments(conn)
     stories = [r for r in rows if r["kind"] == "story"]
-    assert len(stories) == MAX_SEGMENTS
+    assert len(stories) == STORIES_AT_420
     assert rows[0]["kind"] == "open" and rows[-1]["kind"] == "signoff"
     assert "2026-11-08" in rows[0]["script_text"]
     assert all(MIN_SEGMENT_SECONDS <= r["est_seconds"] <= 90 for r in stories)
-    assert report.segments_written == MAX_SEGMENTS + 2
+    assert report.segments_written == STORIES_AT_420 + 2
+
+
+async def test_a_longer_budget_fills_all_seven_slots(conn: Connection, items: Items) -> None:
+    items.many(9)
+
+    report = await run(conn, OfflineLLMClient(RESPONDERS), config=SEVEN_SLOTS)
+
+    assert report.picked == MAX_SEGMENTS
+
+
+# ── Backfill ───────────────────────────────────────────────────────────────
+
+
+def spoil(*positions: int) -> Callable[[list[dict[str, Any]]], list[dict[str, Any]]]:
+    """Add an invented number, which grounding rejects, to the segments at ``positions``."""
+
+    def edit(segs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for position in positions:
+            segs[position]["text"] += " It cost 987654 dollars."
+        return segs
+
+    return edit
+
+
+def story_titles(conn: Connection) -> dict[int, str]:
+    rows = conn.execute(
+        text("SELECT st.id, i.title FROM stories st JOIN items i ON i.id = st.canonical_item_id")
+    )
+    return {story_id: title for story_id, title in rows}
+
+
+def aired_ids(conn: Connection) -> list[int]:
+    return [r["story_id"] for r in segments(conn) if r["kind"] == "story"]
+
+
+def payloads(client: FakeLLMClient) -> list[dict[str, Any]]:
+    return [prompt_payload(r) for r in client.requests]
+
+
+async def test_a_dropped_story_is_backfilled_and_the_open_names_only_aired_stories(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 2)
+    # The first story fails grounding in the draft and its regeneration.
+    client = FakeLLMClient([answer(spoil(0)), answer(spoil(0)), answer(), reframed])
+
+    report = await run(conn, client)
+
+    first, _, backfill, reframe = payloads(client)
+    sent = [s["story_id"] for s in first["stories"]]
+    dropped, replacement = sent[0], backfill["stories"][0]["story_id"]
+    assert [s["story_id"] for s in backfill["stories"]] == [replacement]
+    assert replacement not in sent
+    # The slot is refilled: six stories air, the replacement last.
+    assert aired_ids(conn) == [*sent[1:], replacement]
+    assert [s["story_id"] for s in reframe["stories"]] == aired_ids(conn)
+    assert [w["story_id"] for w in reframe["written"]] == aired_ids(conn)
+    titles = story_titles(conn)
+    opening = segments(conn)[0]["script_text"]
+    assert all(titles[i] in opening for i in aired_ids(conn))
+    assert titles[dropped] not in opening
+    assert report.grounding_dropped == 1
+    assert (report.backfill_calls, report.backfilled, report.reframed) == (1, 1, True)
+    assert report.completions == 4
+    assert report.segments_written == STORIES_AT_420 + 2
+
+
+async def test_a_replacement_that_fails_is_replaced_in_the_next_round(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 2)
+    client = FakeLLMClient(
+        [answer(spoil(0)), answer(spoil(0)), answer(spoil(0)), answer(), reframed]
+    )
+
+    report = await run(conn, client)
+
+    _, _, round1, round2, _ = payloads(client)
+    assert round1["stories"] != round2["stories"]
+    assert aired_ids(conn)[-1] == round2["stories"][0]["story_id"]
+    assert len(aired_ids(conn)) == STORIES_AT_420
+    assert (report.backfill_calls, report.backfilled, report.grounding_dropped) == (2, 1, 2)
+
+
+async def test_backfill_stops_after_its_rounds_and_airs_what_is_left(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 4)
+    bad = answer(spoil(0))
+    client = FakeLLMClient([bad, bad, *[bad] * MAX_BACKFILL_ROUNDS, reframed])
+
+    report = await run(conn, client)
+
+    assert len(aired_ids(conn)) == STORIES_AT_420 - 1
+    assert report.backfill_calls == MAX_BACKFILL_ROUNDS
+    assert report.backfilled == 0
+    assert report.reframed
+
+
+async def test_no_backfill_or_reframe_past_the_spend_cap(conn: Connection, items: Items) -> None:
+    items.many(STORIES_AT_420 + 2)
+    asked: list[int] = []
+
+    def can_spend(tokens: int) -> bool:
+        asked.append(tokens)
+        return False
+
+    def priced(request: LLMRequest) -> Completion:
+        return Completion(answer(spoil(0))(request), input_tokens=900, output_tokens=100)
+
+    report = await run(conn, FakeLLMClient([priced, priced]), can_spend=can_spend)
+
+    # Asked once for the backfill and once for the reframe, each at what one
+    # script call has cost so far.
+    assert asked == [1000, 1000]
+    assert report.completions == 2
+    assert len(aired_ids(conn)) == STORIES_AT_420 - 1
+    # The draft's open previewed the dropped story, so a fixed one airs instead.
+    assert segments(conn)[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+
+
+async def test_the_token_cap_ends_backfill_without_failing_the_episode(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 2)
+
+    def costly(request: LLMRequest) -> Completion:
+        return Completion(answer(spoil(0))(request), input_tokens=1)
+
+    # Room for the draft and its regeneration, and nothing after.
+    report = await run(conn, FakeLLMClient([costly, costly]), tokens=TokenBudget(limit=2))
+
+    assert report.completions == 2
+    assert report.backfill_calls == 0
+    assert len(aired_ids(conn)) == STORIES_AT_420 - 1
+    assert segments(conn)[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+    assert episode_status(conn) == "scripted"
+
+
+async def test_an_unusable_reframe_airs_the_fixed_open(conn: Connection, items: Items) -> None:
+    items.many(STORIES_AT_420)
+
+    await run(conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), "not json"]))
+
+    rows = segments(conn)
+    assert rows[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+    assert len(aired_ids(conn)) == STORIES_AT_420 - 1
+
+
+async def test_a_reframed_segment_that_fails_grounding_keeps_the_written_one(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420)
+
+    def spoiling_reframe(request: LLMRequest) -> str:
+        body = json.loads(reframed(request))
+        body["segments"][0]["text"] += " It cost 987654 dollars."
+        return json.dumps(body)
+
+    await run(conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), spoiling_reframe]))
+
+    assert not any("987654" in r["script_text"] for r in segments(conn))
+    assert segments(conn)[0]["script_text"].startswith("Today: ")
 
 
 # ── Schema ─────────────────────────────────────────────────────────────────

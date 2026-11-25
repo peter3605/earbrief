@@ -36,7 +36,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief.db import database_url
+from earbrief.db import database_url, display_database_url
 from earbrief.ingest import (
     DEFAULT_RETRY,
     FAILURES_BEFORE_DISABLE,
@@ -421,7 +421,7 @@ def _sync(path: Path, reenable: Sequence[str]) -> int:
         print(exc, file=sys.stderr)
         return 2
     except OperationalError as exc:
-        print(f"cannot reach {database_url()}: {exc}", file=sys.stderr)
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
 
     print(_sync_report(report))

@@ -1,0 +1,149 @@
+# earbrief on the shared apps box (apps account 426433020884, managed in
+# apps-infra). The image workflow (.github/workflows/image.yml) runs the
+# `earbrief-deploy` SSM document, which runs box/deploy-box.sh as
+# /opt/earbrief/deploy.sh. See docs/shared-box.md for the whole picture.
+#
+# How it reaches the box. The repository is private, so the box keeps no git
+# checkout. This file and deploy-box.sh are COPYd into the image (/app/box/),
+# and deploy-box.sh extracts them from the image it is deploying, so the deploy
+# logic, this file and the code always come from one commit, rollback included.
+# The same pattern as edgefinder-v2.
+#
+# TLS is not this file's job. The shared Caddy (apps-infra caddy/Caddyfile)
+# terminates earbrief.peterho.dev and proxies to `earbrief-api:8000` over the
+# external `edge` network. container_name and the port are this side of that
+# contract.
+#
+# The daily run is not started from here. apps-infra installs the systemd
+# timers (earbrief-run, earbrief-check, earbrief-audio-sync) that call
+# `docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run
+# --rm worker|check` as the earbrief user.
+#
+# Its own project name, so a laptop running this file never adopts the dev
+# stack (docker-compose.yml, project `earbrief`).
+name: earbrief-box
+
+x-app: &app
+  # <ECR repo>:<git sha>. deploy-box.sh appends it to .env after rendering, so
+  # `docker compose ps/logs` and the timers' `run` still render this file
+  # between deploys. `:?` refuses to fall back to a local image of that name.
+  image: ${EARBRIEF_IMAGE:?EARBRIEF_IMAGE must be set (deploy-box.sh writes it into .env)}
+  # /opt/earbrief/.env, rendered from SSM /earbrief/<NAME> on every deploy:
+  # DATABASE_URL, LLM_API_KEY, TTS_API_KEY, FEED_TOKEN, ADMIN_TOKEN,
+  # LISTEN_SALT, NTFY_TOPIC, EMAIL_IN_SECRET and anything else under /earbrief.
+  # A value set there overrides nothing below: `environment` wins over
+  # env_file, so the settings below are changed here, in a commit.
+  env_file:
+    - path: .env
+      required: true
+  environment: &settings
+    # Restated so a missing value refuses to render, instead of earbrief.db
+    # falling back to the laptop's localhost:5433, which does not exist here.
+    DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
+    # Not secrets, so versioned here rather than in SSM (EAR-34's working set).
+    # Without the model ids the code's placeholders (small, large, embed) reach
+    # OpenAI and the run fails as OpenAIRequestError.
+    LLM_PROVIDER: openai
+    TTS_PROVIDER: openai
+    NORMALIZE_MODEL: gpt-4.1-mini
+    EMBED_MODEL: text-embedding-3-small
+    SCRIPT_MODEL: gpt-4.1
+    JUDGE_MODEL: gpt-4.1-mini
+    PREFERENCES_MODEL: gpt-4.1-mini
+    TTS_MODEL: tts-1
+    TTS_VOICE: alloy
+    # The live gpt-4.1-mini + gpt-4.1 mix as measured (EAR-34), not the code's
+    # deliberately doubled default of 200. At 200 an ordinary day trips the
+    # 33 cent cap: 2026-11-24's 118,080 tokens priced at 23.6 cents, plus about
+    # 10 cents of TTS, stopped the run at stage=spend_cap (EAR-16).
+    LLM_CENTS_PER_MILLION_TOKENS: "100"
+    TTS_CENTS_PER_THOUSAND_CHARACTERS: "1.5"
+    PUBLIC_BASE_URL: https://earbrief.peterho.dev
+    # The image's default, restated because the bind mount below relies on it.
+    AUDIO_DIR: /data/audio
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *app
+    container_name: earbrief-api
+    command: ["web"]
+    environment:
+      <<: *settings
+      # Caddy proxies to :8000. Pinned so an SSM parameter called PORT cannot
+      # move the app off the port the proxy uses.
+      PORT: "8000"
+      # Nothing but the shared Caddy can reach :8000 (no published port, and
+      # `edge` holds only proxied containers), and Caddy overwrites
+      # X-Forwarded-For with the real client address. So uvicorn trusts the
+      # header from any peer; otherwise every listen is logged as Caddy.
+      FORWARDED_ALLOW_IPS: "*"
+    expose:
+      - "8000"
+    networks:
+      - edge
+    # web only reads the episodes the worker writes.
+    volumes:
+      - ./audio:/data/audio:ro
+    restart: unless-stopped
+    # Measured at ~63 MiB serving the feed (EAR-16, 2026-11-21). 160m is
+    # about 2.5x that. No memswap_limit: outgrowing it swaps before it is
+    # OOM-killed. apps-infra README "Memory budget" carries this number.
+    mem_limit: 160m
+    # /healthz needs no database. The image has no curl or wget; Python is
+    # there, and urlopen raising is the exit code. `up --wait` blocks on it.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # The morning run (earbrief-run.timer, 05:00 America/New_York). Writes
+  # episodes/<id>.mp3 under ./audio, which must be owned by uid 10001.
+  worker:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["worker"]
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    # A full offline run peaked at 66 MiB (cgroup memory.peak, EAR-16); the
+    # live run adds only HTTP replies. 384m leaves room for ffmpeg on a long
+    # episode, and swap (no memswap_limit) beyond that.
+    mem_limit: 384m
+
+  # The 06:00 America/New_York check (earbrief-check.timer): one ntfy push
+  # unless today's episode is published. Exits 2 without NTFY_TOPIC.
+  check:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["python", "-m", "earbrief.guards", "check-published"]
+    restart: "no"
+    mem_limit: 160m
+
+  # One-shot jobs on the new image, before web is replaced: `alembic upgrade
+  # head` (the default command), then `worker --dry-run`. deploy-box.sh runs
+  # it with `run --rm`; the profile keeps `up` from ever starting it.
+  oneshot:
+    <<: *app
+    profiles: ["oneshot"]
+    command: ["alembic", "upgrade", "head"]
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    mem_limit: 384m
+
+networks:
+  # Created by apps-infra's user_data and shared with the Caddy project.
+  # External, so `down` here can never remove it from under the other apps.
+  edge:
+    external: true

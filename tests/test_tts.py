@@ -75,7 +75,7 @@ def ffprobe(path: Path) -> dict[str, Any]:
 
 
 async def scripted_episode(conn: Connection, new_source: NewSource, stories: int = 6) -> int:
-    Items(conn, new_source()).many(stories)
+    Items(conn, *(new_source(f"Wire {n}") for n in range(3))).many(stories)
     cluster(conn, episode_date=DAY)
     report = await script(
         conn,

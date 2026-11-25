@@ -44,3 +44,31 @@ except that each `raw_item_id` is replaced by `"#n"` (its position in the
 prompt), which the test maps back to the ids it inserted. Unlike the
 hand-written `messy_reply.txt`, it arrives as bare JSON with no code fence.
 Re-record it whenever `NORMALIZE_MODEL` or the prompt changes.
+
+## Frozen script payloads
+
+`frozen/` holds the story sets the script regression tests write scripts for
+(EAR-B5): live with `pytest -m script_regression`, replayed free in the default
+suite. Each file is one day's stories in
+running order, with exactly the fields the script prompt sends (`title`,
+`summary`, `entities`, `claim_type`, `source`, `cites_source`) plus
+`independent_source_count`, which decides `needs_attribution`. They are the
+canonical items of real stories from the local database on 2026-11-15, copied
+unedited except that story ids are renumbered from 1. Nothing private is in
+them: they are public headlines and the normalize stage's summaries.
+
+| File | What it exercises |
+|---|---|
+| `2026-11-15-tech-and-politics.json` | Six stories: a credit to another outlet (The New York Times), a `cites_source` equal to the source, an analysis piece, a two-source story with a dollar figure |
+| `2026-11-15-science-and-sport.json` | Five stories: two journal citations, sport results with ordinals, a journalist's opinion |
+| `2026-11-15-thin-day.json` | Three stories, so a short episode: large dollar figures, a forward-looking Bloomberg report, an analyst's argument |
+
+Change them deliberately: the checks are invariants, so a new payload needs no
+expected output, but `test_frozen_payloads_cover_what_the_checks_check` keeps
+the set covering every attribution rule.
+
+`frozen/replies/` holds, per payload, every live reply `compose` got on the
+recording run (script call, any regeneration, the judge), unedited, with token
+counts and a hash of each prompt. Nothing else from the request is kept. They
+go stale whenever what is sent changes; re-record them with
+`EARBRIEF_RECORD_REPLIES=1 uv run pytest -m script_regression`.

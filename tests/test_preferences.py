@@ -189,6 +189,7 @@ def candidate(
         embedding=[1.0 if i == story_id else 0.0 for i in range(16)],
         topics=[topic],
         entities=entities or [],
+        source=f"source_{story_id}",
     )
 
 
