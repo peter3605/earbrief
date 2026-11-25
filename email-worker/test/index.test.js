@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_BYTES, handleEmail, normalizeAddress } from "../src/index.js";
+import {
+  MAX_BYTES,
+  allowedSenders,
+  handleEmail,
+  headerAddress,
+  isAllowed,
+  normalizeAddress,
+} from "../src/index.js";
 
 const ENV = {
   ALLOWED_SENDERS: "Peter@Example.com, other@example.org",
@@ -12,9 +19,10 @@ const ENV = {
 };
 const RAW = "From: a@b.c\r\nSubject: Hi\r\nMessage-ID: <1@b.c>\r\n\r\nBody\r\n";
 
-function fakeMessage(from, raw = RAW, rawSize = raw.length) {
+function fakeMessage(from, raw = RAW, rawSize = raw.length, headerFrom = null) {
   return {
     from,
+    headers: new Headers(headerFrom === null ? {} : { from: headerFrom }),
     rawSize,
     raw: new Blob([raw]).stream(),
     rejected: null,
@@ -102,4 +110,51 @@ test("a missing secret refuses rather than posting unauthenticated", async () =>
   const message = fakeMessage("peter@example.com");
   assert.equal(await handleEmail(message, env, fetch.impl), "rejected");
   assert.equal(fetch.calls.length, 0);
+});
+
+const DOMAINS = { ...ENV, ALLOWED_SENDERS: "peter@example.com, axios.com, @Substack.com" };
+
+test("domain entries match the domain and its subdomains, not look-alikes", () => {
+  const allowed = allowedSenders(DOMAINS);
+  assert.ok(isAllowed("am@axios.com", allowed));
+  assert.ok(isAllowed("bounce-123@mg.substack.com", allowed));
+  assert.ok(isAllowed("x@substack.com", allowed));
+  assert.ok(!isAllowed("x@notaxios.com", allowed));
+  assert.ok(!isAllowed("x@axios.com.evil.net", allowed));
+  assert.ok(!isAllowed("other@example.com", allowed));
+});
+
+test("a bare top-level domain is never an entry", () => {
+  const allowed = allowedSenders({ ALLOWED_SENDERS: "com, .net" });
+  assert.equal(allowed.domains.size, 0);
+  assert.ok(!isAllowed("anyone@anything.com", allowed));
+});
+
+test("reads the address out of a From: header", () => {
+  assert.equal(headerAddress("Axios AM <am@axios.com>"), "am@axios.com");
+  assert.equal(headerAddress('"Doe, Jane" <jane@substack.com>'), "jane@substack.com");
+  assert.equal(headerAddress("news@axios.com"), "news@axios.com");
+  assert.equal(headerAddress(""), "");
+  assert.equal(headerAddress(null), "");
+});
+
+test("a newsletter sent through a mail provider passes on its From: header", async () => {
+  const fetch = fakeFetch(200);
+  const message = fakeMessage("bounce-mc.us1_123@mail45.mcsv.net", RAW, RAW.length, "Axios AM <am@axios.com>");
+  assert.equal(await handleEmail(message, DOMAINS, fetch.impl), "delivered");
+  assert.equal(fetch.calls.length, 1);
+});
+
+test("a subscribed newsletter passes on its envelope domain", async () => {
+  const fetch = fakeFetch(200);
+  const message = fakeMessage("bounce-9f@mg.substack.com", RAW, RAW.length, "Someone <writer@gmail.com>");
+  assert.equal(await handleEmail(message, DOMAINS, fetch.impl), "delivered");
+});
+
+test("neither the envelope nor From: allowlisted is dropped", async () => {
+  const fetch = fakeFetch(200);
+  const message = fakeMessage("bounce@mail.mcsv.net", RAW, RAW.length, "Deals <promo@shop.example>");
+  assert.equal(await handleEmail(message, DOMAINS, fetch.impl), "dropped");
+  assert.equal(fetch.calls.length, 0);
+  assert.equal(message.rejected, null);
 });

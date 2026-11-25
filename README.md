@@ -85,7 +85,8 @@ table's constraints; the tests insert it into the real table to prove that.
 
 ### Email-in: forwarded newsletters
 
-Newsletters forwarded to one unguessable address on peterho.dev become
+Newsletters subscribed (or forwarded) to one unguessable address on
+peterho.dev become
 `raw_items` rows under the `email` source `Forwarded newsletters` in
 `config/sources.yaml` (design section 7).
 
@@ -97,10 +98,18 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
 
 - **The address** is `earbrief-in-<random>@peterho.dev`. Its random part
   exists only in the Cloudflare routing rule, never in this repo.
-- **The Worker** drops, without a bounce, any message whose envelope sender is
-  not on `ALLOWED_SENDERS` (a Worker secret, comma-separated). Addresses are
-  compared lowercased with any `+tag` dropped, so Gmail's auto-forward sender
-  `me+caf_=…@gmail.com` matches `me@gmail.com`. It posts the raw message to
+- **The Worker** drops, without a bounce, any message unless its envelope
+  sender or its `From:` header is on `ALLOWED_SENDERS` (a Worker secret,
+  comma-separated). An entry is an address (`me@gmail.com`; compared
+  lowercased with any `+tag` dropped, so Gmail's auto-forward sender
+  `me+caf_=…@gmail.com` matches) or a domain (`axios.com` or `@axios.com`),
+  which also matches its subdomains. Domains are what let you subscribe a
+  newsletter straight to the address: its envelope sender is its mail
+  provider's per-message bounce address (`bounce-…@mcsv.net`), so the
+  `From:` domain is the stable thing to allow. `From:` can be forged, which
+  is acceptable here: the address is unpublished, and anything that gets
+  through is one newsletter-trust item that airs only if another source
+  corroborates it. A bare TLD (`com`) is never an entry. It posts the raw message to
   `WEBHOOK_URL`. If the webhook answers anything but 2xx, or cannot be reached,
   the Worker bounces the message, so whoever forwarded it hears that it did not
   land.
@@ -149,8 +158,10 @@ earbrief.peterho.dev first, EAR-16):
 4. Deploy the Worker with its two secrets:
    `cd email-worker && npx wrangler@4 login && npx wrangler@4 deploy`,
    `npx wrangler@4 secret put EMAIL_IN_SECRET < /tmp/email-in-secret`, and
-   `npx wrangler@4 secret put ALLOWED_SENDERS` (type your sending
-   addresses, comma-separated). Then `rm /tmp/email-in-secret`.
+   `npx wrangler@4 secret put ALLOWED_SENDERS` (comma-separated: your own
+   address for test sends, plus the domain in each subscribed newsletter's
+   `From:`, e.g. `me@gmail.com,axios.com,substack.com`; run it again to
+   change the list). Then `rm /tmp/email-in-secret`.
 5. Check MX first: `dig +short MX peterho.dev` should print nothing. Enabling
    Email Routing sends mail for every address on peterho.dev through
    Cloudflare. SES sending is unaffected.
@@ -159,7 +170,8 @@ earbrief.peterho.dev first, EAR-16):
    custom address `earbrief-in-<random>` (for example
    `openssl rand -hex 6`), action **Send to a Worker**, Worker
    `earbrief-email-in`. Leave the catch-all disabled or set to drop.
-7. Send or forward a newsletter to the address from an allowlisted address.
+7. Send a message to the address from an allowlisted address (or subscribe a
+   newsletter whose domain is allowlisted).
    Within 5 minutes:
    `SELECT r.id, r.raw_title, r.fetched_at FROM raw_items r JOIN sources s ON s.id = r.source_id WHERE s.kind = 'email' ORDER BY r.id DESC LIMIT 1;`
    If nothing arrives, check `npx wrangler@4 tail earbrief-email-in` and the
