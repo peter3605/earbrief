@@ -1,5 +1,11 @@
 """The FastAPI application: health, the private feed, and the episode audio.
 
+- ``GET /`` — the public demo page (design section 5.1): the checked-in sample
+  episode with an inline player, the architecture diagram, how it works. It is
+  rendered from the sample's files alone, never from config, the database or
+  the request, so neither a token nor any listening data can reach it. The
+  sample and its JSON are served from ``/static``, outside listen logging: a
+  demo visitor is not the listener. :mod:`earbrief.web.sample` installs one.
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -80,6 +86,7 @@ from xml.etree import ElementTree as ET
 import anyio.from_thread
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -94,6 +101,7 @@ from earbrief.ingest import FeedItem
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
+from earbrief.web import sample as samples
 
 log = logging.getLogger(__name__)
 
@@ -675,6 +683,23 @@ def create_app(
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
     app.state.engine = engine or create_engine(database_url(), poolclass=NullPool)
+
+    # Loaded once: the sample is part of the deploy, not something that changes
+    # under a running app.
+    sample = samples.load()
+    if sample is None:
+        log.warning("no demo sample in %s: / will say so", samples.SAMPLE_DIR)
+    app.mount("/static", StaticFiles(directory=samples.STATIC_DIR, check_dir=False), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def home(request: Request) -> HTMLResponse:
+        # The context is the sample and nothing else; see the module docstring.
+        return TEMPLATES.TemplateResponse(
+            request,
+            "index.html",
+            {"sample": sample},
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

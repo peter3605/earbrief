@@ -17,12 +17,15 @@ from xml.etree import ElementTree as ET
 import feedparser
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, text
+from markupsafe import escape
+from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.pool import NullPool
 
 from conftest import NewSource
-from earbrief import __version__
+from earbrief import __version__, preferences
 from earbrief.publish import PublishConfig, episode_audio_url
 from earbrief.web import create_app
+from earbrief.web import sample as samples
 from earbrief.web.app import CHAPTERS_TYPE, FEED_LIMIT, PODCAST_NS, WebConfig, get_conn, get_tx
 from test_tts import scripted_episode
 
@@ -471,3 +474,94 @@ def test_chapters_of_an_episode_that_is_not_published_are_a_404(
 @pytest.mark.parametrize("name", ["999999.json", "abc.json", "1.mp3", "1.json.bak"])
 def test_anything_but_a_published_episodes_chapters_is_a_404(client: TestClient, name: str) -> None:
     assert client.get(f"/chapters/{name}").status_code == 404
+
+
+# ── The public demo page ───────────────────────────────────────────────────
+
+ADMIN = secrets.token_urlsafe(32)
+SALT = secrets.token_urlsafe(32)
+
+
+def every_secret_config(tmp_path: Path) -> WebConfig:
+    return WebConfig(
+        feed_token=TOKEN,
+        public_base_url=BASE,
+        audio_dir=tmp_path,
+        listen_salt=SALT,
+        admin_token=ADMIN,
+    )
+
+
+def test_the_demo_page_is_public_and_has_the_player_diagram_and_how_it_works(
+    client: TestClient,
+) -> None:
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    page = response.text
+    sample = samples.load()
+    assert sample is not None
+    assert f'<audio id="sample" controls preload="metadata" src="{sample.audio_path}">' in page
+    assert 'id="architecture-heading"' in page
+    assert '<svg class="diagram"' in page
+    assert 'id="how-heading"' in page
+    for chapter in sample.chapters:
+        assert str(escape(chapter.title)) in page
+    # Public: indexable, unlike every token page.
+    assert "noindex" not in page
+    assert "noindex" not in response.headers.get("x-robots-tag", "")
+
+
+def test_the_sample_it_plays_is_served_with_range_support(client: TestClient) -> None:
+    sample = samples.load()
+    assert sample is not None
+    whole = (samples.SAMPLE_DIR / samples.AUDIO_NAME).read_bytes()
+
+    response = client.get(sample.audio_path, headers={"Range": "bytes=0-9"})
+
+    assert response.status_code == 206
+    assert response.headers["content-type"] == "audio/mpeg"
+    assert response.content == whole[:10]
+
+
+def test_the_demo_page_needs_no_database(tmp_path: Path) -> None:
+    # Nothing listens on port 1: any query would fail the request.
+    engine = create_engine("postgresql+psycopg://nobody@127.0.0.1:1/none", poolclass=NullPool)
+
+    with TestClient(create_app(every_secret_config(tmp_path), engine=engine)) as client:
+        assert client.get("/").status_code == 200
+
+
+@pytest.mark.anyio
+async def test_no_secret_and_no_listening_data_reaches_the_demo_page(
+    conn: Connection, new_source: NewSource, tmp_path: Path
+) -> None:
+    config = every_secret_config(tmp_path)
+    episode_id = await scripted_episode(conn, new_source, stories=2)
+    published(conn, config, episode_id=episode_id)
+    headlines = (
+        conn.execute(
+            text("""
+                SELECT i.title FROM segments s
+                JOIN stories st ON st.id = s.story_id
+                JOIN items i ON i.id = st.canonical_item_id
+                WHERE s.episode_id = :id AND s.kind = 'story'
+            """),
+            {"id": episode_id},
+        )
+        .scalars()
+        .all()
+    )
+    typed = "less transfer gossip " + secrets.token_hex(8)
+    preferences.store(conn, typed, [], episode_id=episode_id)
+
+    with client_for(conn, config) as client:
+        client.get(f"/audio/{episode_id}.mp3", headers={"Range": "bytes=0-99"})
+        assert conn.execute(text("SELECT count(*) FROM listen_events")).scalar_one() > 0
+        page = client.get("/").text
+
+    for secret in (TOKEN, ADMIN, SALT):
+        assert secret not in page
+    for leaked in [*headlines, typed, f"/audio/{episode_id}.mp3", f"/chapters/{episode_id}"]:
+        assert leaked not in page

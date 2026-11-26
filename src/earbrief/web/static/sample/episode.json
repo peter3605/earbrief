@@ -1,0 +1,38 @@
+{
+  "duration_s": 382.145,
+  "chapters": [
+    {
+      "start_s": 0.0,
+      "title": "Open"
+    },
+    {
+      "start_s": 11.424,
+      "title": "China investigates Politburo member Chen Jining in anti-corruption probe"
+    },
+    {
+      "start_s": 70.992,
+      "title": "Dell stock rises as AI demand drives sales more than doubling"
+    },
+    {
+      "start_s": 145.104,
+      "title": "Tom Hart becomes Max Verstappen’s new race engineer"
+    },
+    {
+      "start_s": 205.488,
+      "title": "Minutes released for Federal Reserve discount rate meetings in October 2026"
+    },
+    {
+      "start_s": 270.0,
+      "title": "Five drivers most likely to win Qatar Grand Prix identified"
+    },
+    {
+      "start_s": 326.232,
+      "title": "Orioles add 'Fastball Freddy' to rotation with franchise-record deal"
+    },
+    {
+      "start_s": 380.016,
+      "title": "Sign-off"
+    }
+  ],
+  "placeholder": false
+}

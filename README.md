@@ -486,6 +486,30 @@ uv run pytest tests/test_web.py
     else becomes a style note.
 
   `uv run pytest tests/test_preferences.py`
+- **`GET /`** is the public demo page. It has the sample episode with an inline
+  player and its chapters, the architecture diagram, and how it works. No token
+  is needed, and it is indexable. It renders from the checked-in sample alone,
+  never from config or the database, so no token and no listening data can
+  appear in it. The sample is served from `/static/sample/` and is not logged
+  as a listen.
+  - **Installing the sample.** Listen to the episode first, because what is
+    spoken cannot be removed, though a whole segment can be. Then run:
+
+    ```sh
+    uv run python -m earbrief.web.sample install var/audio/episodes/<id>.mp3 \
+        --drop-chapter "Traffic and weather"
+    ```
+
+    This copies the audio byte for byte with every tag but the chapters
+    dropped, and writes `episode.json` with the chapter list the page shows.
+    `--drop-chapter TITLE` (repeatable, exact title) cuts that segment's audio
+    out first and moves the later chapters up; drop the traffic and weather
+    segment, which says where the listener lives. The cut is a stream copy, so
+    kept segments are unchanged and only the joins move, by at most a frame.
+    The checked-in sample is the 25 November 2026 episode (box episode 5)
+    without that segment.
+
+  `uv run pytest tests/test_sample.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
