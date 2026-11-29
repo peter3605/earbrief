@@ -489,12 +489,30 @@ uv run pytest tests/test_web.py
     apply at selection, and the adjusted score is what `predicted_score`
     records. Active `style` rules go into the script prompt.
   - **Thumbs** go into `segment_ratings`, one row per segment, where the latest
-    press wins.
+    press wins. They are what the profile learns from (below).
   - **Offline.** With `LLM_PROVIDER=fake` the page works end to end with no
     provider: "less X", "more X" and "no X" each become a rule, and anything
     else becomes a style note.
 
   `uv run pytest tests/test_preferences.py`
+- **`python -m earbrief.profile update`** is the nightly profile update. It
+  learns from thumbs, not from completes and skips, because podcast apps
+  download the whole episode up front. The daily run runs it first, after
+  sessionize, best-effort: if it fails, the run goes on with yesterday's
+  profile. Over story segments rated in the last 60 days, each weighted by a
+  21-day half-life on when it was rated, it sets:
+  - **`profile.learned_embedding`** to
+    `normalize(mean(up) − 0.5 · mean(down))` of their story vectors.
+  - **`profile.topic_weights`** to each rated topic's thumbs-up rate under a
+    `Beta(1, 1)` prior, as readable JSON. Only topics rated in the window are
+    rewritten, so a key you set by hand on any other topic stays.
+  - **`profile.embedding`** to the blend of the seed and that learned vector.
+    The seed fades out over 60 rated segments, counting every rating ever made.
+  - **Each bandit arm** to its setup prior plus every thumb on its topic.
+
+  An unrated segment counts for nothing. The seed vector and the typed rules
+  are never touched, and re-running it writes the same profile.
+  `uv run pytest tests/test_profile.py`
 - **`GET /`** is the public demo page. It has the sample episode with an inline
   player and its chapters, the architecture diagram, and how it works. No token
   is needed, and it is indexable. It renders from the checked-in sample alone,

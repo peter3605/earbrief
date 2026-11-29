@@ -1,4 +1,4 @@
-"""The listener profile, and seeding it from the setup conversation (design section 9.0).
+"""The listener profile: seeded by the setup conversation, then learned from thumbs (section 9).
 
 On day one there is no listening data, so the profile is seeded from what the
 listener said they want:
@@ -6,14 +6,31 @@ listener said they want:
 - **The seed vector** is ``normalize(mean(embed(s) for s in interest_statements))``.
   The statements are phrases from the setup answer, which goes through the same
   parser as typed feedback (:mod:`earbrief.preferences`, ``setup=True``).
-- **The blend.** Once listening data arrives, ranking uses
+- **The blend.** Once thumbs arrive, ranking uses
   ``normalize(seed_weight · seed + (1 - seed_weight) · learned)`` with
-  ``seed_weight = max(0, 1 - completed / 60)``: the seed fades out over about
-  sixty completed segments. :func:`blend` is that formula, for setup now and the
-  nightly update later.
+  ``seed_weight = max(0, 1 - rated / 60)``: the seed fades out over about sixty
+  rated story segments. :func:`blend` is that formula, for setup and for the
+  nightly update.
 - **Informed bandit priors** instead of a flat ``Beta(1, 1)``: a stated interest
   starts at ``Beta(3, 1)``, a topic adjacent to one at ``Beta(1, 1)``, everything
   else at ``Beta(1, 3)``, and an excluded topic is disabled.
+
+**The nightly update** (:func:`update`) learns from the thumbs on the feedback
+page (``segment_ratings``), not from completes and skips: podcast apps download
+the whole episode up front, so listening ranges cannot say which segment was
+heard (EAR-25). Section 9's update with thumbs in place of completes and skips:
+
+- ``learned = normalize(mean(up) - 0.5 · mean(down))`` over the story vectors of
+  segments rated in the last 60 days, each weighted by a 21-day half-life on
+  when it was rated. Unrated is neutral, not negative: most segments are never
+  rated, and they count for nothing.
+- ``topic_weights[t]`` is the decayed thumbs-up rate for topic ``t`` under a
+  ``Beta(1, 1)`` prior, as plain JSON so it can be read and corrected by hand.
+  Only topics rated in the window are rewritten; any other key, hand-set or
+  older, is left as it is.
+- Each bandit arm is its section 9.0 prior plus every thumb on its topic
+  (alpha up, beta down), recomputed whole each night so a re-run counts
+  nothing twice.
 
 Typed rules are never touched here. The profile shapes the similarity term;
 rules apply on top of the score, and a later setup only switches the earlier
@@ -22,12 +39,16 @@ setup's rules off (:func:`earbrief.preferences.retire_setup_rules`).
 
 from __future__ import annotations
 
+import argparse
+import datetime as dt
+import json
 import logging
 import math
 import os
 import re
+import sys
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import Connection, text
@@ -45,17 +66,25 @@ DEFAULT_INTERESTS_PATH = Path(__file__).resolve().parents[2] / "config" / "inter
 WANT_HEADING = "what i want to hear most mornings"
 DONT_WANT_HEADING = "what i don't want"
 
-#: Completed segments at which the seed has faded out entirely (section 9.0).
+#: Rated story segments at which the seed has faded out entirely (section 9.0).
+#: Sixty ratings take longer to reach than sixty completes would have; leave it
+#: until there is real data to tune it against.
 SEED_FADE_SEGMENTS = 60
+#: The nightly update reads ratings this recent (section 9).
+LEARN_WINDOW_DAYS = 60
+#: A rating counts half as much this many days after it was made.
+LEARN_HALF_LIFE_DAYS = 21
+#: How much a thumbs-down pushes away, against a thumbs-up's pull.
+DOWN_WEIGHT = 0.5
 #: A topic whose label is at least this similar to some interest statement is
 #: "adjacent to a stated interest". A starting point: calibrate it against the
 #: live embedding model (EAR-34) by checking which arms land where.
 ADJACENT_COSINE = 0.5
 
 
-def seed_weight(completed: int) -> float:
-    """How much of the profile is still the seed: ``max(0, 1 - completed / 60)``."""
-    return max(0.0, 1.0 - completed / SEED_FADE_SEGMENTS)
+def seed_weight(rated: int) -> float:
+    """How much of the profile is still the seed: ``max(0, 1 - rated / 60)``."""
+    return max(0.0, 1.0 - rated / SEED_FADE_SEGMENTS)
 
 
 def normalize(vector: Sequence[float]) -> list[float]:
@@ -77,7 +106,7 @@ def seed_vector(embeddings: Sequence[Sequence[float]]) -> list[float]:
 
 
 def blend(
-    seed: Sequence[float] | None, learned: Sequence[float] | None, completed: int
+    seed: Sequence[float] | None, learned: Sequence[float] | None, rated: int
 ) -> list[float] | None:
     """The profile ranking uses: the seed faded into the learned vector.
 
@@ -88,7 +117,7 @@ def blend(
         return None if learned is None else normalize(learned)
     if learned is None:
         return normalize(seed)
-    w = seed_weight(completed)
+    w = seed_weight(rated)
     return normalize([w * s + (1 - w) * lv for s, lv in zip(seed, learned, strict=True)])
 
 
@@ -212,11 +241,13 @@ class Profile:
     learned_embedding: list[float] | None
     interests: list[str]
     seeded_at: object
+    topic_weights: dict[str, float] = field(default_factory=dict)
 
 
 _LOAD = text("""
     SELECT embedding::real[] AS embedding, seed_embedding::real[] AS seed_embedding,
-           learned_embedding::real[] AS learned_embedding, interests, seeded_at
+           learned_embedding::real[] AS learned_embedding, interests, seeded_at,
+           topic_weights
     FROM profile WHERE listener_id = 1
 """)
 
@@ -231,6 +262,7 @@ def load(conn: Connection) -> Profile | None:
         learned_embedding=row["learned_embedding"],
         interests=list(row["interests"]),
         seeded_at=row["seeded_at"],
+        topic_weights=dict(row["topic_weights"]),
     )
 
 
@@ -240,17 +272,17 @@ def embedding(conn: Connection) -> list[float] | None:
     return None if profile is None else profile.embedding
 
 
-def completed_segments(conn: Connection) -> int:
-    """Story segments the listener has completed: what the seed fades against.
+def rated_segments(conn: Connection) -> int:
+    """Story segments the listener has thumbed, ever: what the seed fades against.
 
-    Only stories count: finishing the open or the traffic and weather says
-    nothing about which topics the listener wants.
+    Every rating counts, not only the last 60 days', so the seed only ever fades.
+    Only story segments can be rated (the feedback page offers nothing else).
     """
     return conn.execute(
         text("""
-            SELECT count(DISTINCT e.segment_id) FROM listen_events e
-            JOIN segments s ON s.id = e.segment_id
-            WHERE e.event = 'complete' AND s.kind = 'story'
+            SELECT count(*) FROM segment_ratings g
+            JOIN segments s ON s.id = g.segment_id
+            WHERE s.kind = 'story'
         """)
     ).scalar_one()
 
@@ -289,7 +321,7 @@ def save_seed(conn: Connection, seed: Seed) -> list[float] | None:
     """Store the seed and the blended profile. Returns the blend."""
     current = load(conn)
     learned = current.learned_embedding if current else None
-    blended = blend(seed.vector, learned, completed_segments(conn))
+    blended = blend(seed.vector, learned, rated_segments(conn))
     conn.execute(
         _SAVE_SEED,
         {
@@ -325,6 +357,198 @@ def arms(conn: Connection) -> list[dict]:
         """)
     ).mappings()
     return [dict(r) for r in rows]
+
+
+# ── The nightly update ─────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Rating:
+    """One thumbed story segment: what the nightly update learns from."""
+
+    rating: int
+    rated_at: dt.datetime
+    #: The segment's story vector.
+    embedding: Sequence[float]
+    #: The story's main topic (its canonical item's first), or None.
+    topic: str | None
+
+
+def decay(rated_at: dt.datetime, now: dt.datetime) -> float:
+    """A rating's weight: halved every 21 days since it was made."""
+    age_days = max(0.0, (now - rated_at).total_seconds() / 86400)
+    return 0.5 ** (age_days / LEARN_HALF_LIFE_DAYS)
+
+
+def recent(ratings: Iterable[Rating], now: dt.datetime) -> list[Rating]:
+    """The ratings inside the 60-day window."""
+    cutoff = now - dt.timedelta(days=LEARN_WINDOW_DAYS)
+    return [r for r in ratings if r.rated_at >= cutoff]
+
+
+def _weighted_mean(pairs: Sequence[tuple[float, Sequence[float]]]) -> list[float] | None:
+    total = sum(w for w, _ in pairs)
+    if not pairs or total == 0:
+        return None
+    dims = len(pairs[0][1])
+    return [sum(w * v[i] for w, v in pairs) / total for i in range(dims)]
+
+
+def learned_vector(ratings: Iterable[Rating], now: dt.datetime) -> list[float] | None:
+    """``normalize(mean(up) - 0.5 · mean(down))``, both decayed, over the window.
+
+    None with nothing rated in the window, or when the pulls cancel exactly:
+    there is then nothing learned, and the blend falls back to the seed.
+    """
+    window = recent(ratings, now)
+    up = _weighted_mean([(decay(r.rated_at, now), r.embedding) for r in window if r.rating > 0])
+    down = _weighted_mean([(decay(r.rated_at, now), r.embedding) for r in window if r.rating < 0])
+    if up is None and down is None:
+        return None
+    dims = len(up if up is not None else down)  # type: ignore[arg-type]
+    up = up if up is not None else [0.0] * dims
+    down = down if down is not None else [0.0] * dims
+    try:
+        return normalize([u - DOWN_WEIGHT * d for u, d in zip(up, down, strict=True)])
+    except ValueError:
+        return None
+
+
+def learned_topic_weights(ratings: Iterable[Rating], now: dt.datetime) -> dict[str, float]:
+    """Each rated topic's decayed thumbs-up rate under a ``Beta(1, 1)`` prior.
+
+    ``(1 + up) / (2 + up + down)`` with every rating weighted by its decay,
+    rounded to two places so the JSON reads like the design's example.
+    """
+    up: dict[str, float] = {}
+    seen: dict[str, float] = {}
+    for r in recent(ratings, now):
+        if not r.topic:
+            continue
+        w = decay(r.rated_at, now)
+        seen[r.topic] = seen.get(r.topic, 0.0) + w
+        if r.rating > 0:
+            up[r.topic] = up.get(r.topic, 0.0) + w
+    return {t: round((1 + up.get(t, 0.0)) / (2 + n), 2) for t, n in sorted(seen.items())}
+
+
+def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
+    """Thumbs up and down per topic, every rating ever: an arm's evidence.
+
+    Undecayed and unwindowed: a posterior is a count, and an arm whose trials
+    went down as ratings aged out would look less tried than it was.
+    """
+    counts: dict[str, tuple[int, int]] = {}
+    for r in ratings:
+        if not r.topic:
+            continue
+        ups, downs = counts.get(r.topic, (0, 0))
+        counts[r.topic] = (ups + (r.rating > 0), downs + (r.rating < 0))
+    return counts
+
+
+_RATINGS = text("""
+    SELECT g.rating, g.updated_at, st.embedding::real[] AS embedding, i.topics
+    FROM segment_ratings g
+    JOIN segments s ON s.id = g.segment_id AND s.kind = 'story'
+    JOIN stories st ON st.id = s.story_id
+    JOIN items i ON i.id = st.canonical_item_id
+    ORDER BY g.segment_id
+""")
+
+
+def ratings(conn: Connection) -> list[Rating]:
+    """Every thumbed story segment, with its story's vector and main topic."""
+    return [
+        Rating(
+            rating=row["rating"],
+            rated_at=row["updated_at"],
+            embedding=row["embedding"],
+            topic=(snake(row["topics"][0]) or None) if row["topics"] else None,
+        )
+        for row in conn.execute(_RATINGS).mappings()
+    ]
+
+
+_SAVE_LEARNED = text("""
+    INSERT INTO profile (listener_id, embedding, learned_embedding, topic_weights, updated_at)
+    VALUES (1, CAST(:embedding AS vector), CAST(:learned AS vector),
+            CAST(:topic_weights AS jsonb), now())
+    ON CONFLICT (listener_id) DO UPDATE SET
+      embedding = EXCLUDED.embedding,
+      learned_embedding = EXCLUDED.learned_embedding,
+      topic_weights = EXCLUDED.topic_weights,
+      updated_at = EXCLUDED.updated_at
+""")
+
+_UPDATE_ARM = text("""
+    UPDATE bandit_arms SET alpha = :alpha, beta = :beta, trials = :trials, updated_at = now()
+    WHERE topic = :topic AND (alpha, beta, trials) IS DISTINCT FROM (:alpha, :beta, :trials)
+""")
+
+
+@dataclass(frozen=True)
+class UpdateResult:
+    rated: int
+    in_window: int
+    learned: bool
+    topics: int
+    arms_updated: int
+
+
+def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
+    """Recompute the learned vector, the topic weights and the arms from thumbs.
+
+    The seed vector and the typed rules are never touched. Re-running it on the
+    same ratings writes the same profile and the same arms.
+    """
+    now = now or dt.datetime.now(dt.UTC)
+    rated = ratings(conn)
+    learned = learned_vector(rated, now)
+    weights = learned_topic_weights(rated, now)
+    current = load(conn)
+    if current is not None or learned is not None or weights:
+        seed = current.seed_embedding if current else None
+        kept = current.topic_weights if current else {}
+        conn.execute(
+            _SAVE_LEARNED,
+            {
+                "embedding": _vector_literal(blend(seed, learned, rated_segments(conn))),
+                "learned": _vector_literal(learned),
+                "topic_weights": json.dumps({**kept, **weights}, sort_keys=True),
+            },
+        )
+    counts = arm_counts(rated)
+    arms_updated = 0
+    arm_rows = conn.execute(text("SELECT topic, prior FROM bandit_arms ORDER BY topic"))
+    for topic, prior_kind in arm_rows.all():
+        ups, downs = counts.get(topic, (0, 0))
+        prior = PRIORS[prior_kind]
+        arms_updated += conn.execute(
+            _UPDATE_ARM,
+            {
+                "topic": topic,
+                "alpha": prior.alpha + ups,
+                "beta": prior.beta + downs,
+                "trials": ups + downs,
+            },
+        ).rowcount
+    result = UpdateResult(
+        rated=len(rated),
+        in_window=len(recent(rated, now)),
+        learned=learned is not None,
+        topics=len(weights),
+        arms_updated=arms_updated,
+    )
+    log.info(
+        "profile update: %d rated, %d in window, learned=%s, %d topics, %d arms changed",
+        result.rated,
+        result.in_window,
+        result.learned,
+        result.topics,
+        result.arms_updated,
+    )
+    return result
 
 
 # ── The setup conversation ─────────────────────────────────────────────────
@@ -413,3 +637,37 @@ def default_answers(path: Path | None = None) -> tuple[str, str]:
         return answers_from_markdown((path or interests_path()).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return "", ""
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+
+    from earbrief.db import database_url
+
+    parser = argparse.ArgumentParser(
+        prog="python -m earbrief.profile",
+        description="Maintain the listener profile.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "update", help="recompute the learned vector, topic weights and arms from thumbs"
+    )
+    parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    engine = create_engine(database_url(), poolclass=NullPool)
+    try:
+        with engine.begin() as conn:
+            result = update(conn)
+    finally:
+        engine.dispose()
+    print(
+        f"profile update: {result.rated} rated segments ({result.in_window} in the last "
+        f"{LEARN_WINDOW_DAYS} days), learned vector {'set' if result.learned else 'empty'}, "
+        f"{result.topics} topic weights, {result.arms_updated} arms changed"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

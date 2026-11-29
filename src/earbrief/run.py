@@ -35,7 +35,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from earbrief import llm, normalize, script, sessionize, tts
+from earbrief import llm, normalize, profile, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
@@ -60,6 +60,9 @@ ALERT_TITLES = {
 #: statement, before it gives up for the day (Postgres interval syntax).
 SESSIONIZE_LOCK_TIMEOUT = "5s"
 SESSIONIZE_STATEMENT_TIMEOUT = "60s"
+#: The same limits for the run's profile update.
+PROFILE_LOCK_TIMEOUT = "5s"
+PROFILE_STATEMENT_TIMEOUT = "60s"
 
 #: The offline responders of every stage that calls the model.
 RESPONDERS = {**normalize.RESPONDERS, **script.RESPONDERS}
@@ -194,6 +197,22 @@ def sessionize_best_effort(engine: Engine) -> None:
         log.warning("sessionize skipped: %s", exc)
 
 
+def profile_update_best_effort(engine: Engine) -> None:
+    """Learn from the thumbs given since the last run, before today's ranking reads the profile.
+
+    The nightly profile update (section 9) rides on the daily run like
+    sessionize, so the box needs no extra timer. A failure is logged and the run
+    goes on with yesterday's profile: a stale profile still makes an episode.
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{PROFILE_LOCK_TIMEOUT}'"))
+            conn.execute(text(f"SET LOCAL statement_timeout = '{PROFILE_STATEMENT_TIMEOUT}'"))
+            profile.update(conn)
+    except Exception as exc:  # no profile failure is worth the morning's episode
+        log.warning("profile update skipped: %s", exc)
+
+
 async def _main(episode_date: dt.date) -> int:
     ready = preflight()
     if isinstance(ready, str):
@@ -204,6 +223,7 @@ async def _main(episode_date: dt.date) -> int:
     chars = tts.CharacterBudget.from_env()
     engine = create_engine(database_url(), poolclass=NullPool)
     sessionize_best_effort(engine)
+    profile_update_best_effort(engine)
     try:
         with engine.connect() as conn:
             async with new_client() as http:
