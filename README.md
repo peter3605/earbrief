@@ -344,6 +344,37 @@ the script or judge prompt, `prompts/voice.md`, a payload or grounding, replay
 fails naming the call with no reply. Run the live check with
 `EARBRIEF_RECORD_REPLIES=1` and commit the new replies with the change.
 
+### Offline replay (EAR-B3)
+
+`eval/replay.py` re-ranks past episodes with candidate weights and scores them
+against the listener's thumbs. It reads the database and writes nothing, and it
+is not in the image: run it from a checkout with `DATABASE_URL` pointing at the
+data to replay.
+
+```sh
+uv run python -m eval.replay --from 2026-12-01 --to 2026-12-31 --weights configs/candidate.yaml
+uv run pytest tests/test_replay.py
+```
+
+- **Rankers.** The candidate (`earbrief.rank` under the weights file, with
+  exploration off) against three baselines: recency, importance (what v0
+  aired) and a seeded random shuffle. Each sees the same rebuilt pool, after the
+  credibility rules and that day's typed `exclude` rules.
+- **Metrics**, averaged over days. **nDCG** against thumbs: up is relevant, down
+  is not, unrated stories are left out. Thumbs exist only for stories that
+  aired, so it scores how each ranker orders the shipped slate, not the whole
+  pool. **Overlap**: the share of what aired that the ranker's slate also
+  holds. **Topics**: distinct main topics per slate.
+- **Exploration segments** are left out and counted: they aired by sampling,
+  not on score.
+- **No leakage.** Each day uses the profile and rules as they stood at its
+  05:00 run: the profile is rebuilt from the seed and the thumbs given before
+  then. A story's clustering, the seed vector and each rule's `active` flag are
+  read as they are now.
+- `configs/candidate.yaml` starts as a copy of `config/ranking.yaml`. The v2
+  exit criterion is that the ranking beats the baselines here; meaningful
+  numbers need a few weeks of thumbs.
+
 ### Traffic and weather
 
 `src/earbrief/local.py` writes a DC-area traffic-and-weather segment from that

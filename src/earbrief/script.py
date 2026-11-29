@@ -480,8 +480,9 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 
 # ── Database ───────────────────────────────────────────────────────────────
 
-# Best first.
-_SELECT_CANDIDATES = text("""
+# What a candidate story is loaded as. Offline replay (eval/replay.py) loads the
+# stories an episode aired through it too, so both read a story the same way.
+_CANDIDATE_COLUMNS = """
     SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
            s.name AS source,
@@ -494,10 +495,25 @@ _SELECT_CANDIDATES = text("""
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
+"""
+
+# Best first.
+_SELECT_CANDIDATES = text(
+    _CANDIDATE_COLUMNS
+    + """
     WHERE st.last_seen_at >= :start
       AND st.last_seen_at < :end
     ORDER BY i.importance DESC, st.last_seen_at DESC, st.id DESC
-""")
+"""
+)
+
+_SELECT_STORIES = text(
+    _CANDIDATE_COLUMNS
+    + """
+    WHERE st.id = ANY(:ids)
+    ORDER BY i.importance DESC, st.last_seen_at DESC, st.id DESC
+"""
+)
 
 _UPSERT_EPISODE = text("""
     INSERT INTO episodes (episode_date, status) VALUES (:date, 'pending')
@@ -513,7 +529,7 @@ _INSERT_SEGMENT = text("""
 """)
 
 
-def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
+def load_candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
     Unlimited on purpose: a limit here would count stories the rules go on to
@@ -523,6 +539,18 @@ def _candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     rows = conn.execute(
         _SELECT_CANDIDATES, {"start": start, "end": end, "date": episode_date}
     ).mappings()
+    return [Pick(**row) for row in rows]
+
+
+def load_stories(conn: Connection, story_ids: Collection[int], episode_date: dt.date) -> list[Pick]:
+    """These stories as candidates for ``episode_date``, wherever they sit now, best first.
+
+    ``last_aired_on`` counts only episodes before ``episode_date``, as it does for
+    :func:`load_candidates`.
+    """
+    if not story_ids:
+        return []
+    rows = conn.execute(_SELECT_STORIES, {"ids": list(story_ids), "date": episode_date}).mappings()
     return [Pick(**row) for row in rows]
 
 
@@ -697,7 +725,7 @@ async def script(
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
     rules = active_rules(conn)
-    candidates = _candidates(conn, episode_date)
+    candidates = load_candidates(conn, episode_date)
     ranking = load_config(config.ranking_path)
     loaded = profiles.load(conn)
     profile = loaded.embedding if loaded else None

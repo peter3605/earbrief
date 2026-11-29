@@ -40,7 +40,7 @@ packages = ["src/earbrief"]
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "."]
 # The design doc carries illustrative pseudocode; it is prose, not our source.
 exclude = ["docs"]
 
@@ -49,6 +49,8 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# eval/ lives at the repo root, outside the package, and its tests import it.
+pythonpath = ["."]
 # The live script regression tests call a paid model, so the default run (and
 # CI) leaves them out and replays recorded replies instead;
 # `pytest -m script_regression` runs only the live ones, locally (EAR-B5).
