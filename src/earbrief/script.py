@@ -9,6 +9,10 @@ v0 cuts this down, per section 15:
 - **Selection is** :mod:`earbrief.rank`, over every story in the episode's
   window, against the profile vector (:mod:`earbrief.profile`) once setup has
   seeded one, and without the similarity term until then.
+  Once setup has run, some slots explore topic arms by Thompson sampling
+  (:mod:`earbrief.bandit`): 3 on the first days, 1 from day 14. Those segments
+  are written with ``was_exploration``, which makes their thumbs the arms'
+  trials. A topic in the window with no arm yet gets one first.
   The listener's active preference rules (:mod:`earbrief.preferences`) apply
   there, and their ``style`` notes go into the prompt.
 - **One script call, then the judge.** The reply is validated outside the model. A
@@ -81,7 +85,9 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
+from earbrief import bandit
 from earbrief import judge as judges
+from earbrief import profile as profiles
 from earbrief.db import database_url, display_database_url
 from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
@@ -102,9 +108,8 @@ from earbrief.llm import (
     TokenBudget,
     client_from_env,
 )
-from earbrief.local import LocalSegment
+from earbrief.local import TIMEZONE, LocalSegment
 from earbrief.preferences import Rule, active_rules, style_notes
-from earbrief.profile import embedding as profile_embedding
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
 from earbrief.rank import Candidate, load_config, select
 
@@ -502,9 +507,9 @@ _UPSERT_EPISODE = text("""
 
 _INSERT_SEGMENT = text("""
     INSERT INTO segments (episode_id, story_id, kind, position, script_text, est_seconds,
-                          predicted_score)
+                          predicted_score, was_exploration)
     VALUES (:episode_id, :story_id, :kind, :position, :script_text, :est_seconds,
-            :predicted_score)
+            :predicted_score, :was_exploration)
 """)
 
 
@@ -528,22 +533,27 @@ def _write(
     scores: Mapping[int, float],
     verdict: Verdict | None,
     local: LocalSegment | None = None,
+    explored: Collection[int] = (),
 ) -> int:
     rows: list[dict[str, Any]] = [
         {"story_id": None, "kind": "open", "script_text": draft.open,
-         "est_seconds": spoken_seconds(draft.open), "predicted_score": None},
+         "est_seconds": spoken_seconds(draft.open), "predicted_score": None,
+         "was_exploration": False},
         *(
             [{"story_id": None, "kind": "local", "script_text": local.text,
-              "est_seconds": local.est_seconds, "predicted_score": None}]
+              "est_seconds": local.est_seconds, "predicted_score": None,
+              "was_exploration": False}]
             if local is not None else []
         ),
         *(
             {"story_id": s.story_id, "kind": "story", "script_text": s.text,
-             "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id]}
+             "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id],
+             "was_exploration": s.story_id in explored}
             for s in draft.segments
         ),
         {"story_id": None, "kind": "signoff", "script_text": draft.signoff,
-         "est_seconds": spoken_seconds(draft.signoff), "predicted_score": None},
+         "est_seconds": spoken_seconds(draft.signoff), "predicted_score": None,
+         "was_exploration": False},
     ]  # fmt: skip
     conn.execute(text("DELETE FROM segments WHERE episode_id = :id"), {"id": episode_id})
     for position, row in enumerate(rows):
@@ -689,9 +699,17 @@ async def script(
     rules = active_rules(conn)
     candidates = _candidates(conn, episode_date)
     ranking = load_config(config.ranking_path)
-    profile = profile_embedding(conn)
+    loaded = profiles.load(conn)
+    profile = loaded.embedding if loaded else None
+    explore, explore_slots = _exploration(conn, episode_date, loaded, candidates)
+    explored: set[int] = set()
 
-    def choose(keep: Sequence[Pick] = (), skip: Collection[int] = ()) -> list[Pick]:
+    def choose(
+        keep: Sequence[Pick] = (),
+        skip: Collection[int] = (),
+        explore: Sequence[str] = (),
+        explore_slots: int = 0,
+    ) -> list[Pick]:
         chosen = select(
             candidates,
             episode_date,
@@ -702,13 +720,17 @@ async def script(
             rules=rules,
             keep=keep,
             skip=skip,
+            explore=explore,
+            explore_slots=explore_slots,
         )
         for c in chosen:
             scores.setdefault(c.story.story_id, c.score)
+            if c.exploration:
+                explored.add(c.story.story_id)
         return [c.story for c in chosen]
 
     scores: dict[int, float] = {}
-    picks = choose()
+    picks = choose(explore=explore, explore_slots=explore_slots)
     # Everything sent to the model once, so a backfill never retries a story.
     tried = {p.story_id for p in picks}
 
@@ -740,8 +762,34 @@ async def script(
     except ScriptError:
         _mark_failed(conn, episode_id)
         raise
-    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local)
+    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local, explored)
     return report
+
+
+def _exploration(
+    conn: Connection,
+    episode_date: dt.date,
+    loaded: profiles.Profile | None,
+    candidates: Sequence[Pick],
+) -> tuple[list[str], int]:
+    """The arms to explore today in Thompson order, and how many slots to give them.
+
+    Nothing before setup: an episode without a profile is the general brief
+    (section 9.0, point 7), and its arms do not exist yet. After setup, a
+    topic in the window that has no arm gets one at the "everything else"
+    prior first, so a topic that appeared after setup can be explored too.
+    """
+    if loaded is None or loaded.seeded_at is None:
+        return [], 0
+    added = profiles.add_arms(conn, (c.topic for c in candidates if c.topic))
+    if added:
+        log.info("script: %d new topic arms: %s", len(added), ", ".join(added))
+    seeded_on = loaded.seeded_at.astimezone(TIMEZONE).date()
+    day = bandit.day_number(episode_date, seeded_on)
+    slots = bandit.exploration_slots(day)
+    order = bandit.thompson_order(profiles.load_arms(conn), bandit.episode_rng(episode_date))
+    log.info("script: day %s since setup, %d exploration slots", day, slots)
+    return order, slots
 
 
 async def compose(

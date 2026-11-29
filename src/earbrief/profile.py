@@ -28,9 +28,16 @@ heard (EAR-25). Section 9's update with thumbs in place of completes and skips:
   ``Beta(1, 1)`` prior, as plain JSON so it can be read and corrected by hand.
   Only topics rated in the window are rewritten; any other key, hand-set or
   older, is left as it is.
-- Each bandit arm is its section 9.0 prior plus every thumb on its topic
-  (alpha up, beta down), recomputed whole each night so a re-run counts
-  nothing twice.
+- Each bandit arm is its section 9.0 prior plus every thumb on an
+  *exploration* segment of its topic (alpha up, beta down), recomputed whole
+  each night so a re-run counts nothing twice. A trial is a rated exploration
+  segment (EAR-B1): a thumb on a topic's normal slot says how the ranking did,
+  not how the arm did, and it already reaches the profile through the learned
+  vector and the topic weights.
+- **Graduation** (:func:`earbrief.bandit.graduates`): an arm with 8 or more
+  trials whose posterior mean beats the median topic weight is stamped
+  ``graduated_at``, joins ``topic_weights`` (at its posterior mean, unless the
+  thumbs already gave it a weight) and is never explored again.
 
 Typed rules are never touched here. The profile shapes the similarity term;
 rules apply on top of the score, and a later setup only switches the earlier
@@ -54,6 +61,7 @@ from pathlib import Path
 from sqlalchemy import Connection, text
 
 from earbrief import preferences
+from earbrief.bandit import Arm, graduates
 from earbrief.llm import EMBEDDING_DIMS, LLMClient, TokenBudget
 from earbrief.preferences import Parsed, Rule, snake
 from earbrief.rank import cosine
@@ -240,7 +248,7 @@ class Profile:
     seed_embedding: list[float] | None
     learned_embedding: list[float] | None
     interests: list[str]
-    seeded_at: object
+    seeded_at: dt.datetime | None
     topic_weights: dict[str, float] = field(default_factory=dict)
 
 
@@ -351,12 +359,49 @@ def arms(conn: Connection) -> list[dict]:
     """Every arm, for the setup page: stated first, then by topic."""
     rows = conn.execute(
         text("""
-            SELECT topic, alpha::float AS alpha, beta::float AS beta, trials, prior, disabled
+            SELECT topic, alpha::float AS alpha, beta::float AS beta, trials, prior, disabled,
+                   graduated_at
             FROM bandit_arms
             ORDER BY array_position(ARRAY['stated','adjacent','other','excluded'], prior), topic
         """)
     ).mappings()
     return [dict(r) for r in rows]
+
+
+def load_arms(conn: Connection) -> list[Arm]:
+    """Every arm's posterior, for exploration."""
+    rows = conn.execute(
+        text("""
+            SELECT topic, alpha::float AS alpha, beta::float AS beta, trials, disabled,
+                   graduated_at IS NOT NULL AS graduated
+            FROM bandit_arms ORDER BY topic
+        """)
+    ).mappings()
+    return [Arm(**row) for row in rows]
+
+
+_NEW_ARM = text("""
+    INSERT INTO bandit_arms (topic, alpha, beta, prior, disabled)
+    VALUES (:topic, :alpha, :beta, 'other', false)
+    ON CONFLICT (topic) DO NOTHING
+""")
+
+
+def add_arms(conn: Connection, topics: Iterable[str]) -> list[str]:
+    """Give every topic without an arm one at the "everything else" prior.
+
+    A topic first seen after setup was in no setup answer, so it starts at
+    ``Beta(1, 3)``, not the column's flat default. Returns the topics added.
+    """
+    prior = PRIORS["other"]
+    added = []
+    for topic in sorted({snake(t) for t in topics} - {""}):
+        inserted = conn.execute(
+            _NEW_ARM, {"topic": topic, "alpha": prior.alpha, "beta": prior.beta}
+        ).rowcount
+        if inserted:
+            added.append(topic)
+    return added
 
 
 # ── The nightly update ─────────────────────────────────────────────────────
@@ -372,6 +417,8 @@ class Rating:
     embedding: Sequence[float]
     #: The story's main topic (its canonical item's first), or None.
     topic: str | None
+    #: Whether the segment was an exploration pick, which makes it an arm's trial.
+    exploration: bool = False
 
 
 def decay(rated_at: dt.datetime, now: dt.datetime) -> float:
@@ -433,14 +480,15 @@ def learned_topic_weights(ratings: Iterable[Rating], now: dt.datetime) -> dict[s
 
 
 def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
-    """Thumbs up and down per topic, every rating ever: an arm's evidence.
+    """Thumbs up and down per topic on exploration segments, ever: an arm's evidence.
 
-    Undecayed and unwindowed: a posterior is a count, and an arm whose trials
-    went down as ratings aged out would look less tried than it was.
+    Only exploration segments are trials. Undecayed and unwindowed: a posterior
+    is a count, and an arm whose trials went down as ratings aged out would look
+    less tried than it was.
     """
     counts: dict[str, tuple[int, int]] = {}
     for r in ratings:
-        if not r.topic:
+        if not r.topic or not r.exploration:
             continue
         ups, downs = counts.get(r.topic, (0, 0))
         counts[r.topic] = (ups + (r.rating > 0), downs + (r.rating < 0))
@@ -448,7 +496,8 @@ def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
 
 
 _RATINGS = text("""
-    SELECT g.rating, g.updated_at, st.embedding::real[] AS embedding, i.topics
+    SELECT g.rating, g.updated_at, st.embedding::real[] AS embedding, i.topics,
+           s.was_exploration
     FROM segment_ratings g
     JOIN segments s ON s.id = g.segment_id AND s.kind = 'story'
     JOIN stories st ON st.id = s.story_id
@@ -465,6 +514,7 @@ def ratings(conn: Connection) -> list[Rating]:
             rated_at=row["updated_at"],
             embedding=row["embedding"],
             topic=(snake(row["topics"][0]) or None) if row["topics"] else None,
+            exploration=row["was_exploration"],
         )
         for row in conn.execute(_RATINGS).mappings()
     ]
@@ -487,6 +537,12 @@ _UPDATE_ARM = text("""
 """)
 
 
+_GRADUATE = text("""
+    UPDATE bandit_arms SET graduated_at = :now, updated_at = now()
+    WHERE topic = :topic AND graduated_at IS NULL
+""")
+
+
 @dataclass(frozen=True)
 class UpdateResult:
     rated: int
@@ -494,6 +550,7 @@ class UpdateResult:
     learned: bool
     topics: int
     arms_updated: int
+    graduated: tuple[str, ...] = ()
 
 
 def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
@@ -507,46 +564,68 @@ def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
     learned = learned_vector(rated, now)
     weights = learned_topic_weights(rated, now)
     current = load(conn)
-    if current is not None or learned is not None or weights:
+    merged = {**(current.topic_weights if current else {}), **weights}
+
+    counts = arm_counts(rated)
+    posteriors: list[Arm] = []
+    arm_rows = conn.execute(
+        text("""
+            SELECT topic, prior, disabled, graduated_at IS NOT NULL AS graduated
+            FROM bandit_arms ORDER BY topic
+        """)
+    ).mappings()
+    for row in arm_rows.all():
+        ups, downs = counts.get(row["topic"], (0, 0))
+        prior = PRIORS[row["prior"]]
+        posteriors.append(
+            Arm(
+                row["topic"],
+                prior.alpha + ups,
+                prior.beta + downs,
+                ups + downs,
+                disabled=row["disabled"],
+                graduated=row["graduated"],
+            )
+        )
+    graduated = graduates(posteriors, merged)
+    for arm in graduated:
+        merged.setdefault(arm.topic, round(arm.mean, 2))
+
+    if current is not None or learned is not None or merged:
         seed = current.seed_embedding if current else None
-        kept = current.topic_weights if current else {}
         conn.execute(
             _SAVE_LEARNED,
             {
                 "embedding": _vector_literal(blend(seed, learned, rated_segments(conn))),
                 "learned": _vector_literal(learned),
-                "topic_weights": json.dumps({**kept, **weights}, sort_keys=True),
+                "topic_weights": json.dumps(merged, sort_keys=True),
             },
         )
-    counts = arm_counts(rated)
     arms_updated = 0
-    arm_rows = conn.execute(text("SELECT topic, prior FROM bandit_arms ORDER BY topic"))
-    for topic, prior_kind in arm_rows.all():
-        ups, downs = counts.get(topic, (0, 0))
-        prior = PRIORS[prior_kind]
+    for arm in posteriors:
         arms_updated += conn.execute(
             _UPDATE_ARM,
-            {
-                "topic": topic,
-                "alpha": prior.alpha + ups,
-                "beta": prior.beta + downs,
-                "trials": ups + downs,
-            },
+            {"topic": arm.topic, "alpha": arm.alpha, "beta": arm.beta, "trials": arm.trials},
         ).rowcount
+    for arm in graduated:
+        conn.execute(_GRADUATE, {"topic": arm.topic, "now": now})
     result = UpdateResult(
         rated=len(rated),
         in_window=len(recent(rated, now)),
         learned=learned is not None,
         topics=len(weights),
         arms_updated=arms_updated,
+        graduated=tuple(a.topic for a in graduated),
     )
     log.info(
-        "profile update: %d rated, %d in window, learned=%s, %d topics, %d arms changed",
+        "profile update: %d rated, %d in window, learned=%s, %d topics, %d arms changed, "
+        "graduated: %s",
         result.rated,
         result.in_window,
         result.learned,
         result.topics,
         result.arms_updated,
+        ", ".join(result.graduated) or "none",
     )
     return result
 
@@ -664,7 +743,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"profile update: {result.rated} rated segments ({result.in_window} in the last "
         f"{LEARN_WINDOW_DAYS} days), learned vector {'set' if result.learned else 'empty'}, "
-        f"{result.topics} topic weights, {result.arms_updated} arms changed"
+        f"{result.topics} topic weights, {result.arms_updated} arms changed, "
+        f"graduated: {', '.join(result.graduated) or 'none'}"
     )
     return 0
 

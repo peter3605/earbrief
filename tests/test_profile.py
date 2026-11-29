@@ -123,7 +123,7 @@ class Segments:
         ).scalar_one()
         self.count = 0
 
-    def add(self, vector: Sequence[float], topic: str) -> int:
+    def add(self, vector: Sequence[float], topic: str, *, exploration: bool = False) -> int:
         self.count += 1
         n = self.count
         vec = "[" + ",".join(repr(float(x)) for x in vector) + "]"
@@ -159,10 +159,12 @@ class Segments:
         ).scalar_one()
         return self.conn.execute(
             text("""
-                INSERT INTO segments (episode_id, story_id, position, script_text, kind)
-                VALUES (:episode, :story, :position, 'text', 'story') RETURNING id
+                INSERT INTO segments (episode_id, story_id, position, script_text, kind,
+                                      was_exploration)
+                VALUES (:episode, :story, :position, 'text', 'story', :exploration)
+                RETURNING id
             """),
-            {"episode": self.episode, "story": story, "position": n},
+            {"episode": self.episode, "story": story, "position": n, "exploration": exploration},
         ).scalar_one()
 
     def rate(self, segment_id: int, rating: int, at: dt.datetime = NOW) -> None:
@@ -339,10 +341,10 @@ def test_arms_are_their_prior_plus_the_thumbs_and_a_rerun_counts_nothing_twice(
     profiles.save_priors(
         conn, {"ai": PRIORS["stated"], "sport": PRIORS["other"], "art": PRIORS["adjacent"]}
     )
-    segments.rate(segments.add(AI, "ai"), 1)
-    segments.rate(segments.add(AI, "ai"), 1)
-    segments.rate(segments.add(SPORT, "sport"), -1)
-    segments.rate(segments.add(AI, "crypto"), 1)  # no arm: none is made
+    segments.rate(segments.add(AI, "ai", exploration=True), 1)
+    segments.rate(segments.add(AI, "ai", exploration=True), 1)
+    segments.rate(segments.add(SPORT, "sport", exploration=True), -1)
+    segments.rate(segments.add(AI, "crypto", exploration=True), 1)  # no arm: none is made
 
     first = profiles.update(conn, NOW)
     second = profiles.update(conn, NOW)

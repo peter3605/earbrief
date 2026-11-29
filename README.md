@@ -508,11 +508,28 @@ uv run pytest tests/test_web.py
     rewritten, so a key you set by hand on any other topic stays.
   - **`profile.embedding`** to the blend of the seed and that learned vector.
     The seed fades out over 60 rated segments, counting every rating ever made.
-  - **Each bandit arm** to its setup prior plus every thumb on its topic.
+  - **Each bandit arm** to its setup prior plus every thumb on an
+    *exploration* segment of its topic (up is alpha + 1, down is beta + 1). A
+    thumb on a normal slot reaches the profile through the two lines above,
+    not the arm.
+  - **`bandit_arms.graduated_at`** on an arm with 8 or more such trials whose
+    posterior mean beats the median topic weight. The topic joins
+    `topic_weights` (at its posterior mean if the thumbs gave it no weight)
+    and is never explored again.
 
   An unrated segment counts for nothing. The seed vector and the typed rules
   are never touched, and re-running it writes the same profile.
   `uv run pytest tests/test_profile.py`
+- **Exploration** (`earbrief.bandit`). Once setup has run, the script stage
+  orders the arms by one Thompson draw each (seeded by the episode date, so a
+  re-run draws the same) and swaps its lowest-ranked stories for the best
+  eligible story in the first topics it can air and does not already cover.
+  It asks for 3 slots on days 1-3 after setup, 2 on days 4-13 and 1 from day
+  14. The picks go at story position 4 onward and never last, so a six-story
+  episode explores at most two. Disabled (excluded) and graduated arms are
+  never drawn. A topic in the window without an arm gets one at `Beta(1, 3)`
+  first. Those segments are written with `was_exploration`.
+  `uv run pytest tests/test_bandit.py`
 - **`GET /`** is the public demo page. It has the sample episode with an inline
   player and its chapters, the architecture diagram, and how it works. No token
   is needed, and it is indexable. It renders from the checked-in sample alone,

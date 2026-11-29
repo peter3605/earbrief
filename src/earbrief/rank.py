@@ -28,6 +28,16 @@ EAR-34's live run, on a sample with only three multi-source stories, aired six
 Formula 1 stories of seven that way. A source that fills its quota is passed over, like an
 analysis story after the first; a day that only one source covers runs short.
 
+**Exploration** (EAR-B1, section 9): given ``explore``, a Thompson-ordered list
+of topic arms (:mod:`earbrief.bandit`), and ``explore_slots``, the finished
+selection gives up its lowest-ranked stories for the best eligible story in each
+of the first topics on that list that it can air and does not already cover.
+They go in at story position 4 onward and never last, so an episode of ``n``
+stories has room for at most ``n - 4``; a slot no topic can fill keeps its
+normal pick. Every episode policy still holds. Exploration picks are marked
+``exploration`` and become ``segments.was_exploration``. A backfill (``keep``)
+never explores: its stories replace a dropped one, whatever that one was.
+
 **No profile** is the normal case until the profile job exists, and the fallback
 afterwards. The similarity weight is then shared out across the other four terms
 in proportion (section 9.0, point 7).
@@ -46,7 +56,7 @@ from pathlib import Path
 import yaml
 
 from earbrief.eligibility import MAX_ANALYSIS, Story, eligible
-from earbrief.preferences import Rule, adjust, excluded
+from earbrief.preferences import Rule, adjust, excluded, snake
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +68,8 @@ RECENCY_HALF_LIFE = dt.timedelta(hours=12)
 #: Independent sources at which the corroboration term reaches its maximum.
 FULL_CORROBORATION_SOURCES = 4
 ANALYSIS = "analysis"
+#: The first story position (1-based) an exploration pick may take.
+EXPLORE_FROM = 4
 
 
 @dataclass(frozen=True)
@@ -121,6 +133,8 @@ class Scored[C: Candidate]:
     story: C
     #: The story's own score, before MMR. This is ``segments.predicted_score``.
     score: float
+    #: Picked to explore a topic arm, not on its score: ``segments.was_exploration``.
+    exploration: bool = False
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
@@ -198,6 +212,8 @@ def select[C: Candidate](
     rules: Sequence[Rule] = (),
     keep: Sequence[C] = (),
     skip: Collection[int] = (),
+    explore: Sequence[str] = (),
+    explore_slots: int = 0,
 ) -> list[Scored[C]]:
     """The episode's stories in running order, with their scores.
 
@@ -211,6 +227,10 @@ def select[C: Candidate](
     for the slots left, under the same source cap, analysis limit and topic floor.
     Scores are over the whole pool either way, so a story scores what it did in
     the first selection.
+
+    ``explore`` is topic arms in Thompson order and ``explore_slots`` how many
+    exploration picks the day wants (:mod:`earbrief.bandit`); see the module
+    docstring for where they go. Ignored with ``keep``.
     """
     pool = [s for s in eligible(stories, episode_date) if not excluded(s, rules)]
     if not pool:
@@ -284,11 +304,74 @@ def select[C: Candidate](
             break
         take(pick)
 
+    if explore and explore_slots > 0 and not keep:
+        picks = _with_exploration(picks, pool, scores, explore, explore_slots)
+
     log.info("rank: eligible by source: %s", _by_source(pool))
     log.info("rank: %d picks by source: %s", len(picks), _by_source(p.story for p in picks))
     if len(covered) < MIN_TOPICS:
         log.info("rank: only %d topics in %d picks on a thin day", len(covered), len(picks))
     return picks
+
+
+def _fits_policy(stories: Sequence[Candidate], topic_floor: int) -> bool:
+    per_source = Counter(s.source for s in stories)
+    return (
+        sum(s.claim_type == ANALYSIS for s in stories) <= MAX_ANALYSIS
+        and max(per_source.values(), default=0) <= MAX_PER_SOURCE
+        and len({s.topic for s in stories if s.topic}) >= topic_floor
+    )
+
+
+def _with_exploration[C: Candidate](
+    picks: list[Scored[C]],
+    pool: Sequence[C],
+    scores: Mapping[int, float],
+    explore: Sequence[str],
+    slots: int,
+) -> list[Scored[C]]:
+    """``picks`` with up to ``slots`` exploration picks at story position 4 onward.
+
+    Walks ``explore`` in order. A topic the episode already covers, or one with
+    no eligible story that keeps the episode policy, is passed over for the
+    next. Each exploration pick displaces the lowest-ranked normal pick left,
+    so the normal picks keep their running order and one of them stays last.
+    """
+    room = min(slots, len(picks) - EXPLORE_FROM)
+    if room <= 0:
+        return picks
+    floor = min(MIN_TOPICS, len({p.story.topic for p in picks if p.story.topic}))
+    used = {p.story.story_id for p in picks}
+    explored: list[Scored[C]] = []
+    for topic in explore:
+        if len(explored) == room:
+            break
+        normal = [p.story for p in picks[: len(picks) - len(explored) - 1]]
+        current = [*normal, *(e.story for e in explored)]
+        if topic in {snake(s.topic) for s in current if s.topic}:
+            continue
+        candidates = sorted(
+            (s for s in pool if s.story_id not in used and s.topic and snake(s.topic) == topic),
+            key=lambda s: scores[s.story_id],
+            reverse=True,
+        )
+        found = next((s for s in candidates if _fits_policy([*current, s], floor)), None)
+        if found is None:
+            continue
+        explored.append(Scored(found, scores[found.story_id], exploration=True))
+        used.add(found.story_id)
+    if not explored:
+        log.info("rank: no exploration topic could be aired today")
+        return picks
+    normal_picks = picks[: len(picks) - len(explored)]
+    at = EXPLORE_FROM - 1
+    log.info(
+        "rank: exploring %s at story positions %d-%d",
+        ", ".join(snake(e.story.topic or "") for e in explored),
+        EXPLORE_FROM,
+        EXPLORE_FROM + len(explored) - 1,
+    )
+    return [*normal_picks[:at], *explored, *normal_picks[at:]]
 
 
 def _by_source(stories: Iterable[Candidate]) -> str:

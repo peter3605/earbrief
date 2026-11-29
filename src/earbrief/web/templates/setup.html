@@ -67,7 +67,7 @@
               <td>{{ arm.topic }}</td>
               <td>{{ {"stated": "you asked for it", "adjacent": "near what you asked for", "other": "everything else", "excluded": "you excluded it"}[arm.prior] }}</td>
               <td class="num">Beta({{ "%g" | format(arm.alpha) }}, {{ "%g" | format(arm.beta) }})</td>
-              <td class="num">{{ arm.trials }}</td>
+              <td class="num">{{ arm.trials }}{% if arm.graduated_at %} · graduated{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

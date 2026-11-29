@@ -89,6 +89,7 @@ class Items:
         published_at: dt.datetime | None = NOON,
         cites_source: str | None = None,
         axis: int | None = None,
+        topic: str = "general",
     ) -> int:
         """Insert an item. Items cluster together only if given the same ``axis``."""
         self.n += 1
@@ -112,7 +113,7 @@ class Items:
                 INSERT INTO items (raw_item_id, title, summary, topics, entities, event_type,
                                    claim_type, cites_source, importance, embedding,
                                    model_version)
-                VALUES (:raw_id, :title, :summary, '{general}',
+                VALUES (:raw_id, :title, :summary, ARRAY[:topic],
                         '[{"name": "Somewhere", "type": "place"}]', 'news', :claim_type,
                         :cites_source, :importance,
                         (SELECT array_agg(CASE WHEN g = :axis THEN 1.0 ELSE 0.0 END
@@ -128,6 +129,7 @@ class Items:
                 "cites_source": cites_source,
                 "importance": importance,
                 "axis": axis if axis is not None else self.n,
+                "topic": topic,
             },
         ).scalar_one()
 

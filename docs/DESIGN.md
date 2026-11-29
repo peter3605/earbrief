@@ -543,10 +543,10 @@ Typed text → structured rules, stored alongside the original wording:
 
 ### Exploration (bandit)
 
-- One slot per episode, arm = topic.
+- One slot per episode in steady state (front-loaded per 9.0), arm = topic. Slots sit at story position 4 up to the one before last, so a six-story episode has room for two.
 - Thompson sampling over `Beta(alpha, beta)` per arm.
-- Reward = segment completed (1) or skipped (0); `alpha`/`beta` updated nightly.
-- **Graduation:** when an arm's posterior mean exceeds the median of profile topics over ≥ 8 trials, add it to `topic_weights` and it becomes eligible for normal slots.
+- Reward = a thumb on an exploration segment: up (1) or down (0); `alpha`/`beta` updated nightly. *As built (EAR-25, EAR-B1):* podcast apps fetch the whole episode, so completes and skips are invisible to the server; an unrated segment is no trial, not a failure.
+- **Graduation:** when an arm's posterior mean exceeds the median of profile topics over ≥ 8 trials, add it to `topic_weights` and it becomes eligible for normal slots. *As built:* recorded as `bandit_arms.graduated_at`, after which the arm is never explored again.
 - Prevents the feed collapsing into three topics — the classic failure of naive recommendation loops.
 
 ---
