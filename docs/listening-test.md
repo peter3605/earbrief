@@ -104,3 +104,14 @@ requests) is not achievable as written and needs regrooming, along with the
 stories that depend on its events (EAR-31, EAR-B1, EAR-B2, EAR-B3). What
 range requests can still give, in every app, is episode-level: fetched or
 not, and when.
+
+**Regroomed 2026-11-29 (thumbs-first).** Per-segment outcomes now come from
+the feedback page's thumbs (`segment_ratings`), which work the same in every
+app. EAR-26 was cut down to the episode-level signal:
+`python -m earbrief.sessionize` (also run at the start of every daily run)
+collapses each device's burst of requests into one `listen_events` row with
+`event='fetch'`. For this session it writes two: the 07:45 auto-download and
+the 23:37 playback. It does not try to tell a listen from an auto-download.
+EAR-31 learns from thumbs, EAR-B1 and EAR-B3 use thumbs as their outcome,
+and EAR-B2 (segment length from drop-off) is parked behind the web player
+(EAR-B12), the only place drop-off could be seen.

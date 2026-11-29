@@ -339,6 +339,8 @@ async def test_every_provider_down_publishes_nothing_and_pushes_an_alert(
     )
     monkeypatch.setattr(run_command, "new_client", new_client)
     monkeypatch.setattr(run_command, "run_pipeline", on_the_test_connection)
+    # Its own connection would wait on the test transaction's locks.
+    monkeypatch.setattr(run_command, "sessionize_best_effort", lambda _engine: None)
     monkeypatch.setattr(run_command.PipelineConfig, "from_env", staticmethod(lambda: config))
 
     assert await run_command._main(DAY) == 1

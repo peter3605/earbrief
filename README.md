@@ -456,6 +456,15 @@ uv run pytest tests/test_web.py
   are stored only as HMAC-SHA256 under `LISTEN_SALT`. If `LISTEN_SALT` is unset,
   audio is still served but nothing is logged.
   `uv run pytest tests/test_audio_range.py`
+- **`python -m earbrief.sessionize [--episode ID]`** collapses those rows into
+  one `event='fetch'` row per device and burst: requests grouped by episode,
+  IP hash and user-agent hash, a new fetch after 30 minutes of silence, and a
+  burst of nothing but `bytes=0-1` size probes is not a fetch. The daily run
+  runs it first, best-effort. That is all byte ranges can say: podcast apps
+  such as Apple Podcasts fetch the whole episode at once (EAR-25,
+  `docs/listening-test.md`), so per-segment outcomes come from the feedback
+  page's thumbs instead. Re-running writes nothing new.
+  `uv run pytest tests/test_sessionize.py`
 - **`GET /admin?t=<token>`** is the companion web app's admin page: a
   server-rendered Jinja page (no SPA) showing today's episode (UTC date, in
   whatever status the run left it, with its stories and source links) and every

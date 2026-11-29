@@ -31,11 +31,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import anyio
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from earbrief import llm, normalize, script, tts
+from earbrief import llm, normalize, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
@@ -55,6 +55,11 @@ ALERT_TITLES = {
     SPEND_CAP_STAGE: "earbrief: spend cap reached",
     "script": "earbrief: no script, nothing published",
 }
+
+#: How long the run's sessionize step may wait on a lock, then on any one
+#: statement, before it gives up for the day (Postgres interval syntax).
+SESSIONIZE_LOCK_TIMEOUT = "5s"
+SESSIONIZE_STATEMENT_TIMEOUT = "60s"
 
 #: The offline responders of every stage that calls the model.
 RESPONDERS = {**normalize.RESPONDERS, **script.RESPONDERS}
@@ -171,6 +176,24 @@ def dry_run() -> int:
     return 0
 
 
+def sessionize_best_effort(engine: Engine) -> None:
+    """Turn the audio requests logged since the last run into fetch events.
+
+    It rides on the daily run so the box needs no extra timer. It is about
+    earlier episodes, not today's, so a failure here is logged and the run goes
+    on: a missing fetch row must never cost a morning's episode. For the same
+    reason it never waits long: anything holding a lock on ``listen_events``
+    would otherwise hold the whole run behind it.
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{SESSIONIZE_LOCK_TIMEOUT}'"))
+            conn.execute(text(f"SET LOCAL statement_timeout = '{SESSIONIZE_STATEMENT_TIMEOUT}'"))
+            sessionize.sessionize(conn)
+    except SQLAlchemyError as exc:
+        log.warning("sessionize skipped: %s", exc)
+
+
 async def _main(episode_date: dt.date) -> int:
     ready = preflight()
     if isinstance(ready, str):
@@ -180,6 +203,7 @@ async def _main(episode_date: dt.date) -> int:
     tokens = llm.TokenBudget.from_env()
     chars = tts.CharacterBudget.from_env()
     engine = create_engine(database_url(), poolclass=NullPool)
+    sessionize_best_effort(engine)
     try:
         with engine.connect() as conn:
             async with new_client() as http:
