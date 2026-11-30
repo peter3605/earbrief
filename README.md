@@ -1,8 +1,106 @@
 # Earbrief
 
-A personal, automatically generated daily podcast. Every morning a scheduled job reads a curated allowlist of credible news sources, picks the stories most relevant to me, writes a grounded script, voices it, and publishes it to a private RSS feed that any podcast app can subscribe to. It learns from which segments I finish or skip, and from preferences I type in plain English.
+A personal, automatically generated daily podcast. Every morning a scheduled job reads a curated allowlist of credible news sources, picks the stories most relevant to me, writes a grounded script, voices it, and publishes it to a private RSS feed that any podcast app can subscribe to. It learns from per-segment thumbs up and down, and from preferences I type in plain English.
 
 See `docs/DESIGN.md` for the full design.
+
+## Case study
+
+### How a morning's run works
+
+At 05:00 ET a systemd timer on a small shared AWS box starts the worker. It
+runs every stage in order and checkpoints after each one, so a killed run
+resumes where it stopped, and re-running a published day changes nothing. A
+web service serves the private feed, the audio and a companion app for
+feedback.
+
+```mermaid
+flowchart TD
+    sources["32 allowlisted sources<br/>RSS feeds and forwarded newsletters,<br/>each with a hand-set trust score"]
+    subgraph worker["Nightly worker, 05:00 ET, resumable"]
+        ingest["1. Ingest<br/>conditional GET, idempotent inserts"]
+        normalize["2. Normalize<br/>LLM extraction: summary, entities,<br/>claim type, cited outlet; embedding"]
+        cluster["3. Cluster<br/>items into stories,<br/>independent source count"]
+        rank["4. Rank and select<br/>credibility filters, then score and MMR,<br/>plus Thompson-sampled exploration"]
+        script["5. Script<br/>one LLM call, structured segments"]
+        ground["Grounding check and judge<br/>numbers, names, attribution, length"]
+        tts["6. TTS<br/>per segment, cached by text hash"]
+        publish["7. Publish<br/>stitch, loudness-normalize,<br/>chapters and byte offsets"]
+        ingest --> normalize --> cluster --> rank --> script --> ground --> tts --> publish
+        ground -. "one regeneration, told why" .-> script
+    end
+    sources --> ingest
+    web["Web service<br/>/feed.xml private RSS · /audio range-served<br/>/listen player · /admin/metrics"]
+    publish --> web
+    apps["Podcast app or the /listen web player"]
+    web --> apps
+    learn["Learning signals<br/>segment thumbs · typed preference rules<br/>profile vector · topic arms"]
+    apps -- "thumbs and typed feedback" --> learn
+    learn -- "nightly profile update" --> rank
+```
+
+### Design decisions
+
+- **Grounding before voicing.** The model writes the script, but plain code
+  checks every segment against its own story before any audio is made. Numbers
+  must match the source exactly, whether written as digits or spoken as words.
+  Names must fuzzy-match. A single-source story must name its outlet, and each
+  segment must fit its time budget. A failing draft gets one regeneration, told
+  what failed. A segment that still fails is dropped, and the episode runs
+  shorter rather than airing it. An automated judge then scores the script that
+  will air on voice, transitions, repetition and grounding.
+- **Credibility rules are enforced in code, not left to the prompt.** Only
+  allowlisted sources are read, with no aggregators and no social media. A story
+  from one source with trust under 0.85 is not eligible. Two outlets repeating
+  one report count as one source, because normalize extracts the outlet an
+  article cites and clustering collapses them. Speculation, quizzes and
+  listicles never air, and at most one analysis piece does. The model handles
+  unstructured text. Eligibility, scoring and scheduling are deterministic code.
+- **Ranking that avoids collapsing into one topic.** Eligible stories are scored
+  on similarity to the listener's profile, importance, recency, trust and
+  corroboration. They are then picked with maximal marginal relevance, so one
+  big story cannot fill five slots. A few slots go to exploration: topic arms
+  are drawn by Thompson sampling, with more draws in the first two weeks. An arm
+  graduates into the profile's regular topics after 8 rated trials, if its
+  posterior mean beats the median topic weight. Exploration segments are
+  flagged, so they can be scored separately from the ranked ones.
+- **Learning from thumbs, not from listening.** The original design inferred
+  completions and skips from the byte ranges a podcast app requests. A scripted
+  listening session (`docs/listening-test.md`) disproved that: Apple Podcasts
+  fetched the whole 5.8 MB episode within two seconds of pressing play, so a
+  planned skip and a planned stop never reached the server. The learning signal
+  is therefore explicit: per-segment thumbs (in the `/listen` web player and on
+  the feedback page) and typed preferences parsed into rules you can inspect. A
+  nightly job folds the thumbs into the profile. Range requests are still
+  logged, but only as "this device fetched this episode".
+- **No paid model calls in CI.** Script regression tests run live and locally
+  before a prompt or model change, and record the provider's replies, keyed by
+  a hash of the request. CI replays those replies through the real validation,
+  grounding and judge code, so it needs no provider key and costs nothing. A
+  prompt change with no recorded reply fails loudly instead of silently calling
+  a model.
+- **Cheap to run.** The model is called only where text needs understanding or
+  writing. Normalize and TTS are cached by content hash, so a re-run is free. The
+  whole service runs on a t4g.small box shared with other apps, with a daily
+  spend cap that halts a run, and an alert if no episode is out by 06:00.
+
+### Measured so far
+
+From a snapshot of the production database taken on 2026-11-29, covering the
+first eight published episodes (2026-11-22 to 2026-11-29). The rating rate,
+thumbs-up share, grounding rejection rate and replay nDCG against the baselines
+are not here yet. That snapshot had no thumbs and no logged pipeline runs to
+compute them from, and they will be added once a few weeks have built up.
+
+| Measure | Value | Based on |
+|---|---|---|
+| Cost per episode | 17–34¢; mean 22.6¢, median 21¢ | 7 episodes, 23–29 Nov |
+| Cost of the first episode | 153¢: about 711k tokens to normalize the cold backlog, against 79k–122k on later days | 22 Nov |
+| Published by 06:00 ET | 7 of 8 (24 Nov came out at 10:46) | 8 episodes |
+| Episode length | 5.6–7.1 min (mean 6.3) against a 7-minute target | 8 episodes |
+| Stories per episode | 5–6 | 43 story segments |
+| Automated judge score | 4.0–4.5 out of 5 | 8 episodes |
+| Ingest | 3,925 raw items → 3,899 normalized → 1,657 stories | 32 sources, 22–29 Nov |
 
 ## Development
 
