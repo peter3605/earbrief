@@ -47,6 +47,17 @@
   per story segment. ``POST /feedback`` saves typed text, ``POST
   /feedback/rules`` switches a rule, ``POST /feedback/rate`` records a thumb.
   Plain forms that redirect back (303), no script.
+- ``GET /listen/<id>?t=<token>`` — the web player for one published episode
+  (EAR-B12): the audio from ``/audio/<id>.mp3``, a chapter list built by the
+  same :func:`~earbrief.publish.chapters` as the feed's, that seeks the player,
+  and thumbs up/down on each story chapter. ``POST /listen/<id>/rate`` records
+  a thumb through the very function ``POST /feedback/rate`` uses, so both
+  write ``segment_ratings`` identically. A small script posts it with
+  ``fetch`` so playback is not interrupted (it asks for JSON back); without
+  script the form posts and redirects back to the player. Guarded by the feed
+  token, like the feedback page, and a token opens only its own episodes.
+  Audio played here is logged like any other ``/audio`` request; the player
+  reports no play or skip events of its own.
 
   **Its token is the feed's**, not the admin's. The design puts the feedback
   link in the episode notes, and the only people who see those already hold
@@ -100,7 +111,13 @@ from xml.etree import ElementTree as ET
 
 import anyio.from_thread
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Connection, Engine, create_engine, text
@@ -152,6 +169,7 @@ PRIVATE_HEADERS = {
 
 _AUDIO_NAME = re.compile(r"(\d{1,18})\.mp3")
 _CHAPTERS_NAME = re.compile(r"(\d{1,18})\.json")
+_EPISODE_ID = re.compile(r"\d{1,18}")
 
 
 @dataclass(frozen=True)
@@ -339,7 +357,7 @@ _SEGMENT_STORIES = text("""
 """)
 
 _FEEDBACK_EPISODE = text("""
-    SELECT id, episode_date FROM episodes
+    SELECT id, episode_date, audio_url, duration_ms FROM episodes
     WHERE id = :id AND listener_id = :listener AND status = 'published'
 """)
 
@@ -360,6 +378,13 @@ _RATE = text("""
     WHERE s.id = :segment_id AND s.episode_id = :episode_id AND s.kind = 'story'
     ON CONFLICT (segment_id) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
     RETURNING segment_id
+""")
+
+_EPISODE_RATINGS = text("""
+    SELECT g.segment_id, g.rating
+    FROM segment_ratings g
+    JOIN segments s ON s.id = g.segment_id
+    WHERE s.episode_id = :id
 """)
 
 _SOURCES = text("""
@@ -570,10 +595,29 @@ def feedback_context(
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
         "query": urlencode({"e": episode["id"], "t": token}),
+        "listen_url": _listen_path(episode["id"], token),
         "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
         "submissions": preferences.submissions(conn, listener_id=listener_id),
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
+
+
+def rate(conn: Connection, episode_id: int, listener_id: int, segment_id: int, rating: int) -> dict:
+    """Record a thumb on one story segment of ``listener_id``'s published episode.
+
+    The one write path for thumbs: ``POST /feedback/rate`` and the player's
+    ``POST /listen/<id>/rate`` both call it. A rating other than -1 or 1 is
+    422; another listener's episode, an unpublished one, or a segment that is
+    not a story of this episode is 404. The latest press wins. Returns the
+    episode.
+    """
+    if rating not in (-1, 1):
+        raise HTTPException(status_code=422)
+    episode = _published_episode(conn, episode_id, listener_id)
+    params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
+    if conn.execute(_RATE, params).first() is None:
+        raise HTTPException(status_code=404)
+    return episode
 
 
 def _feedback_redirect(episode_id: int, token: str, message: str) -> RedirectResponse:
@@ -591,6 +635,57 @@ def _published_episode(conn: Connection, episode_id: int, listener_id: int) -> d
     if episode is None:
         raise HTTPException(status_code=404)
     return dict(episode)
+
+
+# ── Player ─────────────────────────────────────────────────────────────────
+
+
+def _listen_path(episode_id: int, token: str, suffix: str = "") -> str:
+    return f"/listen/{episode_id}{suffix}?{urlencode({'t': token})}"
+
+
+def _timestamp(ms: int) -> str:
+    minutes, seconds = divmod(ms // 1000, 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def player_context(conn: Connection, episode: dict, token: str) -> dict:
+    """What the player shows: the episode's chapters, each story's with its thumb.
+
+    Chapters come from :func:`~earbrief.publish.chapters`, as the feed's do, so
+    the player seeks to the same spans an app shows.
+    """
+    segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
+    ratings = dict(conn.execute(_EPISODE_RATINGS, {"id": episode["id"]}).tuples().all())
+    return {
+        "episode": episode,
+        "title": episode_title(episode["episode_date"]),
+        "duration": _timestamp(episode["duration_ms"]) if episode["duration_ms"] else None,
+        "rate_url": _listen_path(episode["id"], token, "/rate"),
+        "feedback_url": f"/feedback?{urlencode({'e': episode['id'], 't': token})}",
+        "chapters": [
+            {
+                "start_s": c.start_ms / 1000,
+                "end_s": c.end_ms / 1000,
+                "timestamp": _timestamp(c.start_ms),
+                "title": c.title,
+                "segment_id": s.id if s.kind == "story" else None,
+                "rating": ratings.get(s.id),
+            }
+            for s, c in zip(segments, chapters(segments), strict=True)
+        ],
+    }
+
+
+def _episode_id(name: str) -> int:
+    """The id in a ``/listen/<id>`` path; anything else is a 404, not a 422."""
+    if _EPISODE_ID.fullmatch(name) is None:
+        raise HTTPException(status_code=404)
+    return int(name)
+
+
+def _wants_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("accept", "")
 
 
 async def _parse_rules(
@@ -885,13 +980,38 @@ def create_app(
         segment_id: Annotated[int, Form()],
         rating: Annotated[int, Form()],
     ) -> RedirectResponse:
-        if rating not in (-1, 1):
-            raise HTTPException(status_code=422)
-        episode = _published_episode(conn, e, listener)
-        params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
-        if conn.execute(_RATE, params).first() is None:
-            raise HTTPException(status_code=404)
+        episode = rate(conn, e, listener, segment_id, rating)
         return _feedback_redirect(episode["id"], t, "rated")
+
+    # Behind the feedback guard: the feed's token, and only its own episodes.
+    @app.get("/listen/{name}", include_in_schema=False, dependencies=feedback_guard)
+    def listen(request: Request, conn: Conn, listener: Listener, name: str, t: str) -> HTMLResponse:
+        episode = _published_episode(conn, _episode_id(name), listener)
+        return TEMPLATES.TemplateResponse(
+            request, "player.html", player_context(conn, episode, t), headers=PRIVATE_HEADERS
+        )
+
+    @app.post("/listen/{name}/rate", include_in_schema=False, dependencies=feedback_guard)
+    def listen_rate(
+        request: Request,
+        conn: Tx,
+        listener: Listener,
+        name: str,
+        t: str,
+        segment_id: Annotated[int, Form()],
+        rating: Annotated[int, Form()],
+    ) -> Response:
+        episode = rate(conn, _episode_id(name), listener, segment_id, rating)
+        if _wants_json(request):
+            # The player's script: playback goes on, the page updates in place.
+            return JSONResponse(
+                {"segment_id": segment_id, "rating": rating}, headers=PRIVATE_HEADERS
+            )
+        return RedirectResponse(
+            _listen_path(episode["id"], t) + f"#chapter-{segment_id}",
+            status_code=303,
+            headers=PRIVATE_HEADERS,
+        )
 
     admin_guard = [Depends(require_admin_token)]
 

@@ -539,6 +539,18 @@ uv run pytest tests/test_web.py
     else becomes a style note.
 
   `uv run pytest tests/test_preferences.py`
+- **`GET /listen/<episode id>?t=<token>`** is the web player for one published
+  episode. It plays `/audio/<id>.mp3` and lists the episode's chapters, the
+  same ones the feed's `podcast:chapters` has, each one seeking the player.
+  Each story chapter has a thumbs up and a thumbs down. A tap posts to
+  `POST /listen/<id>/rate`, which writes `segment_ratings` through the same
+  function as `POST /feedback/rate`. A small script sends it with `fetch` so
+  playback is not interrupted; without script the form posts and redirects
+  back to the player. Like the feedback page, it is guarded by the feed token
+  and opens only that listener's episodes, and the two pages link to each
+  other. Audio played here is logged like any other `/audio` request; the
+  player sends no play or skip events of its own.
+  `uv run pytest tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
   learns from thumbs, not from completes and skips, because podcast apps
   download the whole episode up front. The daily run runs it first, after
