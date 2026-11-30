@@ -365,6 +365,8 @@ async def test_the_command_alerts_on_the_cap_and_a_failed_script_only(
     monkeypatch.setattr(run_command, "run_pipeline", fails)
     # Its own connection would wait on the test transaction's locks.
     monkeypatch.setattr(run_command, "sessionize_best_effort", lambda _engine: None)
+    # Nor may its pipeline_runs row land in the dev database.
+    monkeypatch.setattr(run_command, "write_run_best_effort", lambda _engine, _row: None)
 
     assert await run_command._main(DAY) == 1
     assert len(ntfy.posts) == alerts

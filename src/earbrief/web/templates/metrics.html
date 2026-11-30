@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>earbrief metrics</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --surface: #ffffff;
+      --text: #191919;
+      --muted: #666666;
+      --rule: #e2e2e2;
+      --grid: #efefef;
+      --series-1: #257de0;
+      --series-2: #f47230;
+      --good: #0aac23;
+      --serious: #f18a59;
+      --critical: #dc3c3d;
+      --none: #c8c8c8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --surface: #191919;
+        --text: #efefef;
+        --muted: #9c9c9c;
+        --rule: #383838;
+        --grid: #2a2a2a;
+        --series-1: #338ced;
+        --series-2: #e76624;
+        --none: #4a4a4a;
+      }
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --surface: #191919;
+      --text: #efefef;
+      --muted: #9c9c9c;
+      --rule: #383838;
+      --grid: #2a2a2a;
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --none: #4a4a4a;
+    }
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem;
+           background: var(--surface); color: var(--text); }
+    h1 { font-size: 1.4rem; margin-bottom: 0; }
+    h2 { font-size: 1.1rem; margin: 2.2rem 0 .2rem; border-bottom: 1px solid var(--rule); }
+    .muted { color: var(--muted); }
+    .headline { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; margin: .2rem 0; }
+    .headline small { font-size: .9rem; font-weight: 400; color: var(--muted); }
+    svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+    svg.chart text { fill: var(--muted); font: 11px system-ui, sans-serif; }
+    svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+    svg.chart .base { stroke: var(--rule); stroke-width: 1; }
+    svg.chart .bar { fill: var(--series-1); }
+    svg.chart .hit { fill: transparent; }
+    svg.chart g.mark:hover .bar { opacity: .75; }
+    svg.chart .cap { stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 4 3; }
+    svg.chart .seed { stroke: var(--series-2); stroke-width: 2; fill: none; }
+    svg.chart .learned { stroke: var(--series-1); stroke-width: 2; fill: none; }
+    svg.chart .on-time { fill: var(--good); }
+    svg.chart .late { fill: var(--serious); }
+    svg.chart .missed { fill: var(--critical); }
+    svg.chart .not-yet { fill: var(--none); }
+    .legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .85rem; color: var(--muted); margin: .3rem 0; }
+    .legend span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 2px;
+                           margin-right: .35rem; vertical-align: -1px; background: var(--swatch); }
+    .axis { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); }
+    table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+    th, td { text-align: left; padding: .25rem .6rem .25rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .scroll { overflow-x: auto; }
+    details { margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  {%- macro bar_chart(bars, top, fmt, cls="bar", labelled=false) -%}
+    <svg class="chart" viewBox="-34 -6 {{ width + 40 }} {{ height + (30 if labelled else 12) }}" role="img">
+      {%- for frac in (0, 0.5, 1) %}
+        {%- set y = height - height * frac %}
+        <line class="{{ 'base' if frac == 0 else 'grid' }}" x1="0" x2="{{ width }}" y1="{{ y }}" y2="{{ y }}"/>
+        <text x="-6" y="{{ y + 4 }}" text-anchor="end">{{ fmt(top * frac) }}</text>
+      {%- endfor %}
+      {%- for b in bars %}
+        <g class="mark">
+          <title>{{ b.title }}</title>
+          <rect class="hit" x="{{ b.x }}" y="0" width="{{ b.width }}" height="{{ height }}"/>
+          {%- if b.path %}<path class="{{ cls }}" d="{{ b.path }}"/>{% endif %}
+        </g>
+      {%- endfor %}
+      {{ caller() if caller else "" }}
+    </svg>
+  {%- endmacro %}
+
+  <h1>earbrief metrics</h1>
+  <p class="muted">The 30 days to {{ m.today.isoformat() }} (UTC). Hover a mark for its numbers; every number is also in the tables.</p>
+
+  <section id="fetched">
+    <h2>Episodes fetched</h2>
+    <p class="headline">{{ m.published | selectattr("devices") | list | length }} of {{ m.published | length }}
+      <small>published episodes fetched by at least one device</small></p>
+    <p class="muted">Devices that fetched each day's episode. A fetch is a download, not proof of a listen.</p>
+    {% call bar_chart(charts.fetched.bars, charts.fetched.top, int_fmt) %}{% endcall %}
+    <div class="axis"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="rating">
+    <h2>Rating rate</h2>
+    <p class="headline">{{ percent(m.rating_rate) }} <small>of story segments rated</small></p>
+    <p class="muted">Rated story segments over story segments, per episode.</p>
+    {% call bar_chart(charts.rating, 1, pct_fmt) %}{% endcall %}
+    <div class="axis"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="position">
+    <h2>Thumbs-up share by position</h2>
+    <p class="muted">Up over rated, by a story's place among the episode's stories.</p>
+    {% if charts.positions %}
+      {% call bar_chart(charts.position, 1, pct_fmt, labelled=true) %}
+        {%- for b in charts.position %}
+          <text x="{{ b.x + b.width / 2 }}" y="{{ height + 14 }}" text-anchor="middle">{{ b.label }}</text>
+        {%- endfor %}
+      {% endcall %}
+      <div class="scroll"><table>
+        <thead><tr><th>Story</th><th class="num">Segments</th><th class="num">Up</th><th class="num">Down</th><th class="num">Up share</th></tr></thead>
+        <tbody>
+          {% for p, t in charts.positions %}
+            <tr><td>{{ p }}</td><td class="num">{{ t.segments }}</td><td class="num">{{ t.up }}</td><td class="num">{{ t.down }}</td><td class="num">{{ percent(t.up_share) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    {% else %}
+      <p class="muted">No published story segments in the window.</p>
+    {% endif %}
+  </section>
+
+  <section id="exploration">
+    <h2>Exploration versus baseline</h2>
+    <p class="muted">Thumbs-up share of exploration segments against every other story segment. Thumbs are sparse: read the counts before the rates.</p>
+    {% call bar_chart(charts.slots, 1, pct_fmt, labelled=true) %}
+      {%- for b in charts.slots %}
+        <text x="{{ b.x + b.width / 2 }}" y="{{ height + 14 }}" text-anchor="middle">{{ b.label }}</text>
+      {%- endfor %}
+    {% endcall %}
+    <table>
+      <thead><tr><th>Slot</th><th class="num">Segments</th><th class="num">Rated</th><th class="num">Up</th><th class="num">Up share</th></tr></thead>
+      <tbody>
+        {% for name, t in (("Exploration", m.exploration), ("Baseline", m.baseline)) %}
+          <tr><td>{{ name }}</td><td class="num">{{ t.segments }}</td><td class="num">{{ t.rated }}</td><td class="num">{{ t.up }}</td><td class="num">{{ percent(t.up_share) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section id="grounding">
+    <h2>Grounding pass rate</h2>
+    <p class="headline">{{ percent(m.grounding_pass_rate) }} <small>of checked segments passed</small></p>
+    <p class="muted">Per day, from the last run that wrote the script.</p>
+    {% call bar_chart(charts.grounding, 1, pct_fmt) %}{% endcall %}
+    <div class="axis"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="cost">
+    <h2>Cost</h2>
+    <p class="headline">${{ "%.2f" | format(m.cost_cents / 100) }} <small>over the 30 days</small></p>
+    <div class="legend"><span style="--swatch: var(--series-1)">Daily spend</span><span style="--swatch: var(--critical)">Daily cap, {{ cap_cents }}¢</span></div>
+    {% call bar_chart(charts.cost.bars, charts.cost.top, cents_fmt) %}
+      <line class="cap" x1="0" x2="{{ width }}" y1="{{ charts.cost.cap_y }}" y2="{{ charts.cost.cap_y }}"/>
+    {% endcall %}
+    <div class="axis"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="publishing">
+    <h2>On-time publishing</h2>
+    <p class="headline">{{ m.on_time }} of {{ m.due }} <small>published by 06:00 New York time</small></p>
+    <div class="legend">
+      <span style="--swatch: var(--good)">On time</span>
+      <span style="--swatch: var(--serious)">Late</span>
+      <span style="--swatch: var(--critical)">Missed</span>
+      <span style="--swatch: var(--none)">Not yet</span>
+    </div>
+    <svg class="chart" viewBox="0 0 {{ width }} 28" role="img">
+      {%- for b, d in zip(charts.publishing, m.days) %}
+        <g class="mark"><title>{{ b.title }}</title>
+          <rect class="{{ d.publishing | replace(' ', '-') }}" x="{{ b.x }}" y="2" width="{{ b.width }}" height="24" rx="3"/>
+        </g>
+      {%- endfor %}
+    </svg>
+    <div class="axis"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="crossover">
+    <h2>Seed versus learned</h2>
+    <p class="muted">How much of the profile is still the setup seed, by the story thumbs given so far. It fades out over {{ seed_fade }} thumbs.
+      {% if m.crossover %}The learned profile overtook the seed on {{ m.crossover.isoformat() }}.{% else %}The learned profile has not overtaken the seed yet.{% endif %}</p>
+    <div class="legend"><span style="--swatch: var(--series-2)">Seed</span><span style="--swatch: var(--series-1)">Learned</span></div>
+    <svg class="chart" viewBox="-34 -6 {{ width + 100 }} {{ height + 12 }}" role="img">
+      {%- for frac in (0, 0.5, 1) %}
+        {%- set y = height - height * frac %}
+        <line class="{{ 'base' if frac == 0 else 'grid' }}" x1="0" x2="{{ width }}" y1="{{ y }}" y2="{{ y }}"/>
+        <text x="-6" y="{{ y + 4 }}" text-anchor="end">{{ pct_fmt(frac) }}</text>
+      {%- endfor %}
+      <polyline class="seed" points="{{ charts.crossover.seed }}"/>
+      <polyline class="learned" points="{{ charts.crossover.learned }}"/>
+      <text x="{{ width + 6 }}" y="{{ charts.crossover.seed_end + 4 }}">Seed</text>
+      <text x="{{ width + 6 }}" y="{{ charts.crossover.learned_end + 4 + (12 if charts.crossover.learned_end == charts.crossover.seed_end else 0) }}">Learned</text>
+    </svg>
+    <div class="axis" style="margin-right: 100px"><span>{{ charts.first }}</span><span>{{ charts.last }}</span></div>
+  </section>
+
+  <section id="arms">
+    <h2>Bandit arms <span class="muted">({{ m.arms | length }})</span></h2>
+    {% if m.arms %}
+      <div class="scroll"><table>
+        <thead><tr><th>Topic</th><th>Prior</th><th class="num">Trials</th><th class="num">α</th><th class="num">β</th><th class="num">Mean</th><th>State</th></tr></thead>
+        <tbody>
+          {% for arm in m.arms %}
+            <tr{% if arm.disabled %} class="muted"{% endif %}>
+              <td>{{ arm.topic }}</td><td>{{ arm.prior }}</td><td class="num">{{ arm.trials }}</td>
+              <td class="num">{{ "%.1f" | format(arm.alpha) }}</td><td class="num">{{ "%.1f" | format(arm.beta) }}</td>
+              <td class="num">{{ "%.2f" | format(arm.alpha / (arm.alpha + arm.beta)) }}</td>
+              <td>{% if arm.disabled %}disabled{% elif arm.graduated_at %}graduated {{ arm.graduated_at.date().isoformat() }}{% else %}exploring{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    {% else %}
+      <p class="muted">No arms yet: answer the setup conversation.</p>
+    {% endif %}
+  </section>
+
+  <section id="runs">
+    <h2>Recent runs</h2>
+    {% if m.runs %}
+      <div class="scroll"><table>
+        <thead><tr><th>Date</th><th>Started (UTC)</th><th>From</th><th>Outcome</th><th class="num">Total</th><th>Stages</th><th class="num">Tokens</th><th class="num">TTS chars</th><th class="num">Cost</th></tr></thead>
+        <tbody>
+          {% for run in m.runs %}
+            <tr>
+              <td>{{ run.episode_date.isoformat() }}</td>
+              <td>{{ run.started_at.strftime("%m-%d %H:%M") }}</td>
+              <td>{{ run.started_from or "start" }}</td>
+              <td>{{ run.outcome }}</td>
+              <td class="num">{{ "%.0f" | format((run.finished_at - run.started_at).total_seconds()) }}s</td>
+              <td>{% for stage, ms in run.stage_ms.items() %}{{ stage }} {{ "%.1f" | format(ms / 1000) }}s{{ ", " if not loop.last }}{% endfor %}</td>
+              <td class="num">{{ run.tokens }}</td>
+              <td class="num">{{ run.tts_characters }}</td>
+              <td class="num">{{ "%.1f" | format(run.cost_cents) }}¢</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    {% else %}
+      <p class="muted">No runs recorded yet.</p>
+    {% endif %}
+  </section>
+
+  <details id="daily">
+    <summary>Daily numbers</summary>
+    <div class="scroll"><table>
+      <thead><tr><th>Date</th><th class="num">Devices</th><th class="num">Rated</th><th class="num">Grounding</th><th class="num">Cost</th><th>Publishing</th><th class="num">Seed</th></tr></thead>
+      <tbody>
+        {% for d in m.days | reverse %}
+          <tr>
+            <td>{{ d.day.isoformat() }}</td>
+            <td class="num">{{ "—" if d.devices is none else d.devices }}</td>
+            <td class="num">{{ d.rated_segments }}/{{ d.story_segments }}</td>
+            <td class="num">{{ percent(d.grounding_pass_rate) }}</td>
+            <td class="num">{{ "—" if d.cost_cents is none else "%.0f¢" | format(d.cost_cents) }}</td>
+            <td>{{ d.publishing }}</td>
+            <td class="num">{{ percent(d.seed_weight) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+</body>
+</html>

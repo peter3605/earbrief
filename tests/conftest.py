@@ -72,20 +72,21 @@ def conn(engine: Engine) -> Iterator[Connection]:
     "ingest loaded exactly these sources" would otherwise see them too.
     TRUNCATE is transactional in Postgres, so the rollback puts it all back.
     CASCADE reaches every table that hangs off ``sources``. ``normalize_cache``,
-    ``episodes``, ``daily_spend`` and ``preferences`` hang off nothing (a
-    preference outlives its episode), so they are named. A cached extraction
-    from a local run must not turn a test's expected model call into a cache
-    hit, a local episode must not collide with a test's episode date, and a rule
-    typed into the local feedback page, or a profile seeded by the local setup
-    page, must not reshape a test's selection. A feed token rotated against the local
-    database must not turn the tests' token into a stale one.
+    ``episodes``, ``daily_spend``, ``preferences`` and ``pipeline_runs`` hang
+    off nothing (a preference outlives its episode), so they are named. A cached
+    extraction from a local run must not turn a test's expected model call into
+    a cache hit, a local episode must not collide with a test's episode date,
+    and a rule typed into the local feedback page, or a profile seeded by the
+    local setup page, must not reshape a test's selection. A feed token rotated
+    against the local database must not turn the tests' token into a stale one,
+    and a local run's ``pipeline_runs`` row must not show up in a test's metrics.
     """
     connection = engine.connect()
     transaction = connection.begin()
     connection.execute(
         text(
             "TRUNCATE sources, normalize_cache, episodes, daily_spend, preferences, "
-            "profile, bandit_arms, feed_tokens CASCADE"
+            "profile, bandit_arms, feed_tokens, pipeline_runs CASCADE"
         )
     )
     try:

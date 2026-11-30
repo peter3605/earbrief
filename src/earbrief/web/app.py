@@ -32,6 +32,13 @@
   episode, in whatever state the run left it, and the sources. Guarded like
   the feed but by its own ``ADMIN_TOKEN``: a missing or wrong token is a 404,
   and with the variable unset there is no admin at all.
+- ``GET /admin/metrics?t=<token>`` — the last 30 days as charts (EAR-B6):
+  devices that fetched each episode, rating rate, thumbs-up share by story
+  position and for exploration against baseline, grounding pass rate, cost
+  against the daily cap, on-time publishing, the seed fading into the learned
+  profile, the bandit arms and the latest ``pipeline_runs`` rows
+  (:mod:`earbrief.metrics`). Inline SVG drawn on the server, no script. Same
+  guard as ``/admin``.
 - ``GET /feedback?e=<id>&t=<token>`` — the feedback page for one published
   episode (design section 8): a textarea for typed preferences, the rules
   parsed from everything typed so far with a switch each, and thumbs up/down
@@ -94,9 +101,10 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, email_in, feed_tokens, listens, opml, preferences
+from earbrief import __version__, email_in, feed_tokens, listens, metrics, opml, preferences
 from earbrief import profile as profiles
 from earbrief.db import database_url
+from earbrief.guards import SpendConfig
 from earbrief.ingest import FeedItem
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
@@ -742,6 +750,22 @@ def create_app(
             request,
             "admin.html",
             admin_context(conn, today),
+            headers=PRIVATE_HEADERS,
+        )
+
+    @app.get("/admin/metrics", include_in_schema=False, dependencies=[Depends(require_admin_token)])
+    def admin_metrics(request: Request, conn: Conn, today: Today) -> HTMLResponse:
+        m = metrics.collect(conn, today)
+        cap_cents = SpendConfig.from_env().cap_cents
+        return TEMPLATES.TemplateResponse(
+            request,
+            "metrics.html",
+            {
+                "m": m,
+                "charts": metrics.charts(m, cap_cents),
+                "cap_cents": cap_cents,
+                **metrics.TEMPLATE_HELPERS,
+            },
             headers=PRIVATE_HEADERS,
         )
 

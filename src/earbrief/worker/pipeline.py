@@ -49,7 +49,9 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import os
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import httpx
@@ -159,6 +161,17 @@ class PipelineResult:
     script: ScriptReport | None = None
     tts: TTSReport | None = None
     publish: PublishReport | None = None
+    #: Milliseconds each stage the run reached took, in the order run. A stage
+    #: that failed is timed up to the failure (``pipeline_runs.stage_ms``).
+    stage_ms: dict[str, int] = field(default_factory=dict)
+
+    @contextmanager
+    def timed(self, stage: str) -> Iterator[None]:
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self.stage_ms[stage] = round((time.monotonic() - started) * 1000)
 
     @property
     def already_published(self) -> bool:
@@ -234,18 +247,19 @@ async def run_pipeline(
             raise PipelineError(SPEND_CAP_STAGE, result, exc) from exc
 
     if "ingest" in todo:
-        result.sync = sync_sources(conn, sources)
-        for name, fail_count in result.sync.held_off:
-            log.warning(
-                "source %s stays disabled after %d failures; "
-                "python -m earbrief.sources sync --reenable %r",
-                name,
-                fail_count,
-                name,
-            )
-        result.ingest = await ingest(conn, http)
-        result.stages_run.append("ingest")
-        checkpoint()
+        with result.timed("ingest"):
+            result.sync = sync_sources(conn, sources)
+            for name, fail_count in result.sync.held_off:
+                log.warning(
+                    "source %s stays disabled after %d failures; "
+                    "python -m earbrief.sources sync --reenable %r",
+                    name,
+                    fail_count,
+                    name,
+                )
+            result.ingest = await ingest(conn, http)
+            result.stages_run.append("ingest")
+            checkpoint()
         log.info(
             "ingest: %d new items from %d sources",
             result.ingest.items_inserted,
@@ -270,24 +284,26 @@ async def run_pipeline(
                 "normalize is not held back",
                 config.spend.cap_cents,
             )
-        result.normalize = await normalize(
-            conn,
-            llm,
-            config=config.normalize,
-            budget=tokens,
-            on_batch=save,
-            window=window(episode_date),
-            reserve=config.script_reserve_tokens,
-            can_spend=keeps_reserve if hold_back else None,
-        )
-        result.stages_run.append("normalize")
-        save()
+        with result.timed("normalize"):
+            result.normalize = await normalize(
+                conn,
+                llm,
+                config=config.normalize,
+                budget=tokens,
+                on_batch=save,
+                window=window(episode_date),
+                reserve=config.script_reserve_tokens,
+                can_spend=keeps_reserve if hold_back else None,
+            )
+            result.stages_run.append("normalize")
+            save()
         log.info("normalize: %d items written", result.normalize.written)
 
     if "cluster" in todo:
-        result.cluster = cluster(conn, episode_date=episode_date, config=config.cluster)
-        result.stages_run.append("cluster")
-        checkpoint()
+        with result.timed("cluster"):
+            result.cluster = cluster(conn, episode_date=episode_date, config=config.cluster)
+            result.stages_run.append("cluster")
+            checkpoint()
         log.info(
             "cluster: %d new stories, %d items joined existing ones",
             result.cluster.stories_created,
@@ -298,31 +314,33 @@ async def run_pipeline(
     # reason to fail the run. Every source down means an episode without it.
     local = None
     if "script" in todo and config.local is not None:
-        result.local = LocalReport()
-        local = await local_segment(
-            http, episode_date=episode_date, config=config.local, report=result.local
-        )
-        result.stages_run.append("local")
+        with result.timed("local"):
+            result.local = LocalReport()
+            local = await local_segment(
+                http, episode_date=episode_date, config=config.local, report=result.local
+            )
+            result.stages_run.append("local")
 
     if "script" in todo:
         guard("script", tokens=config.spend.script_tokens)
         result.script = ScriptReport()
-        try:
-            await script(
-                conn,
-                llm,
-                episode_date=episode_date,
-                config=config.script,
-                budget=tokens,
-                report=result.script,
-                local=local,
-                can_spend=lambda n: spend.allows(tokens=n),
-            )
-        except ScriptError as exc:
-            save()  # keeps the 'failed' status
-            raise PipelineError("script", result, exc) from exc
-        result.stages_run.append("script")
-        save()
+        with result.timed("script"):
+            try:
+                await script(
+                    conn,
+                    llm,
+                    episode_date=episode_date,
+                    config=config.script,
+                    budget=tokens,
+                    report=result.script,
+                    local=local,
+                    can_spend=lambda n: spend.allows(tokens=n),
+                )
+            except ScriptError as exc:
+                save()  # keeps the 'failed' status
+                raise PipelineError("script", result, exc) from exc
+            result.stages_run.append("script")
+            save()
 
     if "tts" in todo:
         guard(
@@ -330,28 +348,32 @@ async def run_pipeline(
             characters=uncached_tts_characters(conn, episode_date=episode_date, config=config.tts),
         )
         result.tts = TTSReport()
-        try:
-            await tts(
-                conn,
-                tts_client,
-                episode_date=episode_date,
-                config=config.tts,
-                budget=characters,
-                report=result.tts,
-            )
-        except TTSError as exc:
-            save()  # the stage writes nothing when it fails, but the characters are paid for
-            raise PipelineError("tts", result, exc) from exc
-        result.stages_run.append("tts")
-        save()
+        with result.timed("tts"):
+            try:
+                await tts(
+                    conn,
+                    tts_client,
+                    episode_date=episode_date,
+                    config=config.tts,
+                    budget=characters,
+                    report=result.tts,
+                )
+            except TTSError as exc:
+                save()  # the stage writes nothing when it fails, but the characters are paid for
+                raise PipelineError("tts", result, exc) from exc
+            result.stages_run.append("tts")
+            save()
 
     result.publish = PublishReport()
-    try:
-        await publish(conn, episode_date=episode_date, config=config.publish, report=result.publish)
-    except PublishError as exc:
-        raise PipelineError("publish", result, exc) from exc
-    result.stages_run.append("publish")
-    spend.record(conn)
-    spend.write_episode_cost(conn)
-    checkpoint()
+    with result.timed("publish"):
+        try:
+            await publish(
+                conn, episode_date=episode_date, config=config.publish, report=result.publish
+            )
+        except PublishError as exc:
+            raise PipelineError("publish", result, exc) from exc
+        result.stages_run.append("publish")
+        spend.record(conn)
+        spend.write_episode_cost(conn)
+        checkpoint()
     return result

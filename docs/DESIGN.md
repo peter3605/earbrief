@@ -557,6 +557,8 @@ Typed text → structured rules, stored alongside the original wording:
 
 `completion_rate`, `skip_rate_by_position`, `mean_listen_through`, `exploration_completion_rate` vs baseline, `grounding_pass_rate`, `judge_score`, `cost_cents`, `runtime_s`, `publish_on_time`.
 
+*As built (EAR-B6):* podcast apps fetch whole episodes (EAR-25), so completion, skips and listen-through are invisible to the server. `/admin/metrics` charts the last 30 days from what it does see: devices that fetched each episode, rating rate (rated story segments / story segments), thumbs-up share by story position, exploration versus baseline thumbs-up share, grounding pass rate, cost against the daily cap, on-time publishing (by 06:00 America/New_York), and the seed fading into the learned profile. Runtime and per-stage timings come from `pipeline_runs`, one row per run (section 11).
+
 ### Offline replay — the important one
 
 Because `raw_items` is immutable, any past day can be re-ranked with new weights and compared to what I actually listened to.

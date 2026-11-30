@@ -447,6 +447,7 @@ def test_the_daily_run_updates_the_profile_before_the_pipeline(
     monkeypatch.setattr(run, "sessionize_best_effort", lambda engine: order.append("sessionize"))
     monkeypatch.setattr(run, "profile_update_best_effort", lambda engine: order.append("profile"))
     monkeypatch.setattr(run, "run_pipeline", stop)
+    monkeypatch.setattr(run, "write_run_best_effort", lambda engine, row: order.append("row"))
 
     assert anyio.run(run._main, NOW.date()) == 1
-    assert order == ["sessionize", "profile", "pipeline"]
+    assert order == ["sessionize", "profile", "pipeline", "row"]

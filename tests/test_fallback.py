@@ -342,8 +342,18 @@ async def test_every_provider_down_publishes_nothing_and_pushes_an_alert(
     # Its own connection would wait on the test transaction's locks.
     monkeypatch.setattr(run_command, "sessionize_best_effort", lambda _engine: None)
     monkeypatch.setattr(run_command.PipelineConfig, "from_env", staticmethod(lambda: config))
+    # The run's row, kept here for the same reason.
+    written: list[run_command.runs.RunRecord] = []
+    monkeypatch.setattr(run_command, "write_run_best_effort", lambda _e, row: written.append(row))
 
     assert await run_command._main(DAY) == 1
+
+    # The failed run still leaves its row, naming the stage and timing it.
+    (row,) = written
+    assert row.outcome == "script"
+    assert row.episode_date == DAY
+    assert "script" in row.stage_ms and "sessionize" in row.stage_ms
+    assert row.grounding_checked is not None
 
     assert [e["status"] for e in episodes(conn)] == ["failed"]
     assert episodes(conn)[0]["audio_url"] is None

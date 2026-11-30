@@ -238,6 +238,9 @@ async def test_a_run_takes_the_feed_to_a_published_episode(
     assert first.result.publish.path == config.publish.episode_path(episode["id"])
     # One feed, so the per-source cap holds its six stories to three.
     assert first.result.script is not None and first.result.script.picked == MAX_PER_SOURCE
+    # Every stage the run reached is timed, in the order it ran (EAR-B6).
+    assert list(first.result.stage_ms) == first.result.stages_run
+    assert all(ms >= 0 for ms in first.result.stage_ms.values())
 
 
 async def test_two_runs_make_one_episode_and_the_same_audio(
@@ -357,6 +360,8 @@ async def test_a_day_with_nothing_eligible_fails_and_keeps_the_failure(
 
     assert raised.value.stage == "script"
     assert raised.value.result.stages_run == ["ingest", "normalize", "cluster"]
+    # The failed stage is timed too: it is the one a slow morning is about.
+    assert list(raised.value.result.stage_ms) == ["ingest", "normalize", "cluster", "script"]
     assert [e["status"] for e in episodes(conn)] == ["failed"]
 
 

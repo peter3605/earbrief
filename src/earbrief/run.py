@@ -18,6 +18,10 @@ run is not configured.
 The last line a run prints is its outcome, ``status=published`` or
 ``status=failed stage=<stage>``, so the box's journal can be checked with one
 ``journalctl -u earbrief-run | tail -1`` (see :func:`outcome`).
+
+Every run that reaches the database, published or failed, also leaves one
+``pipeline_runs`` row with its per-stage timings, usage and cost
+(:mod:`earbrief.runs`), which ``/admin/metrics`` charts.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ import datetime as dt
 import logging
 import shutil
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -35,7 +40,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from earbrief import llm, normalize, profile, script, sessionize, tts
+from earbrief import llm, normalize, profile, runs, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
@@ -63,6 +68,8 @@ SESSIONIZE_STATEMENT_TIMEOUT = "60s"
 #: The same limits for the run's profile update.
 PROFILE_LOCK_TIMEOUT = "5s"
 PROFILE_STATEMENT_TIMEOUT = "60s"
+#: How long writing the run's ``pipeline_runs`` row may wait on a lock.
+RUN_ROW_LOCK_TIMEOUT = "5s"
 
 #: The offline responders of every stage that calls the model.
 RESPONDERS = {**normalize.RESPONDERS, **script.RESPONDERS}
@@ -213,17 +220,56 @@ def profile_update_best_effort(engine: Engine) -> None:
         log.warning("profile update skipped: %s", exc)
 
 
+def _elapsed_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
+
+
+def write_run_best_effort(engine: Engine, run: runs.RunRecord) -> None:
+    """Store the run's ``pipeline_runs`` row, in a transaction of its own.
+
+    A run whose row cannot be written has still done its work: the failure is
+    logged, and the exit status stays the run's. Like sessionize, it never
+    waits long on a lock: the run is over, and nothing should hold it open.
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{RUN_ROW_LOCK_TIMEOUT}'"))
+            runs.write(conn, run)
+    except Exception as exc:  # no bookkeeping failure is worth the run's exit status
+        log.warning("pipeline_runs row not written: %s", exc)
+
+
 async def _main(episode_date: dt.date) -> int:
     ready = preflight()
     if isinstance(ready, str):
         print(ready, file=sys.stderr)
         return 2
 
+    started_at = dt.datetime.now(dt.UTC)
+    config = PipelineConfig.from_env()
     tokens = llm.TokenBudget.from_env()
     chars = tts.CharacterBudget.from_env()
     engine = create_engine(database_url(), poolclass=NullPool)
+    before_ms: dict[str, int] = {}
+    clock = time.monotonic()
     sessionize_best_effort(engine)
+    before_ms["sessionize"] = _elapsed_ms(clock)
+    clock = time.monotonic()
     profile_update_best_effort(engine)
+    before_ms["profile"] = _elapsed_ms(clock)
+
+    def run_row(result: PipelineResult, failed_stage: str | None) -> runs.RunRecord:
+        return runs.record(
+            result,
+            failed_stage=failed_stage,
+            started_at=started_at,
+            finished_at=dt.datetime.now(dt.UTC),
+            tokens=tokens.used,
+            characters=chars.used,
+            spend=config.spend,
+            before_ms=before_ms,
+        )
+
     try:
         with engine.connect() as conn:
             async with new_client() as http:
@@ -235,17 +281,19 @@ async def _main(episode_date: dt.date) -> int:
                         tts_client=ready.tts_client,
                         http=http,
                         sources=ready.sources,
-                        config=PipelineConfig.from_env(),
+                        config=config,
                         tokens=tokens,
                         characters=chars,
                         checkpoint=conn.commit,
                     )
                 except PipelineError as exc:
+                    write_run_best_effort(engine, run_row(exc.result, exc.stage))
                     print(f"{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
                     print(outcome(exc.stage), file=sys.stderr)
                     if exc.stage in ALERT_TITLES:
                         await alert_best_effort(http, str(exc), title=ALERT_TITLES[exc.stage])
                     return 1
+        write_run_best_effort(engine, run_row(result, None))
     except OperationalError as exc:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         print(outcome("database"), file=sys.stderr)
