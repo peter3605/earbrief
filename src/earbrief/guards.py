@@ -42,6 +42,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
 from earbrief.ingest import new_client
+from earbrief.listeners import PRIMARY, all_listeners
 from earbrief.llm import TokenBudget
 from earbrief.tts import CharacterBudget, TTSConfig
 
@@ -66,12 +67,12 @@ DEFAULT_NTFY_SERVER = "https://ntfy.sh"
 
 _LOAD_SPEND = text("""
     SELECT tokens, tts_characters FROM daily_spend
-    WHERE listener_id = 1 AND episode_date = :date
+    WHERE listener_id = :listener AND episode_date = :date
 """)
 
 _ADD_SPEND = text("""
     INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters)
-    VALUES (1, :date, :tokens, :characters)
+    VALUES (:listener, :date, :tokens, :characters)
     ON CONFLICT (listener_id, episode_date) DO UPDATE SET
       tokens = daily_spend.tokens + EXCLUDED.tokens,
       tts_characters = daily_spend.tts_characters + EXCLUDED.tts_characters
@@ -79,17 +80,17 @@ _ADD_SPEND = text("""
 
 _SET_COST = text("""
     UPDATE episodes SET cost_cents = :cents
-    WHERE listener_id = 1 AND episode_date = :date
+    WHERE listener_id = :listener AND episode_date = :date
 """)
 
 _SEGMENT_TEXTS = text("""
     SELECT s.kind, s.script_text FROM segments s
     JOIN episodes e ON e.id = s.episode_id
-    WHERE e.listener_id = 1 AND e.episode_date = :date
+    WHERE e.listener_id = :listener AND e.episode_date = :date
 """)
 
 _EPISODE_STATUS = text("""
-    SELECT status FROM episodes WHERE listener_id = 1 AND episode_date = :date
+    SELECT status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
 
 
@@ -137,6 +138,7 @@ class SpendGuard:
     earlier_characters: int = 0
     _saved_tokens: int = 0
     _saved_characters: int = 0
+    listener_id: int = PRIMARY
 
     @classmethod
     def load(
@@ -147,10 +149,21 @@ class SpendGuard:
         episode_date: dt.date,
         tokens: TokenBudget,
         characters: CharacterBudget,
+        listener_id: int = PRIMARY,
     ) -> SpendGuard:
-        row = conn.execute(_LOAD_SPEND, {"date": episode_date}).one_or_none()
+        row = conn.execute(
+            _LOAD_SPEND, {"listener": listener_id, "date": episode_date}
+        ).one_or_none()
         earlier_tokens, earlier_characters = row if row is not None else (0, 0)
-        return cls(config, episode_date, tokens, characters, earlier_tokens, earlier_characters)
+        return cls(
+            config,
+            episode_date,
+            tokens,
+            characters,
+            earlier_tokens,
+            earlier_characters,
+            listener_id=listener_id,
+        )
 
     @property
     def spent_cents(self) -> float:
@@ -179,19 +192,38 @@ class SpendGuard:
         if not tokens and not characters:
             return
         conn.execute(
-            _ADD_SPEND, {"date": self.episode_date, "tokens": tokens, "characters": characters}
+            _ADD_SPEND,
+            {
+                "listener": self.listener_id,
+                "date": self.episode_date,
+                "tokens": tokens,
+                "characters": characters,
+            },
         )
         self._saved_tokens = self.tokens.used
         self._saved_characters = self.characters.used
 
     def write_episode_cost(self, conn: Connection) -> None:
         """Set ``episodes.cost_cents``, rounded up since the column is whole cents."""
-        conn.execute(_SET_COST, {"date": self.episode_date, "cents": math.ceil(self.spent_cents)})
+        conn.execute(
+            _SET_COST,
+            {
+                "listener": self.listener_id,
+                "date": self.episode_date,
+                "cents": math.ceil(self.spent_cents),
+            },
+        )
 
 
-def uncached_tts_characters(conn: Connection, *, episode_date: dt.date, config: TTSConfig) -> int:
+def uncached_tts_characters(
+    conn: Connection,
+    *,
+    episode_date: dt.date,
+    config: TTSConfig,
+    listener_id: int = PRIMARY,
+) -> int:
     """Characters the TTS stage would pay for: every segment not already cached."""
-    rows = conn.execute(_SEGMENT_TEXTS, {"date": episode_date}).all()
+    rows = conn.execute(_SEGMENT_TEXTS, {"listener": listener_id, "date": episode_date}).all()
     return sum(
         len(script_text)
         for kind, script_text in rows
@@ -259,16 +291,26 @@ async def check_published(
     episode_date: dt.date,
     alerts: AlertConfig,
 ) -> bool:
-    """Alert unless ``episode_date`` is published. True when an alert was sent."""
-    status = conn.execute(_EPISODE_STATUS, {"date": episode_date}).scalar()
-    if status == "published":
+    """Alert unless every listener's ``episode_date`` episode is published.
+
+    One alert names every listener still without one. True when it was sent.
+    """
+    missing = []
+    for listener in all_listeners(conn):
+        status = conn.execute(
+            _EPISODE_STATUS, {"listener": listener.id, "date": episode_date}
+        ).scalar()
+        if status != "published":
+            missing.append((listener, status))
+    if not missing:
         return False
-    await notify(
-        client,
-        alerts,
-        f"No episode published for {episode_date} (status: {status or 'no episode'}).",
-        title="earbrief: missed publish",
-    )
+    if [listener.id for listener, _ in missing] == [PRIMARY] and len(all_listeners(conn)) == 1:
+        status = missing[0][1]
+        message = f"No episode published for {episode_date} (status: {status or 'no episode'})."
+    else:
+        detail = ", ".join(f"{li.name}: {status or 'no episode'}" for li, status in missing)
+        message = f"No episode published for {episode_date} ({detail})."
+    await notify(client, alerts, message, title="earbrief: missed publish")
     return True
 
 

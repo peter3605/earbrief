@@ -89,6 +89,9 @@ def conn(engine: Engine) -> Iterator[Connection]:
             "profile, bandit_arms, feed_tokens, pipeline_runs CASCADE"
         )
     )
+    # Listener 1 is the migration's and every test's default; a listener added
+    # against the local database must not get an episode in a test's run.
+    connection.execute(text("DELETE FROM listeners WHERE id <> 1"))
     try:
         yield connection
     finally:

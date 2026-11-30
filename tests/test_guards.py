@@ -31,6 +31,7 @@ from earbrief.guards import (
     check_published,
     notify,
 )
+from earbrief.listeners import create
 from earbrief.llm import OfflineLLMClient, TokenBudget
 from earbrief.normalize import NormalizeConfig
 from earbrief.publish import PublishConfig
@@ -295,10 +296,22 @@ async def test_yesterdays_episode_does_not_count(conn: Connection) -> None:
 
 
 async def test_another_listeners_episode_does_not_count(conn: Connection) -> None:
-    episode(conn, "published", listener=2)
+    episode(conn, "published", listener=create(conn, "guest").id)
     ntfy = Ntfy()
 
     assert await check(conn, ntfy) is True
+    assert ntfy.posts[0].content.decode() == (
+        f"No episode published for {DAY} (primary: no episode)."
+    )
+
+
+async def test_every_listener_needs_their_episode_published(conn: Connection) -> None:
+    episode(conn, "published")
+    episode(conn, "failed", listener=create(conn, "guest").id)
+    ntfy = Ntfy()
+
+    assert await check(conn, ntfy) is True
+    assert ntfy.posts[0].content.decode() == f"No episode published for {DAY} (guest: failed)."
 
 
 @pytest.mark.parametrize(

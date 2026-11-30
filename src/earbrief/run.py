@@ -19,8 +19,16 @@ The last line a run prints is its outcome, ``status=published`` or
 ``status=failed stage=<stage>``, so the box's journal can be checked with one
 ``journalctl -u earbrief-run | tail -1`` (see :func:`outcome`).
 
+**Every listener** (EAR-B11) gets their episode from the one run, primary
+first. The day's stories (ingest, normalize, cluster) are built once, by the
+first listener whose run reaches them; each listener's run then picks,
+writes, voices and publishes their own. One listener's failure does not stop
+the next. The exit status is 1 if any listener's episode failed, and the
+outcome line names the first failure (with ``listener=<name>`` when it is not
+the primary listener's).
+
 Every run that reaches the database, published or failed, also leaves one
-``pipeline_runs`` row with its per-stage timings, usage and cost
+``pipeline_runs`` row per listener with its per-stage timings, usage and cost
 (:mod:`earbrief.runs`), which ``/admin/metrics`` charts.
 """
 
@@ -36,7 +44,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import anyio
-from sqlalchemy import Engine, create_engine, text
+import httpx
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
@@ -44,6 +53,7 @@ from earbrief import llm, normalize, profile, runs, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
+from earbrief.listeners import PRIMARY, Listener, all_listeners
 from earbrief.sources import SourceConfigError, SourceSpec, load_sources
 from earbrief.worker.pipeline import (
     PipelineConfig,
@@ -121,11 +131,15 @@ def summary(result: PipelineResult, tokens: llm.TokenBudget, chars: tts.Characte
     return "\n".join(lines)
 
 
-def outcome(failed_stage: str | None) -> str:
-    """The run's last line: what the morning check on the box reads."""
+def outcome(failed_stage: str | None, listener: str | None = None) -> str:
+    """The run's last line: what the morning check on the box reads.
+
+    ``listener`` names whose episode failed, when it is not the primary listener's.
+    """
     if failed_stage is None:
         return "status=published"
-    return f"status=failed stage={failed_stage}"
+    line = f"status=failed stage={failed_stage}"
+    return f"{line} listener={listener}" if listener else line
 
 
 @dataclass(frozen=True)
@@ -212,12 +226,20 @@ def profile_update_best_effort(engine: Engine) -> None:
     goes on with yesterday's profile: a stale profile still makes an episode.
     """
     try:
-        with engine.begin() as conn:
-            conn.execute(text(f"SET LOCAL lock_timeout = '{PROFILE_LOCK_TIMEOUT}'"))
-            conn.execute(text(f"SET LOCAL statement_timeout = '{PROFILE_STATEMENT_TIMEOUT}'"))
-            profile.update(conn)
+        with engine.connect() as conn:
+            listeners = all_listeners(conn)
     except Exception as exc:  # no profile failure is worth the morning's episode
         log.warning("profile update skipped: %s", exc)
+        return
+    # One transaction each: one listener's failure keeps nobody else's profile stale.
+    for listener in listeners:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f"SET LOCAL lock_timeout = '{PROFILE_LOCK_TIMEOUT}'"))
+                conn.execute(text(f"SET LOCAL statement_timeout = '{PROFILE_STATEMENT_TIMEOUT}'"))
+                profile.update(conn, listener_id=listener.id)
+        except Exception as exc:  # no profile failure is worth the morning's episode
+            log.warning("profile update skipped for %s: %s", listener.name, exc)
 
 
 def _elapsed_ms(started: float) -> int:
@@ -245,10 +267,7 @@ async def _main(episode_date: dt.date) -> int:
         print(ready, file=sys.stderr)
         return 2
 
-    started_at = dt.datetime.now(dt.UTC)
     config = PipelineConfig.from_env()
-    tokens = llm.TokenBudget.from_env()
-    chars = tts.CharacterBudget.from_env()
     engine = create_engine(database_url(), poolclass=NullPool)
     before_ms: dict[str, int] = {}
     clock = time.monotonic()
@@ -257,6 +276,67 @@ async def _main(episode_date: dt.date) -> int:
     clock = time.monotonic()
     profile_update_best_effort(engine)
     before_ms["profile"] = _elapsed_ms(clock)
+
+    #: The first failure: its stage, and the listener's name unless primary.
+    failed: tuple[str, str | None] | None = None
+    try:
+        with engine.connect() as conn:
+            listeners = all_listeners(conn)
+            conn.commit()
+            # Each listener's run builds the day's stories until one has: a run
+            # that resumes past them, or finds its episode published, skips them.
+            shared_done = False
+            async with new_client() as http:
+                for listener in listeners:
+                    result, stage = await _run_listener(
+                        conn,
+                        engine,
+                        http,
+                        ready,
+                        config,
+                        listener=listener,
+                        episode_date=episode_date,
+                        shared=not shared_done,
+                        labelled=len(listeners) > 1,
+                        before_ms=before_ms,
+                    )
+                    # Only the first listener's row carries the steps run before the pipeline.
+                    before_ms = {}
+                    shared_done = shared_done or "cluster" in result.stages_run
+                    if stage is not None and failed is None:
+                        failed = (stage, None if listener.id == PRIMARY else listener.name)
+    except OperationalError as exc:
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
+        print(outcome("database"), file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    if failed is not None:
+        print(outcome(*failed), file=sys.stderr)
+        return 1
+    print(outcome(None))
+    return 0
+
+
+async def _run_listener(
+    conn: Connection,
+    engine: Engine,
+    http: httpx.AsyncClient,
+    ready: Preflight,
+    config: PipelineConfig,
+    *,
+    listener: Listener,
+    episode_date: dt.date,
+    shared: bool,
+    labelled: bool,
+    before_ms: dict[str, int],
+) -> tuple[PipelineResult, str | None]:
+    """One listener's run: their result, and the stage that failed (None: published)."""
+    started_at = dt.datetime.now(dt.UTC)
+    # Each listener's run has budgets of its own, as each has a spend cap of its own.
+    tokens = llm.TokenBudget.from_env()
+    chars = tts.CharacterBudget.from_env()
+    prefix = f"[{listener.name}] " if labelled else ""
 
     def run_row(result: PipelineResult, failed_stage: str | None) -> runs.RunRecord:
         return runs.record(
@@ -271,38 +351,31 @@ async def _main(episode_date: dt.date) -> int:
         )
 
     try:
-        with engine.connect() as conn:
-            async with new_client() as http:
-                try:
-                    result = await run_pipeline(
-                        conn,
-                        episode_date=episode_date,
-                        llm=ready.llm_client,
-                        tts_client=ready.tts_client,
-                        http=http,
-                        sources=ready.sources,
-                        config=config,
-                        tokens=tokens,
-                        characters=chars,
-                        checkpoint=conn.commit,
-                    )
-                except PipelineError as exc:
-                    write_run_best_effort(engine, run_row(exc.result, exc.stage))
-                    print(f"{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
-                    print(outcome(exc.stage), file=sys.stderr)
-                    if exc.stage in ALERT_TITLES:
-                        await alert_best_effort(http, str(exc), title=ALERT_TITLES[exc.stage])
-                    return 1
-        write_run_best_effort(engine, run_row(result, None))
-    except OperationalError as exc:
-        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
-        print(outcome("database"), file=sys.stderr)
-        return 1
-    finally:
-        engine.dispose()
-    print(summary(result, tokens, chars))
-    print(outcome(None))
-    return 0
+        result = await run_pipeline(
+            conn,
+            episode_date=episode_date,
+            llm=ready.llm_client,
+            tts_client=ready.tts_client,
+            http=http,
+            sources=ready.sources,
+            config=config,
+            tokens=tokens,
+            characters=chars,
+            checkpoint=conn.commit,
+            listener_id=listener.id,
+            shared=shared,
+        )
+    except PipelineError as exc:
+        conn.rollback()
+        write_run_best_effort(engine, run_row(exc.result, exc.stage))
+        print(f"{prefix}{exc}\n{summary(exc.result, tokens, chars)}", file=sys.stderr)
+        if exc.stage in ALERT_TITLES:
+            who = f" ({listener.name})" if labelled else ""
+            await alert_best_effort(http, f"{exc}{who}", title=ALERT_TITLES[exc.stage])
+        return exc.result, exc.stage
+    write_run_best_effort(engine, run_row(result, None))
+    print(prefix + summary(result, tokens, chars))
+    return result, None
 
 
 def main(argv: Sequence[str] | None = None) -> int:

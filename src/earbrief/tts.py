@@ -63,6 +63,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url, display_database_url
 from earbrief.grounding import WORDS_PER_SECOND
+from earbrief.listeners import PRIMARY
 
 log = logging.getLogger(__name__)
 
@@ -448,7 +449,7 @@ class _Row:
 
 
 _EPISODE = text("""
-    SELECT id, status FROM episodes WHERE listener_id = 1 AND episode_date = :date
+    SELECT id, status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
 
 _SEGMENTS = text("""
@@ -503,8 +504,9 @@ async def tts(
     config: TTSConfig,
     budget: CharacterBudget,
     report: TTSReport | None = None,
+    listener_id: int = PRIMARY,
 ) -> TTSReport:
-    """Voice ``episode_date``'s scripted episode, one MP3 per segment.
+    """Voice ``listener_id``'s scripted ``episode_date`` episode, one MP3 per segment.
 
     Raises :class:`TTSError` (or a subclass) when the episode cannot be
     rendered. Nothing is written to ``conn`` in that case, and audio already
@@ -512,7 +514,7 @@ async def tts(
     the counts when it raises.
     """
     report = report if report is not None else TTSReport()
-    episode = conn.execute(_EPISODE, {"date": episode_date}).one_or_none()
+    episode = conn.execute(_EPISODE, {"listener": listener_id, "date": episode_date}).one_or_none()
     if episode is None:
         raise NotScriptedError(f"no episode for {episode_date}; run the script stage first")
     episode_id, status = episode

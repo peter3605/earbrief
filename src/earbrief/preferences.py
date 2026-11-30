@@ -47,6 +47,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import Connection, text
 
+from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, LLMRequest, TokenBudget
 from earbrief.normalize import CLAIM_TYPES
 
@@ -475,15 +476,15 @@ _KNOWN_TOPICS = text("""
 """)
 
 _INSERT = text("""
-    INSERT INTO preferences (episode_id, text_raw, parsed_rules, kind)
-    VALUES (:episode_id, :text_raw, CAST(:rules AS jsonb), :kind)
+    INSERT INTO preferences (listener_id, episode_id, text_raw, parsed_rules, kind)
+    VALUES (:listener, :episode_id, :text_raw, CAST(:rules AS jsonb), :kind)
     RETURNING id
 """)
 
 _ALL = text("""
     SELECT id, episode_id, text_raw, parsed_rules, created_at
     FROM preferences
-    WHERE listener_id = 1
+    WHERE listener_id = :listener
     ORDER BY created_at DESC, id DESC
 """)
 
@@ -500,6 +501,7 @@ def store(
     *,
     episode_id: int | None,
     setup: bool = False,
+    listener_id: int = PRIMARY,
 ) -> int:
     """Write one submission: the text as typed, and its rules. Returns the row id.
 
@@ -508,6 +510,7 @@ def store(
     return conn.execute(
         _INSERT,
         {
+            "listener": listener_id,
             "kind": "setup" if setup else "feedback",
             "episode_id": episode_id,
             "text_raw": text_raw,
@@ -516,7 +519,7 @@ def store(
     ).scalar_one()
 
 
-def retire_setup_rules(conn: Connection) -> int:
+def retire_setup_rules(conn: Connection, *, listener_id: int = PRIMARY) -> int:
     """Switch off every rule from earlier setup answers. Returns how many rows changed.
 
     A new setup answer replaces the old one, so its rules would otherwise stack:
@@ -532,8 +535,9 @@ def retire_setup_rules(conn: Connection) -> int:
                             THEN r || '{"active": false}' ELSE r END ORDER BY n), '[]')
               FROM jsonb_array_elements(p.parsed_rules) WITH ORDINALITY AS e(r, n)
             )
-            WHERE listener_id = 1 AND kind = 'setup'
-        """)
+            WHERE listener_id = :listener AND kind = 'setup'
+        """),
+        {"listener": listener_id},
     ).rowcount
 
 
@@ -547,10 +551,10 @@ class Submission:
     created_at: Any
 
 
-def submissions(conn: Connection) -> list[Submission]:
+def submissions(conn: Connection, *, listener_id: int = PRIMARY) -> list[Submission]:
     """Every submission, newest first, with the rules that still validate."""
     out = []
-    for row in conn.execute(_ALL).mappings():
+    for row in conn.execute(_ALL, {"listener": listener_id}).mappings():
         raw = row["parsed_rules"] if isinstance(row["parsed_rules"], list) else []
         checked = ((i, rule_from_json(entry)) for i, entry in enumerate(raw))
         rules = [(i, rule) for i, rule in checked if rule is not None]
@@ -560,19 +564,29 @@ def submissions(conn: Connection) -> list[Submission]:
     return out
 
 
-def active_rules(conn: Connection) -> list[Rule]:
+def active_rules(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rule]:
     """Every active rule, oldest submission first, for ranking and the script."""
     rules: list[Rule] = []
-    for row in reversed(conn.execute(_ALL).mappings().all()):
+    for row in reversed(conn.execute(_ALL, {"listener": listener_id}).mappings().all()):
         rules.extend(r for r in rules_from_json(row["parsed_rules"]) if r.active)
     return rules
 
 
-def set_active(conn: Connection, preference_id: int, index: int, active: bool) -> bool:
-    """Switch one rule on or off. False if there is no such rule."""
+def set_active(
+    conn: Connection,
+    preference_id: int,
+    index: int,
+    active: bool,
+    *,
+    listener_id: int = PRIMARY,
+) -> bool:
+    """Switch one of ``listener_id``'s rules on or off. False if they have no such rule."""
     raw = conn.execute(
-        text("SELECT parsed_rules FROM preferences WHERE id = :id AND listener_id = 1 FOR UPDATE"),
-        {"id": preference_id},
+        text("""
+            SELECT parsed_rules FROM preferences
+            WHERE id = :id AND listener_id = :listener FOR UPDATE
+        """),
+        {"id": preference_id, "listener": listener_id},
     ).scalar_one_or_none()
     if not isinstance(raw, list) or not 0 <= index < len(raw) or not isinstance(raw[index], dict):
         return False

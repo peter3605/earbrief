@@ -472,8 +472,21 @@ uv run pytest tests/test_web.py
   only), which the service reads on every request. Run the first rotation with
   `FEED_TOKEN` set to the service's value, since that is the token it retires,
   and leave `FEED_TOKEN` set on the service: it stays the feed's on/off switch.
-  The feedback page follows the same tokens.
+  The feedback page follows the same tokens. `--listener NAME` rotates another
+  listener's token.
   `uv run pytest tests/test_token_rotation.py`
+- **A second listener.** `python -m earbrief.admin add-listener NAME` adds a
+  listener with their own feed token (printed, with the feed URL), profile,
+  preference rules, exploration arms, spend and episodes. `--interests FILE`,
+  a file shaped like `config/interests.md`, answers their setup conversation
+  as `/setup` does (it calls the LLM); without it they get the general brief.
+  Their token opens only their feed and their feedback pages. The daily run
+  builds the day's stories once and then scripts, voices and publishes an
+  episode per listener, primary first; each listener's spend counts against
+  `DAILY_SPEND_CAP_CENTS` on its own, and normalize's share is the primary
+  listener's. `/setup`, `/admin` and `/admin/metrics` still show the primary
+  listener only.
+  `uv run pytest tests/test_multi_listener.py`
 - **`GET /audio/<id>.mp3`** serves a published episode's file from
   `$AUDIO_DIR/episodes/` as-is, as `audio/mpeg`. A `Range` request gets 206.
   It goes through the app, not a storage URL, because v1 listen tracking needs

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, text
 
 from earbrief.guards import SpendConfig
+from earbrief.listeners import PRIMARY
 from earbrief.worker.pipeline import PipelineResult
 
 #: ``outcome`` for a run that ended with the episode published (now or earlier).
@@ -27,10 +28,10 @@ PUBLISHED = "published"
 
 _INSERT = text("""
     INSERT INTO pipeline_runs
-        (episode_date, started_at, finished_at, started_from, outcome, stage_ms,
+        (listener_id, episode_date, started_at, finished_at, started_from, outcome, stage_ms,
          tokens, tts_characters, cost_cents, grounding_checked, grounding_rejected)
     VALUES
-        (:episode_date, :started_at, :finished_at, :started_from, :outcome,
+        (:listener_id, :episode_date, :started_at, :finished_at, :started_from, :outcome,
          CAST(:stage_ms AS jsonb), :tokens, :tts_characters, :cost_cents,
          :grounding_checked, :grounding_rejected)
     RETURNING id
@@ -50,6 +51,7 @@ class RunRecord:
     cost_cents: float
     grounding_checked: int | None
     grounding_rejected: int | None
+    listener_id: int = PRIMARY
 
 
 def record(
@@ -81,6 +83,7 @@ def record(
         cost_cents=spend.cents(tokens, characters),
         grounding_checked=script.grounding_checked if script is not None else None,
         grounding_rejected=script.grounding_rejected if script is not None else None,
+        listener_id=result.listener_id,
     )
 
 
@@ -89,6 +92,7 @@ def write(conn: Connection, run: RunRecord) -> int:
     return conn.execute(
         _INSERT,
         {
+            "listener_id": run.listener_id,
             "episode_date": run.episode_date,
             "started_at": run.started_at,
             "finished_at": run.finished_at,

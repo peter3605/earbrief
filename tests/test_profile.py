@@ -21,6 +21,7 @@ from sqlalchemy import Connection, text
 
 from conftest import NewSource
 from earbrief import profile as profiles
+from earbrief.listeners import Listener
 from earbrief.llm import EMBEDDING_DIMS
 from earbrief.profile import (
     PRIORS,
@@ -387,16 +388,21 @@ def test_the_command_line_updates_the_configured_database(
         def dispose(self) -> None:
             calls.append("disposed")
 
-    def fake_update(conn: Any) -> profiles.UpdateResult:
-        calls.append(conn)
+    def fake_update(conn: Any, *, listener_id: int) -> profiles.UpdateResult:
+        calls.append((conn, listener_id))
         return profiles.UpdateResult(rated=3, in_window=2, learned=True, topics=2, arms_updated=1)
 
+    listeners = [Listener(1, "primary"), Listener(2, "guest")]
     monkeypatch.setattr("sqlalchemy.create_engine", lambda *a, **k: Engine())
+    monkeypatch.setattr("earbrief.listeners.all_listeners", lambda conn: listeners)
     monkeypatch.setattr(profiles, "update", fake_update)
 
     assert profiles.main(["update"]) == 0
-    assert calls == ["conn", "disposed"]
-    assert "3 rated segments" in capsys.readouterr().out
+    # Every listener's profile, in the one transaction.
+    assert calls == [("conn", 1), ("conn", 2), "disposed"]
+    out = capsys.readouterr().out
+    assert "profile update (primary): 3 rated segments" in out
+    assert "profile update (guest): 3 rated segments" in out
 
 
 # ── The run ────────────────────────────────────────────────────────────────
@@ -431,7 +437,8 @@ def test_the_daily_run_updates_the_profile_before_the_pipeline(
 
     class Engine:
         def connect(self) -> Any:
-            return contextlib.nullcontext(type("Conn", (), {"commit": lambda self: None})())
+            methods = {"commit": lambda self: None, "rollback": lambda self: None}
+            return contextlib.nullcontext(type("Conn", (), methods)())
 
         def dispose(self) -> None:
             pass
@@ -447,6 +454,7 @@ def test_the_daily_run_updates_the_profile_before_the_pipeline(
     monkeypatch.setattr(run, "sessionize_best_effort", lambda engine: order.append("sessionize"))
     monkeypatch.setattr(run, "profile_update_best_effort", lambda engine: order.append("profile"))
     monkeypatch.setattr(run, "run_pipeline", stop)
+    monkeypatch.setattr(run, "all_listeners", lambda conn: [Listener(1, "primary")])
     monkeypatch.setattr(run, "write_run_best_effort", lambda engine, row: order.append("row"))
 
     assert anyio.run(run._main, NOW.date()) == 1

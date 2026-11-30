@@ -69,6 +69,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url, display_database_url
+from earbrief.listeners import PRIMARY
 from earbrief.tts import (
     DEFAULT_AUDIO_DIR,
     DEFAULT_BITRATE_KBPS,
@@ -179,7 +180,7 @@ class Chapter:
 
 
 _EPISODE = text("""
-    SELECT id, status FROM episodes WHERE listener_id = 1 AND episode_date = :date
+    SELECT id, status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
 
 _SEGMENTS = text("""
@@ -383,14 +384,15 @@ async def publish(
     episode_date: dt.date,
     config: PublishConfig,
     report: PublishReport | None = None,
+    listener_id: int = PRIMARY,
 ) -> PublishReport:
-    """Stitch ``episode_date``'s rendered segments into one episode and publish it.
+    """Stitch ``listener_id``'s rendered ``episode_date`` segments into one episode and publish it.
 
     Raises :class:`PublishError` (or a subclass) when it cannot. Nothing is
     written to ``conn`` in that case.
     """
     report = report if report is not None else PublishReport()
-    episode = conn.execute(_EPISODE, {"date": episode_date}).one_or_none()
+    episode = conn.execute(_EPISODE, {"listener": listener_id, "date": episode_date}).one_or_none()
     if episode is None:
         raise NotRenderedError(f"no episode for {episode_date}; run the earlier stages first")
     episode_id, status = episode

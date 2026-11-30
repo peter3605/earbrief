@@ -62,6 +62,7 @@ from sqlalchemy import Connection, text
 
 from earbrief import preferences
 from earbrief.bandit import Arm, graduates
+from earbrief.listeners import PRIMARY
 from earbrief.llm import EMBEDDING_DIMS, LLMClient, TokenBudget
 from earbrief.preferences import Parsed, Rule, snake
 from earbrief.rank import cosine
@@ -256,12 +257,12 @@ _LOAD = text("""
     SELECT embedding::real[] AS embedding, seed_embedding::real[] AS seed_embedding,
            learned_embedding::real[] AS learned_embedding, interests, seeded_at,
            topic_weights
-    FROM profile WHERE listener_id = 1
+    FROM profile WHERE listener_id = :listener
 """)
 
 
-def load(conn: Connection) -> Profile | None:
-    row = conn.execute(_LOAD).mappings().first()
+def load(conn: Connection, *, listener_id: int = PRIMARY) -> Profile | None:
+    row = conn.execute(_LOAD, {"listener": listener_id}).mappings().first()
     if row is None:
         return None
     return Profile(
@@ -274,13 +275,13 @@ def load(conn: Connection) -> Profile | None:
     )
 
 
-def embedding(conn: Connection) -> list[float] | None:
+def embedding(conn: Connection, *, listener_id: int = PRIMARY) -> list[float] | None:
     """The vector ranking compares stories to, or None when there is no profile."""
-    profile = load(conn)
+    profile = load(conn, listener_id=listener_id)
     return None if profile is None else profile.embedding
 
 
-def rated_segments(conn: Connection) -> int:
+def rated_segments(conn: Connection, *, listener_id: int = PRIMARY) -> int:
     """Story segments the listener has thumbed, ever: what the seed fades against.
 
     Every rating counts, not only the last 60 days', so the seed only ever fades.
@@ -290,14 +291,17 @@ def rated_segments(conn: Connection) -> int:
         text("""
             SELECT count(*) FROM segment_ratings g
             JOIN segments s ON s.id = g.segment_id
-            WHERE s.kind = 'story'
-        """)
+            JOIN episodes e ON e.id = s.episode_id
+            WHERE s.kind = 'story' AND e.listener_id = :listener
+        """),
+        {"listener": listener_id},
     ).scalar_one()
 
 
 _SAVE_SEED = text("""
     INSERT INTO profile (listener_id, embedding, seed_embedding, interests, seeded_at, updated_at)
-    VALUES (1, CAST(:embedding AS vector), CAST(:seed AS vector), :interests, now(), now())
+    VALUES (:listener, CAST(:embedding AS vector), CAST(:seed AS vector), :interests,
+            now(), now())
     ON CONFLICT (listener_id) DO UPDATE SET
       embedding = EXCLUDED.embedding,
       seed_embedding = EXCLUDED.seed_embedding,
@@ -310,9 +314,9 @@ _SAVE_SEED = text("""
 # interests, it does not erase what listening taught. Its label and its
 # disabled flag still follow the new answer.
 _SEED_ARM = text("""
-    INSERT INTO bandit_arms (topic, alpha, beta, prior, disabled)
-    VALUES (:topic, :alpha, :beta, :prior, :disabled)
-    ON CONFLICT (topic) DO UPDATE SET
+    INSERT INTO bandit_arms (listener_id, topic, alpha, beta, prior, disabled)
+    VALUES (:listener, :topic, :alpha, :beta, :prior, :disabled)
+    ON CONFLICT (listener_id, topic) DO UPDATE SET
       alpha = CASE WHEN bandit_arms.trials = 0 THEN EXCLUDED.alpha ELSE bandit_arms.alpha END,
       beta = CASE WHEN bandit_arms.trials = 0 THEN EXCLUDED.beta ELSE bandit_arms.beta END,
       prior = EXCLUDED.prior,
@@ -321,18 +325,24 @@ _SEED_ARM = text("""
 """)
 
 
-def arm_topics(conn: Connection) -> list[str]:
-    return list(conn.execute(text("SELECT topic FROM bandit_arms ORDER BY topic")).scalars())
+def arm_topics(conn: Connection, *, listener_id: int = PRIMARY) -> list[str]:
+    return list(
+        conn.execute(
+            text("SELECT topic FROM bandit_arms WHERE listener_id = :listener ORDER BY topic"),
+            {"listener": listener_id},
+        ).scalars()
+    )
 
 
-def save_seed(conn: Connection, seed: Seed) -> list[float] | None:
+def save_seed(conn: Connection, seed: Seed, *, listener_id: int = PRIMARY) -> list[float] | None:
     """Store the seed and the blended profile. Returns the blend."""
-    current = load(conn)
+    current = load(conn, listener_id=listener_id)
     learned = current.learned_embedding if current else None
-    blended = blend(seed.vector, learned, rated_segments(conn))
+    blended = blend(seed.vector, learned, rated_segments(conn, listener_id=listener_id))
     conn.execute(
         _SAVE_SEED,
         {
+            "listener": listener_id,
             "embedding": _vector_literal(blended),
             "seed": _vector_literal(seed.vector),
             "interests": seed.interests,
@@ -341,11 +351,14 @@ def save_seed(conn: Connection, seed: Seed) -> list[float] | None:
     return blended
 
 
-def save_priors(conn: Connection, arm_priors: Mapping[str, Prior]) -> None:
+def save_priors(
+    conn: Connection, arm_priors: Mapping[str, Prior], *, listener_id: int = PRIMARY
+) -> None:
     for topic, prior in sorted(arm_priors.items()):
         conn.execute(
             _SEED_ARM,
             {
+                "listener": listener_id,
                 "topic": topic,
                 "alpha": prior.alpha,
                 "beta": prior.beta,
@@ -355,39 +368,42 @@ def save_priors(conn: Connection, arm_priors: Mapping[str, Prior]) -> None:
         )
 
 
-def arms(conn: Connection) -> list[dict]:
+def arms(conn: Connection, *, listener_id: int = PRIMARY) -> list[dict]:
     """Every arm, for the setup page: stated first, then by topic."""
     rows = conn.execute(
         text("""
             SELECT topic, alpha::float AS alpha, beta::float AS beta, trials, prior, disabled,
                    graduated_at
             FROM bandit_arms
+            WHERE listener_id = :listener
             ORDER BY array_position(ARRAY['stated','adjacent','other','excluded'], prior), topic
-        """)
+        """),
+        {"listener": listener_id},
     ).mappings()
     return [dict(r) for r in rows]
 
 
-def load_arms(conn: Connection) -> list[Arm]:
+def load_arms(conn: Connection, *, listener_id: int = PRIMARY) -> list[Arm]:
     """Every arm's posterior, for exploration."""
     rows = conn.execute(
         text("""
             SELECT topic, alpha::float AS alpha, beta::float AS beta, trials, disabled,
                    graduated_at IS NOT NULL AS graduated
-            FROM bandit_arms ORDER BY topic
-        """)
+            FROM bandit_arms WHERE listener_id = :listener ORDER BY topic
+        """),
+        {"listener": listener_id},
     ).mappings()
     return [Arm(**row) for row in rows]
 
 
 _NEW_ARM = text("""
-    INSERT INTO bandit_arms (topic, alpha, beta, prior, disabled)
-    VALUES (:topic, :alpha, :beta, 'other', false)
-    ON CONFLICT (topic) DO NOTHING
+    INSERT INTO bandit_arms (listener_id, topic, alpha, beta, prior, disabled)
+    VALUES (:listener, :topic, :alpha, :beta, 'other', false)
+    ON CONFLICT (listener_id, topic) DO NOTHING
 """)
 
 
-def add_arms(conn: Connection, topics: Iterable[str]) -> list[str]:
+def add_arms(conn: Connection, topics: Iterable[str], *, listener_id: int = PRIMARY) -> list[str]:
     """Give every topic without an arm one at the "everything else" prior.
 
     A topic first seen after setup was in no setup answer, so it starts at
@@ -397,7 +413,8 @@ def add_arms(conn: Connection, topics: Iterable[str]) -> list[str]:
     added = []
     for topic in sorted({snake(t) for t in topics} - {""}):
         inserted = conn.execute(
-            _NEW_ARM, {"topic": topic, "alpha": prior.alpha, "beta": prior.beta}
+            _NEW_ARM,
+            {"listener": listener_id, "topic": topic, "alpha": prior.alpha, "beta": prior.beta},
         ).rowcount
         if inserted:
             added.append(topic)
@@ -500,14 +517,15 @@ _RATINGS = text("""
            s.was_exploration
     FROM segment_ratings g
     JOIN segments s ON s.id = g.segment_id AND s.kind = 'story'
+    JOIN episodes e ON e.id = s.episode_id AND e.listener_id = :listener
     JOIN stories st ON st.id = s.story_id
     JOIN items i ON i.id = st.canonical_item_id
     ORDER BY g.segment_id
 """)
 
 
-def ratings(conn: Connection) -> list[Rating]:
-    """Every thumbed story segment, with its story's vector and main topic."""
+def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
+    """Every story segment ``listener_id`` thumbed, with its story's vector and main topic."""
     return [
         Rating(
             rating=row["rating"],
@@ -516,13 +534,13 @@ def ratings(conn: Connection) -> list[Rating]:
             topic=(snake(row["topics"][0]) or None) if row["topics"] else None,
             exploration=row["was_exploration"],
         )
-        for row in conn.execute(_RATINGS).mappings()
+        for row in conn.execute(_RATINGS, {"listener": listener_id}).mappings()
     ]
 
 
 _SAVE_LEARNED = text("""
     INSERT INTO profile (listener_id, embedding, learned_embedding, topic_weights, updated_at)
-    VALUES (1, CAST(:embedding AS vector), CAST(:learned AS vector),
+    VALUES (:listener, CAST(:embedding AS vector), CAST(:learned AS vector),
             CAST(:topic_weights AS jsonb), now())
     ON CONFLICT (listener_id) DO UPDATE SET
       embedding = EXCLUDED.embedding,
@@ -533,13 +551,14 @@ _SAVE_LEARNED = text("""
 
 _UPDATE_ARM = text("""
     UPDATE bandit_arms SET alpha = :alpha, beta = :beta, trials = :trials, updated_at = now()
-    WHERE topic = :topic AND (alpha, beta, trials) IS DISTINCT FROM (:alpha, :beta, :trials)
+    WHERE listener_id = :listener AND topic = :topic
+      AND (alpha, beta, trials) IS DISTINCT FROM (:alpha, :beta, :trials)
 """)
 
 
 _GRADUATE = text("""
     UPDATE bandit_arms SET graduated_at = :now, updated_at = now()
-    WHERE topic = :topic AND graduated_at IS NULL
+    WHERE listener_id = :listener AND topic = :topic AND graduated_at IS NULL
 """)
 
 
@@ -553,17 +572,19 @@ class UpdateResult:
     graduated: tuple[str, ...] = ()
 
 
-def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
-    """Recompute the learned vector, the topic weights and the arms from thumbs.
+def update(
+    conn: Connection, now: dt.datetime | None = None, *, listener_id: int = PRIMARY
+) -> UpdateResult:
+    """Recompute ``listener_id``'s learned vector, topic weights and arms from their thumbs.
 
     The seed vector and the typed rules are never touched. Re-running it on the
     same ratings writes the same profile and the same arms.
     """
     now = now or dt.datetime.now(dt.UTC)
-    rated = ratings(conn)
+    rated = ratings(conn, listener_id=listener_id)
     learned = learned_vector(rated, now)
     weights = learned_topic_weights(rated, now)
-    current = load(conn)
+    current = load(conn, listener_id=listener_id)
     merged = {**(current.topic_weights if current else {}), **weights}
 
     counts = arm_counts(rated)
@@ -571,8 +592,9 @@ def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
     arm_rows = conn.execute(
         text("""
             SELECT topic, prior, disabled, graduated_at IS NOT NULL AS graduated
-            FROM bandit_arms ORDER BY topic
-        """)
+            FROM bandit_arms WHERE listener_id = :listener ORDER BY topic
+        """),
+        {"listener": listener_id},
     ).mappings()
     for row in arm_rows.all():
         ups, downs = counts.get(row["topic"], (0, 0))
@@ -596,7 +618,10 @@ def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
         conn.execute(
             _SAVE_LEARNED,
             {
-                "embedding": _vector_literal(blend(seed, learned, rated_segments(conn))),
+                "listener": listener_id,
+                "embedding": _vector_literal(
+                    blend(seed, learned, rated_segments(conn, listener_id=listener_id))
+                ),
                 "learned": _vector_literal(learned),
                 "topic_weights": json.dumps(merged, sort_keys=True),
             },
@@ -605,10 +630,16 @@ def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
     for arm in posteriors:
         arms_updated += conn.execute(
             _UPDATE_ARM,
-            {"topic": arm.topic, "alpha": arm.alpha, "beta": arm.beta, "trials": arm.trials},
+            {
+                "listener": listener_id,
+                "topic": arm.topic,
+                "alpha": arm.alpha,
+                "beta": arm.beta,
+                "trials": arm.trials,
+            },
         ).rowcount
     for arm in graduated:
-        conn.execute(_GRADUATE, {"topic": arm.topic, "now": now})
+        conn.execute(_GRADUATE, {"listener": listener_id, "topic": arm.topic, "now": now})
     result = UpdateResult(
         rated=len(rated),
         in_window=len(recent(rated, now)),
@@ -618,8 +649,9 @@ def update(conn: Connection, now: dt.datetime | None = None) -> UpdateResult:
         graduated=tuple(a.topic for a in graduated),
     )
     log.info(
-        "profile update: %d rated, %d in window, learned=%s, %d topics, %d arms changed, "
-        "graduated: %s",
+        "profile update (listener %d): %d rated, %d in window, learned=%s, %d topics, "
+        "%d arms changed, graduated: %s",
+        listener_id,
         result.rated,
         result.in_window,
         result.learned,
@@ -670,16 +702,25 @@ async def interpret_setup(
     return parsed, seed
 
 
-def apply_setup(conn: Connection, text_raw: str, parsed: Parsed, seed: Seed | None) -> None:
+def apply_setup(
+    conn: Connection,
+    text_raw: str,
+    parsed: Parsed,
+    seed: Seed | None,
+    *,
+    listener_id: int = PRIMARY,
+) -> None:
     """Store the answer and its rules in place of the last setup's, and seed from it."""
-    preferences.retire_setup_rules(conn)
-    preferences.store(conn, text_raw, parsed.rules, episode_id=None, setup=True)
+    preferences.retire_setup_rules(conn, listener_id=listener_id)
+    preferences.store(
+        conn, text_raw, parsed.rules, episode_id=None, setup=True, listener_id=listener_id
+    )
     if seed is None:
         return
-    save_seed(conn, seed)
+    save_seed(conn, seed, listener_id=listener_id)
     # Every active rule, not only this answer's: a topic excluded from the
     # feedback page is as excluded as one excluded at setup.
-    excluded = excluded_topics(preferences.active_rules(conn))
+    excluded = excluded_topics(preferences.active_rules(conn, listener_id=listener_id))
     save_priors(
         conn,
         priors(
@@ -688,6 +729,7 @@ def apply_setup(conn: Connection, text_raw: str, parsed: Parsed, seed: Seed | No
             excluded=excluded,
             similarity=seed.similarity,
         ),
+        listener_id=listener_id,
     )
 
 
@@ -730,22 +772,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
-        "update", help="recompute the learned vector, topic weights and arms from thumbs"
+        "update",
+        help="recompute every listener's learned vector, topic weights and arms from thumbs",
     )
     parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    from earbrief.listeners import all_listeners
+
     engine = create_engine(database_url(), poolclass=NullPool)
+    results: list[tuple[str, UpdateResult]] = []
     try:
         with engine.begin() as conn:
-            result = update(conn)
+            for listener in all_listeners(conn):
+                results.append((listener.name, update(conn, listener_id=listener.id)))
     finally:
         engine.dispose()
-    print(
-        f"profile update: {result.rated} rated segments ({result.in_window} in the last "
-        f"{LEARN_WINDOW_DAYS} days), learned vector {'set' if result.learned else 'empty'}, "
-        f"{result.topics} topic weights, {result.arms_updated} arms changed, "
-        f"graduated: {', '.join(result.graduated) or 'none'}"
-    )
+    for name, result in results:
+        print(
+            f"profile update ({name}): {result.rated} rated segments ({result.in_window} in "
+            f"the last {LEARN_WINDOW_DAYS} days), learned vector "
+            f"{'set' if result.learned else 'empty'}, {result.topics} topic weights, "
+            f"{result.arms_updated} arms changed, "
+            f"graduated: {', '.join(result.graduated) or 'none'}"
+        )
     return 0
 
 

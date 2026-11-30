@@ -99,6 +99,7 @@ from earbrief.grounding import (
     violations,
 )
 from earbrief.judge import JudgeConfig, Verdict
+from earbrief.listeners import PRIMARY
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -482,6 +483,8 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 
 # What a candidate story is loaded as. Offline replay (eval/replay.py) loads the
 # stories an episode aired through it too, so both read a story the same way.
+# ``last_aired_on`` is the listener's own: a story another listener heard
+# yesterday is still news to this one.
 _CANDIDATE_COLUMNS = """
     SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
@@ -490,7 +493,8 @@ _CANDIDATE_COLUMNS = """
            (SELECT max(e.episode_date)
             FROM segments g
             JOIN episodes e ON e.id = g.episode_id
-            WHERE g.story_id = st.id AND e.episode_date < :date) AS last_aired_on
+            WHERE g.story_id = st.id AND e.listener_id = :listener
+              AND e.episode_date < :date) AS last_aired_on
     FROM stories st
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
@@ -516,7 +520,7 @@ _SELECT_STORIES = text(
 )
 
 _UPSERT_EPISODE = text("""
-    INSERT INTO episodes (episode_date, status) VALUES (:date, 'pending')
+    INSERT INTO episodes (listener_id, episode_date, status) VALUES (:listener, :date, 'pending')
     ON CONFLICT (listener_id, episode_date) DO UPDATE SET status = episodes.status
     RETURNING id, status
 """)
@@ -529,7 +533,9 @@ _INSERT_SEGMENT = text("""
 """)
 
 
-def load_candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
+def load_candidates(
+    conn: Connection, episode_date: dt.date, *, listener_id: int = PRIMARY
+) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
     Unlimited on purpose: a limit here would count stories the rules go on to
@@ -537,12 +543,19 @@ def load_candidates(conn: Connection, episode_date: dt.date) -> list[Pick]:
     """
     start, end = window(episode_date)
     rows = conn.execute(
-        _SELECT_CANDIDATES, {"start": start, "end": end, "date": episode_date}
+        _SELECT_CANDIDATES,
+        {"start": start, "end": end, "date": episode_date, "listener": listener_id},
     ).mappings()
     return [Pick(**row) for row in rows]
 
 
-def load_stories(conn: Connection, story_ids: Collection[int], episode_date: dt.date) -> list[Pick]:
+def load_stories(
+    conn: Connection,
+    story_ids: Collection[int],
+    episode_date: dt.date,
+    *,
+    listener_id: int = PRIMARY,
+) -> list[Pick]:
     """These stories as candidates for ``episode_date``, wherever they sit now, best first.
 
     ``last_aired_on`` counts only episodes before ``episode_date``, as it does for
@@ -550,7 +563,10 @@ def load_stories(conn: Connection, story_ids: Collection[int], episode_date: dt.
     """
     if not story_ids:
         return []
-    rows = conn.execute(_SELECT_STORIES, {"ids": list(story_ids), "date": episode_date}).mappings()
+    rows = conn.execute(
+        _SELECT_STORIES,
+        {"ids": list(story_ids), "date": episode_date, "listener": listener_id},
+    ).mappings()
     return [Pick(**row) for row in rows]
 
 
@@ -701,8 +717,12 @@ async def script(
     report: ScriptReport | None = None,
     local: LocalSegment | None = None,
     can_spend: Callable[[int], bool] | None = None,
+    listener_id: int = PRIMARY,
 ) -> ScriptReport:
-    """Write the script for ``episode_date``'s episode.
+    """Write the script for ``listener_id``'s ``episode_date`` episode.
+
+    The candidates are the day's shared stories; the profile, the rules, the
+    exploration arms and what already aired are the listener's own.
 
     ``can_spend`` says whether a call of about that many tokens still fits the
     day's spend cap; the pipeline passes its spend guard's. It gates only the
@@ -719,17 +739,21 @@ async def script(
     ``report`` to keep the counts when it raises.
     """
     report = report if report is not None else ScriptReport()
-    episode_id, status = conn.execute(_UPSERT_EPISODE, {"date": episode_date}).one()
+    episode_id, status = conn.execute(
+        _UPSERT_EPISODE, {"listener": listener_id, "date": episode_date}
+    ).one()
     report.episode_id = episode_id
     if status in LOCKED_STATUSES:
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
-    rules = active_rules(conn)
-    candidates = load_candidates(conn, episode_date)
+    rules = active_rules(conn, listener_id=listener_id)
+    candidates = load_candidates(conn, episode_date, listener_id=listener_id)
     ranking = load_config(config.ranking_path)
-    loaded = profiles.load(conn)
+    loaded = profiles.load(conn, listener_id=listener_id)
     profile = loaded.embedding if loaded else None
-    explore, explore_slots = _exploration(conn, episode_date, loaded, candidates)
+    explore, explore_slots = _exploration(
+        conn, episode_date, loaded, candidates, listener_id=listener_id
+    )
     explored: set[int] = set()
 
     def choose(
@@ -782,7 +806,11 @@ async def script(
             episode_date=episode_date,
             picks=picks,
             rules=rules,
-            yesterday=judges.yesterday(conn, episode_date) if config.judge else (),
+            yesterday=(
+                judges.yesterday(conn, episode_date, listener_id=listener_id)
+                if config.judge
+                else ()
+            ),
             report=report,
             backfill=backfill,
             can_spend=can_spend,
@@ -799,6 +827,8 @@ def _exploration(
     episode_date: dt.date,
     loaded: profiles.Profile | None,
     candidates: Sequence[Pick],
+    *,
+    listener_id: int = PRIMARY,
 ) -> tuple[list[str], int]:
     """The arms to explore today in Thompson order, and how many slots to give them.
 
@@ -809,13 +839,17 @@ def _exploration(
     """
     if loaded is None or loaded.seeded_at is None:
         return [], 0
-    added = profiles.add_arms(conn, (c.topic for c in candidates if c.topic))
+    added = profiles.add_arms(
+        conn, (c.topic for c in candidates if c.topic), listener_id=listener_id
+    )
     if added:
         log.info("script: %d new topic arms: %s", len(added), ", ".join(added))
     seeded_on = loaded.seeded_at.astimezone(TIMEZONE).date()
     day = bandit.day_number(episode_date, seeded_on)
     slots = bandit.exploration_slots(day)
-    order = bandit.thompson_order(profiles.load_arms(conn), bandit.episode_rng(episode_date))
+    order = bandit.thompson_order(
+        profiles.load_arms(conn, listener_id=listener_id), bandit.episode_rng(episode_date)
+    )
     log.info("script: day %s since setup, %d exploration slots", day, slots)
     return order, slots
 

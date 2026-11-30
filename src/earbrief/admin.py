@@ -8,24 +8,39 @@ reads the tokens from the database on every request.
 
 The first rotation reads the token it retires from ``FEED_TOKEN``, so run it
 where that is set to the service's value. Leave ``FEED_TOKEN`` set on the
-service afterwards: it stays the feed's on/off switch.
+service afterwards: it stays the feed's on/off switch. ``--listener NAME``
+rotates another listener's token instead of the primary listener's.
+
+``python -m earbrief.admin add-listener NAME`` adds a listener (EAR-B11) with
+their own feed token, profile and preference rules, and prints the token. From
+the next morning's run on they get an episode of their own, picked from the
+same day's stories. ``--interests FILE`` answers their setup conversation from
+a file shaped like ``config/interests.md``: it seeds their profile and their
+rules exactly as ``/setup`` does, which takes the LLM provider (``LLM_PROVIDER``,
+``PREFERENCES_MODEL``, ``EMBED_MODEL``). Without it they start on the general
+brief, as the primary listener did before setup.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import functools
 import os
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
 
-from sqlalchemy import Connection, create_engine
+import anyio
+from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import feed_tokens
+from earbrief import feed_tokens, llm, preferences
+from earbrief import profile as profiles
 from earbrief.db import database_url, display_database_url
+from earbrief.listeners import PRIMARY, ListenerError, by_name, create
 
 #: Opens the transaction a command runs in. Tests hand in their rolled-back one.
 Transaction = Callable[[], AbstractContextManager[Connection]]
@@ -41,25 +56,119 @@ def _database() -> Iterator[Connection]:
         engine.dispose()
 
 
-def rotate_feed_token(begin: Transaction, now: dt.datetime) -> int:
+def _print_token(token: str) -> None:
+    # The token alone on stdout, so it can be captured; the rest is for people.
+    print(token)
+    base = os.environ.get("PUBLIC_BASE_URL")
+    if base:
+        print(f"feed URL: {base.rstrip('/')}/feed.xml?t={token}", file=sys.stderr)
+
+
+def rotate_feed_token(begin: Transaction, now: dt.datetime, listener: str | None = None) -> int:
     env_token = os.environ.get("FEED_TOKEN") or None
     try:
         with begin() as conn:
-            rotation = feed_tokens.rotate(conn, env_token, now)
+            listener_id = by_name(conn, listener).id if listener else PRIMARY
+            rotation = feed_tokens.rotate(conn, env_token, now, listener_id=listener_id)
     except OperationalError as exc:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
-    except feed_tokens.UnknownCurrentTokenError as exc:
+    except (feed_tokens.UnknownCurrentTokenError, ListenerError) as exc:
         print(exc, file=sys.stderr)
         return 2
 
-    # The token alone on stdout, so it can be captured; the rest is for people.
-    print(rotation.token)
-    base = os.environ.get("PUBLIC_BASE_URL")
-    if base:
-        print(f"feed URL: {base.rstrip('/')}/feed.xml?t={rotation.token}", file=sys.stderr)
-    until = rotation.old_expires_at.isoformat(timespec="seconds")
-    print(f"the previous token keeps working until {until}", file=sys.stderr)
+    _print_token(rotation.token)
+    if rotation.old_expires_at is not None:
+        until = rotation.old_expires_at.isoformat(timespec="seconds")
+        print(f"the previous token keeps working until {until}", file=sys.stderr)
+    return 0
+
+
+#: What :func:`add_listener` calls to answer the setup conversation. Tests hand in a fake.
+Interpret = Callable[
+    [str, Sequence[str], Sequence[str]],
+    tuple[preferences.Parsed, profiles.Seed | None],
+]
+
+
+def interpret_from_env(
+    text_raw: str, known: Sequence[str], arm_topics: Sequence[str]
+) -> tuple[preferences.Parsed, profiles.Seed | None]:
+    """Parse and embed a setup answer with the configured provider, as ``/setup`` does."""
+    client = llm.client_from_env(preferences.RESPONDERS)
+    return anyio.run(
+        functools.partial(
+            profiles.interpret_setup,
+            client,
+            text_raw,
+            known_topics=known,
+            arm_topics=arm_topics,
+            parse_model=os.environ.get("PREFERENCES_MODEL") or "small",
+            embed_model=os.environ.get("EMBED_MODEL") or "embed",
+            budget=llm.TokenBudget.from_env(),
+        )
+    )
+
+
+def add_listener(
+    begin: Transaction,
+    now: dt.datetime,
+    name: str,
+    interests: Path | None = None,
+    interpret: Interpret = interpret_from_env,
+) -> int:
+    """Add a listener with a feed token and a profile, seeded from ``interests`` if given.
+
+    All or nothing: a setup answer that cannot be parsed leaves no listener
+    behind, so the command can simply be run again.
+    """
+    text_raw = None
+    if interests is not None:
+        try:
+            want, dont_want = profiles.answers_from_markdown(interests.read_text(encoding="utf-8"))
+        except OSError as exc:
+            print(f"cannot read {interests}: {exc}", file=sys.stderr)
+            return 2
+        if not want.strip():
+            print(
+                f"{interests} lists nothing under '{profiles.WANT_HEADING}'; nothing to seed from",
+                file=sys.stderr,
+            )
+            return 2
+        text_raw = preferences.setup_text(want, dont_want)
+    seeded = False
+    try:
+        with begin() as conn:
+            listener = create(conn, name)
+            rotation = feed_tokens.rotate(conn, None, now, listener_id=listener.id)
+            # The profile row exists from the start, unseeded: the general brief.
+            conn.execute(
+                text("INSERT INTO profile (listener_id) VALUES (:id)"), {"id": listener.id}
+            )
+            if text_raw is not None:
+                known = preferences.known_topics(conn)
+                arm_topics = profiles.arm_topics(conn, listener_id=listener.id)
+                parsed, seed = interpret(text_raw, known, arm_topics)
+                profiles.apply_setup(conn, text_raw, parsed, seed, listener_id=listener.id)
+                seeded = seed is not None
+    except OperationalError as exc:
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
+        return 1
+    except ListenerError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    except Exception as exc:  # the parse failed; nothing was written
+        print(f"setup answer not interpreted, no listener added: {exc}", file=sys.stderr)
+        return 1
+
+    _print_token(rotation.token)
+    if text_raw is None:
+        state = "unseeded: the general brief until their setup is answered"
+    elif seeded:
+        state = "profile seeded from " + str(interests)
+    else:
+        state = "rules from " + str(interests) + ", but no interests to seed the profile with"
+    print(f"listener {listener.name} (id {listener.id}) added; {state}", file=sys.stderr)
     return 0
 
 
@@ -68,17 +177,35 @@ def main(
     *,
     begin: Transaction = _database,
     now: dt.datetime | None = None,
+    interpret: Interpret = interpret_from_env,
 ) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m earbrief.admin", description="Operator commands for earbrief."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser(
+    rotate = commands.add_parser(
         "rotate-feed-token",
         help="issue a new feed token; the old one keeps working for 7 days, then 404s",
     )
-    parser.parse_args(argv)
-    return rotate_feed_token(begin, now or dt.datetime.now(dt.UTC))
+    rotate.add_argument(
+        "--listener", metavar="NAME", help="whose token to rotate (default: the primary listener)"
+    )
+    add = commands.add_parser(
+        "add-listener",
+        help="add a listener with their own feed token, profile and preferences",
+    )
+    add.add_argument("name", help="lowercase letters, digits, '-' or '_'")
+    add.add_argument(
+        "--interests",
+        type=Path,
+        metavar="FILE",
+        help="answer their setup from a file shaped like config/interests.md (calls the LLM)",
+    )
+    args = parser.parse_args(argv)
+    now = now or dt.datetime.now(dt.UTC)
+    if args.command == "add-listener":
+        return add_listener(begin, now, args.name, args.interests, interpret)
+    return rotate_feed_token(begin, now, args.listener)
 
 
 if __name__ == "__main__":

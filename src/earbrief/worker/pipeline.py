@@ -39,6 +39,12 @@ of writing the script, runs only when ``PipelineConfig.local`` is set, and
 never fails the run. A run that resumes at TTS keeps the segment the script
 stage already wrote.
 
+**One listener per call** (EAR-B11). ``listener_id`` picks whose episode the
+run resumes, writes and publishes, and whose spend it counts. Ingest, normalize
+and cluster are shared: they build the day's stories, which every listener's
+episode is picked from. ``shared=False`` skips them, for a listener whose run
+follows one that already did them this morning.
+
 As with the stages, the caller owns the connection. Every client (LLM, TTS,
 HTTP) is passed in, which is what lets the tests bind fakes and what makes the
 provider a config change.
@@ -66,6 +72,7 @@ from earbrief.guards import (
     uncached_tts_characters,
 )
 from earbrief.ingest import IngestReport, ingest
+from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, TokenBudget
 from earbrief.local import LocalConfig, LocalReport, local_segment
 from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
@@ -95,6 +102,9 @@ DEFAULT_SCRIPT_RESERVE_TOKENS = 50_000
 #: episode at the default seven minutes; 2026-11-22's took 6,650.
 DEFAULT_TTS_RESERVE_CHARACTERS = 8_000
 
+#: The stages that build the day's shared stories rather than one listener's episode.
+SHARED_STAGES: frozenset[str] = frozenset({"ingest", "normalize", "cluster"})
+
 #: Where a run starts, by the status of the day's episode when it begins.
 RESUME_AT: dict[str | None, str | None] = {
     None: "ingest",
@@ -106,8 +116,15 @@ RESUME_AT: dict[str | None, str | None] = {
 }
 
 _EPISODE_STATUS = text("""
-    SELECT status FROM episodes WHERE listener_id = 1 AND episode_date = :date
+    SELECT status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
+
+
+def episode_status(
+    conn: Connection, episode_date: dt.date, *, listener_id: int = PRIMARY
+) -> str | None:
+    """The status of ``listener_id``'s ``episode_date`` episode; None when there is none."""
+    return conn.execute(_EPISODE_STATUS, {"listener": listener_id, "date": episode_date}).scalar()
 
 
 @dataclass(frozen=True)
@@ -150,6 +167,7 @@ class PipelineResult:
     """What one run did. A stage's report is None when the run did not reach it."""
 
     episode_date: dt.date
+    listener_id: int = PRIMARY
     #: The episode's status when the run began (None: there was no episode).
     started_from: str | None = None
     stages_run: list[str] = field(default_factory=list)
@@ -203,6 +221,8 @@ async def run_pipeline(
     tokens: TokenBudget,
     characters: CharacterBudget,
     checkpoint: Callable[[], None],
+    listener_id: int = PRIMARY,
+    shared: bool = True,
 ) -> PipelineResult:
     """Run ``episode_date``'s pipeline from wherever its last run stopped.
 
@@ -216,8 +236,8 @@ async def run_pipeline(
     Before each paid stage the day's projected spend is checked, and a breach
     raises it with ``stage`` set to ``SPEND_CAP_STAGE`` before that stage starts.
     """
-    status = conn.execute(_EPISODE_STATUS, {"date": episode_date}).scalar()
-    result = PipelineResult(episode_date=episode_date, started_from=status)
+    status = episode_status(conn, episode_date, listener_id=listener_id)
+    result = PipelineResult(episode_date=episode_date, listener_id=listener_id, started_from=status)
     if status not in RESUME_AT:
         raise ValueError(f"episode {episode_date} has unknown status {status!r}")
     start = RESUME_AT[status]
@@ -226,7 +246,9 @@ async def run_pipeline(
         return result
     if start != "ingest":
         log.info("run %s: episode is %s; resuming at %s", episode_date, status, start)
-    todo = STAGES[STAGES.index(start) :]
+    todo = [
+        stage for stage in STAGES[STAGES.index(start) :] if shared or stage not in SHARED_STAGES
+    ]
 
     spend = SpendGuard.load(
         conn,
@@ -234,6 +256,7 @@ async def run_pipeline(
         episode_date=episode_date,
         tokens=tokens,
         characters=characters,
+        listener_id=listener_id,
     )
 
     def save() -> None:
@@ -335,6 +358,7 @@ async def run_pipeline(
                     report=result.script,
                     local=local,
                     can_spend=lambda n: spend.allows(tokens=n),
+                    listener_id=listener_id,
                 )
             except ScriptError as exc:
                 save()  # keeps the 'failed' status
@@ -345,7 +369,9 @@ async def run_pipeline(
     if "tts" in todo:
         guard(
             "tts",
-            characters=uncached_tts_characters(conn, episode_date=episode_date, config=config.tts),
+            characters=uncached_tts_characters(
+                conn, episode_date=episode_date, config=config.tts, listener_id=listener_id
+            ),
         )
         result.tts = TTSReport()
         with result.timed("tts"):
@@ -357,6 +383,7 @@ async def run_pipeline(
                     config=config.tts,
                     budget=characters,
                     report=result.tts,
+                    listener_id=listener_id,
                 )
             except TTSError as exc:
                 save()  # the stage writes nothing when it fails, but the characters are paid for
@@ -368,7 +395,11 @@ async def run_pipeline(
     with result.timed("publish"):
         try:
             await publish(
-                conn, episode_date=episode_date, config=config.publish, report=result.publish
+                conn,
+                episode_date=episode_date,
+                config=config.publish,
+                report=result.publish,
+                listener_id=listener_id,
             )
         except PublishError as exc:
             raise PipelineError("publish", result, exc) from exc

@@ -139,9 +139,12 @@ def test_episodes_rejects_a_second_episode_for_one_listener_and_date(
 
 
 def test_episodes_allows_the_same_date_for_a_different_listener(conn: Connection) -> None:
-    """listener_id defaults to 1; multi-listener is a later migration, not a rewrite."""
+    """listener_id defaults to 1; a second listener (0017) is a row in ``listeners``."""
+    second = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('second') RETURNING id")
+    ).scalar_one()
     _insert_episode(conn, listener_id=1, episode_date="2026-09-20")
-    _insert_episode(conn, listener_id=2, episode_date="2026-09-20")
+    _insert_episode(conn, listener_id=second, episode_date="2026-09-20")
 
     count = conn.execute(
         text("SELECT count(*) FROM episodes WHERE episode_date = '2026-09-20'")

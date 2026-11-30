@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, text
 
+from earbrief.listeners import PRIMARY
 from earbrief.llm import (
     BudgetExhaustedError,
     LLMClient,
@@ -190,15 +191,15 @@ _YESTERDAY = text("""
     SELECT g.script_text
     FROM segments g
     JOIN episodes e ON e.id = g.episode_id
-    WHERE e.listener_id = 1 AND e.episode_date = :day AND g.kind = 'story'
+    WHERE e.listener_id = :listener AND e.episode_date = :day AND g.kind = 'story'
     ORDER BY g.position
 """)
 
 
-def yesterday(conn: Connection, episode_date: dt.date) -> list[str]:
-    """The previous day's story segments, as scripted. Empty if there was none."""
+def yesterday(conn: Connection, episode_date: dt.date, *, listener_id: int = PRIMARY) -> list[str]:
+    """The listener's previous day's story segments, as scripted. Empty if there was none."""
     day = episode_date - dt.timedelta(days=1)
-    return list(conn.execute(_YESTERDAY, {"day": day}).scalars())
+    return list(conn.execute(_YESTERDAY, {"listener": listener_id, "day": day}).scalars())
 
 
 # ── The call ───────────────────────────────────────────────────────────────

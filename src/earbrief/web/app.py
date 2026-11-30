@@ -15,6 +15,8 @@
   rather than an open one or one full of wrong links. The token can be
   rotated (``python -m earbrief.admin rotate-feed-token``): the rotated-out
   one keeps working for seven days, then 404s (:mod:`earbrief.feed_tokens`).
+  **The token also says whose feed it is** (EAR-B11): each listener's token
+  lists only their own episodes. ``FEED_TOKEN`` is the primary listener's.
 - ``GET /audio/<id>.mp3`` — the published file from ``AUDIO_DIR``, as-is
   (it starts with the ID3v2.3 tag publish wrote), with ``Range`` support.
   Audio goes through the app rather than a direct storage URL because v1's
@@ -48,7 +50,9 @@
 
   **Its token is the feed's**, not the admin's. The design puts the feedback
   link in the episode notes, and the only people who see those already hold
-  the feed token; the admin token must never appear in a feed. Typed text is
+  the feed token; the admin token must never appear in a feed. Like the feed,
+  a token opens only its own listener's episodes, rules and thumbs; another
+  listener's episode is a 404. Typed text is
   parsed by :mod:`earbrief.preferences` with the client ``LLM_PROVIDER``
   selects. With none configured the text is still saved, with no rules.
 - ``GET /setup?t=<admin token>`` — the one-time setup conversation (design
@@ -60,6 +64,10 @@
   adds each show's title and description to the statements the seed is the
   mean of (:mod:`earbrief.opml`). Behind the **admin** token, not the feed's: it
   rewrites the profile wholesale, which a leaked feed URL must not be able to.
+  It sets up the primary listener; another listener's setup is answered with
+  ``python -m earbrief.admin add-listener NAME --interests FILE`` until the
+  companion app has real per-listener auth. ``/admin`` and ``/admin/metrics``
+  show the primary listener too.
 - ``POST /email-in`` — the webhook the Cloudflare Email Worker
   (``email-worker/``) posts each forwarded newsletter to: the raw RFC 822
   message as the body, ``Authorization: Bearer <EMAIL_IN_SECRET>``. Stored as
@@ -106,6 +114,7 @@ from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.guards import SpendConfig
 from earbrief.ingest import FeedItem
+from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
@@ -192,18 +201,22 @@ class WebConfig:
     def serves_feed(self) -> bool:
         return bool(self.feed_token and self.public_base_url)
 
-    def token_ok(self, conn: Connection, token: str | None, now: dt.datetime) -> bool:
-        """Whether ``token`` opens the feed: the current one, or a rotated-out
-        one still inside its grace period (:mod:`earbrief.feed_tokens`)."""
-        return self.serves_feed and feed_tokens.is_valid(conn, token, self.feed_token, now)
+    def feed_listener(self, conn: Connection, token: str | None, now: dt.datetime) -> int | None:
+        """Whose feed ``token`` opens, or None: a listener's current token, or
+        a rotated-out one still inside its grace period (:mod:`earbrief.feed_tokens`)."""
+        if not self.serves_feed:
+            return None
+        return feed_tokens.resolve(conn, token, self.feed_token, now)
 
     def admin_token_ok(self, token: str | None) -> bool:
         return _same_secret(token, self.admin_token)
 
-    def feedback_token_ok(self, conn: Connection, token: str | None, now: dt.datetime) -> bool:
+    def feedback_listener(
+        self, conn: Connection, token: str | None, now: dt.datetime
+    ) -> int | None:
         # The feed's token, rotation included, but not gated on
         # PUBLIC_BASE_URL: the page builds no absolute links.
-        return feed_tokens.is_valid(conn, token, self.feed_token, now)
+        return feed_tokens.resolve(conn, token, self.feed_token, now)
 
     def absolute(self, path: str) -> str:
         assert self.public_base_url is not None
@@ -270,10 +283,22 @@ def get_now() -> dt.datetime:
 
 Now = Annotated[dt.datetime, Depends(get_now)]
 
+
+def get_listener(request: Request) -> int:
+    """The listener a route's token guard resolved the request's token to.
+
+    The guard (``require_feedback_token``) runs first, as a route dependency,
+    and leaves the id on ``request.state``.
+    """
+    return request.state.listener_id
+
+
+Listener = Annotated[int, Depends(get_listener)]
+
 _PUBLISHED = text("""
     SELECT id, episode_date, audio_url, duration_ms, published_at
     FROM episodes
-    WHERE listener_id = 1 AND status = 'published' AND audio_url IS NOT NULL
+    WHERE listener_id = :listener AND status = 'published' AND audio_url IS NOT NULL
     ORDER BY episode_date DESC
     LIMIT :limit
 """)
@@ -315,7 +340,7 @@ _SEGMENT_STORIES = text("""
 
 _FEEDBACK_EPISODE = text("""
     SELECT id, episode_date FROM episodes
-    WHERE id = :id AND listener_id = 1 AND status = 'published'
+    WHERE id = :id AND listener_id = :listener AND status = 'published'
 """)
 
 _RATED_SEGMENTS = text("""
@@ -364,9 +389,11 @@ def _description(stories: list[tuple[str, str]]) -> str:
     return "<br/>\n".join(lines) or "Today's briefing."
 
 
-def build_feed(conn: Connection, config: WebConfig) -> bytes:
-    """The RSS document for every published episode with audio on disk."""
-    episodes = conn.execute(_PUBLISHED, {"limit": FEED_LIMIT}).mappings().all()
+def build_feed(conn: Connection, config: WebConfig, *, listener_id: int = PRIMARY) -> bytes:
+    """The RSS document for every one of ``listener_id``'s published episodes with audio on disk."""
+    episodes = (
+        conn.execute(_PUBLISHED, {"listener": listener_id, "limit": FEED_LIMIT}).mappings().all()
+    )
     stories: dict[int, list[tuple[str, str]]] = {}
     if episodes:
         for row in conn.execute(_STORIES, {"ids": [e["id"] for e in episodes]}).mappings():
@@ -531,13 +558,20 @@ FEEDBACK_MESSAGES = {
 }
 
 
-def feedback_context(conn: Connection, episode: dict, token: str, message: str | None) -> dict:
+def feedback_context(
+    conn: Connection,
+    episode: dict,
+    token: str,
+    message: str | None,
+    *,
+    listener_id: int = PRIMARY,
+) -> dict:
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
         "query": urlencode({"e": episode["id"], "t": token}),
         "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
-        "submissions": preferences.submissions(conn),
+        "submissions": preferences.submissions(conn, listener_id=listener_id),
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
 
@@ -547,8 +581,13 @@ def _feedback_redirect(episode_id: int, token: str, message: str) -> RedirectRes
     return RedirectResponse(f"/feedback?{query}", status_code=303, headers=PRIVATE_HEADERS)
 
 
-def _published_episode(conn: Connection, episode_id: int) -> dict:
-    episode = conn.execute(_FEEDBACK_EPISODE, {"id": episode_id}).mappings().first()
+def _published_episode(conn: Connection, episode_id: int, listener_id: int) -> dict:
+    """``listener_id``'s published episode, or 404: a token opens only its own episodes."""
+    episode = (
+        conn.execute(_FEEDBACK_EPISODE, {"id": episode_id, "listener": listener_id})
+        .mappings()
+        .first()
+    )
     if episode is None:
         raise HTTPException(status_code=404)
     return dict(episode)
@@ -718,9 +757,11 @@ def create_app(
         if not (config.serves_feed and t):
             raise HTTPException(status_code=404)
 
-    def require_token(conn: Conn, now: Now, t: str | None = None) -> None:
-        if not config.token_ok(conn, t, now):
+    def require_token(request: Request, conn: Conn, now: Now, t: str | None = None) -> None:
+        listener_id = config.feed_listener(conn, t, now)
+        if listener_id is None:
             raise HTTPException(status_code=404)
+        request.state.listener_id = listener_id
 
     # The token is checked by route-level dependencies, which FastAPI resolves
     # in order and before the parameters' dependencies. The first refuses an
@@ -732,9 +773,9 @@ def create_app(
     feed_guard = [Depends(require_feed), Depends(require_token)]
 
     @app.get("/feed.xml", include_in_schema=False, dependencies=feed_guard)
-    def feed(conn: Conn) -> Response:
+    def feed(request: Request, conn: Conn) -> Response:
         return Response(
-            build_feed(conn, config),
+            build_feed(conn, config, listener_id=request.state.listener_id),
             media_type="application/rss+xml; charset=utf-8",
             headers={"Cache-Control": "private, max-age=300"},
         )
@@ -773,21 +814,25 @@ def create_app(
         if not (config.feed_token and t):
             raise HTTPException(status_code=404)
 
-    def require_feedback_token(conn: Conn, now: Now, t: str | None = None) -> None:
-        if not config.feedback_token_ok(conn, t, now):
+    def require_feedback_token(
+        request: Request, conn: Conn, now: Now, t: str | None = None
+    ) -> None:
+        listener_id = config.feedback_listener(conn, t, now)
+        if listener_id is None:
             raise HTTPException(status_code=404)
+        request.state.listener_id = listener_id
 
     feedback_guard = [Depends(require_any_token), Depends(require_feedback_token)]
 
     @app.get("/feedback", include_in_schema=False, dependencies=feedback_guard)
     def feedback(
-        request: Request, conn: Conn, e: int, t: str, m: str | None = None
+        request: Request, conn: Conn, listener: Listener, e: int, t: str, m: str | None = None
     ) -> HTMLResponse:
-        episode = _published_episode(conn, e)
+        episode = _published_episode(conn, e, listener)
         return TEMPLATES.TemplateResponse(
             request,
             "feedback.html",
-            feedback_context(conn, episode, t, m),
+            feedback_context(conn, episode, t, m, listener_id=listener),
             headers=PRIVATE_HEADERS,
         )
 
@@ -796,9 +841,13 @@ def create_app(
     # across that call, which is one small request from the only listener.
     @app.post("/feedback", include_in_schema=False, dependencies=feedback_guard)
     def submit_feedback(
-        conn: Tx, e: int, t: str, feedback_text: Annotated[str, Form(alias="text")] = ""
+        conn: Tx,
+        listener: Listener,
+        e: int,
+        t: str,
+        feedback_text: Annotated[str, Form(alias="text")] = "",
     ) -> RedirectResponse:
-        episode = _published_episode(conn, e)
+        episode = _published_episode(conn, e, listener)
         text_raw = feedback_text.strip()
         if not text_raw:
             return _feedback_redirect(episode["id"], t, "empty")
@@ -806,27 +855,31 @@ def create_app(
             return _feedback_redirect(episode["id"], t, "too-long")
         topics = preferences.known_topics(conn)
         rules = anyio.from_thread.run(_parse_rules, llm_client, text_raw, topics, config)
-        preferences.store(conn, text_raw, rules or [], episode_id=episode["id"])
+        preferences.store(
+            conn, text_raw, rules or [], episode_id=episode["id"], listener_id=listener
+        )
         message = "unparsed" if rules is None else "saved" if rules else "no-rules"
         return _feedback_redirect(episode["id"], t, message)
 
     @app.post("/feedback/rules", include_in_schema=False, dependencies=feedback_guard)
     def toggle_rule(
         conn: Tx,
+        listener: Listener,
         e: int,
         t: str,
         preference_id: Annotated[int, Form()],
         index: Annotated[int, Form()],
         active: Annotated[bool, Form()],
     ) -> RedirectResponse:
-        episode = _published_episode(conn, e)
-        if not preferences.set_active(conn, preference_id, index, active):
+        episode = _published_episode(conn, e, listener)
+        if not preferences.set_active(conn, preference_id, index, active, listener_id=listener):
             raise HTTPException(status_code=404)
         return _feedback_redirect(episode["id"], t, "updated")
 
     @app.post("/feedback/rate", include_in_schema=False, dependencies=feedback_guard)
     def rate_segment(
         conn: Tx,
+        listener: Listener,
         e: int,
         t: str,
         segment_id: Annotated[int, Form()],
@@ -834,7 +887,7 @@ def create_app(
     ) -> RedirectResponse:
         if rating not in (-1, 1):
             raise HTTPException(status_code=422)
-        episode = _published_episode(conn, e)
+        episode = _published_episode(conn, e, listener)
         params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
         if conn.execute(_RATE, params).first() is None:
             raise HTTPException(status_code=404)
