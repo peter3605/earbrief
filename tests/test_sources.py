@@ -110,6 +110,55 @@ def test_syncing_the_allowlist_twice_changes_nothing_the_second_time(conn: Conne
     assert again == SyncReport()
 
 
+SPORTS_CORROBORATORS = (
+    "New York Post NFL",
+    "New York Post NBA",
+    "New York Post NHL",
+    "Pro Football Talk",
+)
+
+
+def test_sync_adds_the_sports_corroborating_outlets_and_a_second_sync_changes_nothing(
+    conn: Connection,
+) -> None:
+    """EAR-38: ESPN alone is below the single-source bar, so a second outlet is listed."""
+    first = sync_sources(conn, load_sources())
+
+    assert set(SPORTS_CORROBORATORS) <= set(first.inserted)
+    for name in SPORTS_CORROBORATORS:
+        row = stored(conn, name)
+        assert row["class"] == "outlet"
+        assert str(row["trust_score"]) == "0.80"
+        assert row["enabled"] is True
+    assert str(stored(conn, "ESPN NFL")["trust_score"]) == "0.80"
+    assert sync_sources(conn, load_sources()) == SyncReport()
+
+
+def test_sync_writes_the_publisher_and_a_second_sync_changes_nothing(conn: Connection) -> None:
+    """docs/decisions/0001: feeds of one outlet share a publisher; single-feed ones have none."""
+    sync_sources(conn, load_sources())
+
+    assert stored(conn, "ESPN NFL")["publisher"] == "ESPN"
+    assert stored(conn, "ESPN NBA")["publisher"] == "ESPN"
+    assert stored(conn, "Pro Football Talk")["publisher"] == "NBC Sports"
+    assert stored(conn, "The Guardian World")["publisher"] is None
+    assert sync_sources(conn, load_sources()) == SyncReport()
+
+
+def test_a_changed_publisher_is_an_update(conn: Connection) -> None:
+    (spec,) = parse_sources(document(entry(publisher="Example Media")))
+    sync_sources(conn, [spec])
+    (changed,) = parse_sources(document(entry(publisher="Other Media")))
+
+    assert sync_sources(conn, [changed]).updated == ("Example",)
+    assert stored(conn, "Example")["publisher"] == "Other Media"
+
+
+def test_a_blank_publisher_is_rejected() -> None:
+    with pytest.raises(SourceConfigError, match="publisher must be a non-empty string"):
+        parse_sources(document(entry(publisher="  ")))
+
+
 # ── Validation ──────────────────────────────────────────────────────────────
 
 
@@ -301,7 +350,7 @@ def stored(conn: Connection, name: str) -> dict[str, object]:
     return dict(
         conn.execute(
             text("""
-                SELECT id, kind, class, url, trust_score, topics, enabled,
+                SELECT id, kind, class, url, trust_score, topics, enabled, publisher,
                        etag, last_modified, last_ok_at, fail_count
                 FROM sources WHERE name = :name
             """),
@@ -504,3 +553,23 @@ def test_the_sync_command_exits_two_on_a_bad_reenable(
 
     assert main(["sync", "--config", config, "--reenable", "Typo"]) == 2
     assert "no source by that name" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("prefix", "publisher"),
+    [
+        ("ESPN ", "ESPN"),
+        ("New York Post ", "New York Post"),
+        ("BBC ", "BBC"),
+        ("NPR ", "NPR"),
+        ("CNBC ", "CNBC"),
+    ],
+)
+def test_every_feed_of_a_multi_feed_publisher_names_that_publisher(
+    prefix: str, publisher: str
+) -> None:
+    """docs/decisions/0001: a missing publisher on one feed would let it count as its own outlet."""
+    feeds = [spec for spec in load_sources() if spec.name.startswith(prefix)]
+
+    assert len(feeds) >= 2
+    assert {spec.publisher for spec in feeds} == {publisher}

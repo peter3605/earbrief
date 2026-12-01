@@ -11,6 +11,8 @@ import datetime as dt
 import itertools
 import logging
 import math
+import random
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -28,9 +30,11 @@ from earbrief.cluster import (
     independent_source_count,
     main,
     outlet_key,
+    publisher_aliases,
     similarity_bucket,
 )
 from earbrief.llm import EMBEDDING_DIMS
+from earbrief.sources import load_sources, sync_sources
 
 DAY = dt.date(2026, 11, 8)
 NOON = dt.datetime(2026, 11, 8, 12, tzinfo=dt.UTC)
@@ -414,3 +418,139 @@ def test_similarity_buckets(similarity: float, bucket: str) -> None:
 def test_the_command_rejects_a_bad_date(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--date", "yesterday"])
+
+
+ALIASES = {
+    outlet_key("ESPN NFL"): outlet_key("ESPN"),
+    outlet_key("ESPN NBA"): outlet_key("ESPN"),
+    outlet_key("New York Post NFL"): outlet_key("New York Post"),
+    outlet_key("Pro Football Talk"): outlet_key("NBC Sports"),
+    outlet_key("NPR News"): outlet_key("NPR"),
+}
+
+
+def test_two_feeds_of_one_publisher_count_as_one_outlet() -> None:
+    members = [member(1, "ESPN NFL"), member(2, "ESPN NBA")]
+    assert independent_source_count(members, ALIASES) == 1
+
+
+def test_a_credit_matches_a_publisher() -> None:
+    members = [member(1, "ESPN NFL"), member(2, "New York Post NFL", cites_source="ESPN")]
+    assert independent_source_count(members, ALIASES) == 1
+
+
+def test_a_credit_naming_a_feed_matches_that_feeds_own_items() -> None:
+    credit = "Pro Football Talk"
+    pft = [member(1, credit), member(2, "New York Post NFL", cites_source=credit)]
+    assert independent_source_count(pft, ALIASES) == 1
+    npr = [member(1, "NPR News"), member(2, "Guardian World", cites_source="NPR News")]
+    assert independent_source_count(npr, ALIASES) == 1
+
+
+def test_a_source_without_a_publisher_is_its_own_outlet() -> None:
+    members = [member(1, "Guardian World"), member(2, "NPR News")]
+    assert independent_source_count(members, ALIASES) == 2
+    assert independent_source_count([member(1, "Reuters"), member(2, "Reuters")], ALIASES) == 1
+
+
+# ── Tester additions (EAR-38 fix round 2): the count can only fall ─────────
+
+
+def _old_count(members: Sequence[Member]) -> int:
+    """The count before decision 0001, written out independently of cluster.py."""
+    return len({outlet_key(m.cites_source or m.source) for m in members})
+
+
+def _allowlist_aliases() -> dict[str, str]:
+    return {
+        outlet_key(spec.name): outlet_key(spec.publisher)
+        for spec in load_sources()
+        if spec.publisher is not None
+    }
+
+
+def _allowlist_names() -> list[str]:
+    """Every name an item's source or credit could carry, plus near misses."""
+    specs = load_sources()
+    names = {spec.name for spec in specs} | {s.publisher for s in specs if s.publisher}
+    return sorted(names | {"AP", "Reuters", "the ESPN", "ProFootballTalk", "PFT", "npr news"})
+
+
+def _members(rng: random.Random, names: Sequence[str], size: int) -> list[Member]:
+    sources = [s.name for s in load_sources()]
+    return [
+        member(i, rng.choice(sources), cites_source=rng.choice([None, *names]))
+        for i in range(1, size + 1)
+    ]
+
+
+def test_publisher_aliases_never_raise_a_count_over_the_real_allowlist() -> None:
+    """Property: with the checked-in publishers, no set of items counts higher than before.
+
+    Every (source, credit) pair against every other pair, then seeded random
+    stories of up to eight items.
+    """
+    aliases = _allowlist_aliases()
+    assert aliases, "the allowlist names publishers, so the map is not empty"
+    names = _allowlist_names()
+    sources = [s.name for s in load_sources()]
+    pairs = [member(1, s, cites_source=c) for s in sources for c in (None, *names)]
+
+    fell = 0
+    for a in pairs:
+        for b in pairs:
+            both = [a, Member(2, b.source, b.trust, 10, b.cites_source, NOON)]
+            new, old = independent_source_count(both, aliases), _old_count(both)
+            assert new <= old, (a, b)
+            fell += new < old
+    rng = random.Random(38)
+    for _ in range(3000):
+        members = _members(rng, names, rng.randint(1, 8))
+        assert independent_source_count(members, aliases) <= _old_count(members), members
+    assert fell > 0, "some pairs must actually fall, or the aliases do nothing"
+
+
+def test_items_touching_no_aliased_name_count_exactly_as_before() -> None:
+    aliases = _allowlist_aliases()
+    names = [n for n in _allowlist_names() if outlet_key(n) not in aliases]
+    sources = [s.name for s in load_sources() if outlet_key(s.name) not in aliases]
+    rng = random.Random(380)
+    for _ in range(2000):
+        members = [
+            member(i, rng.choice(sources), cites_source=rng.choice([None, *names]))
+            for i in range(1, rng.randint(1, 8) + 1)
+        ]
+        assert independent_source_count(members, aliases) == _old_count(members), members
+        assert independent_source_count(members) == _old_count(members)
+
+
+def test_the_database_publisher_map_matches_the_allowlist(conn: Connection) -> None:
+    sync_sources(conn, load_sources())
+    assert publisher_aliases(conn) == _allowlist_aliases()
+    assert publisher_aliases(conn)[outlet_key("Pro Football Talk")] == "nbc sports"
+
+
+def test_a_stored_count_is_the_aliased_count_and_never_above_the_old_one(
+    conn: Connection,
+) -> None:
+    """Through ``cluster``: one story of mixed feeds and credits on the real allowlist."""
+    sync_sources(conn, load_sources())
+    ids = dict(conn.execute(text("SELECT name, id FROM sources")).tuples().all())
+    items = [
+        ("ESPN NFL", None),
+        ("ESPN NBA", None),
+        ("New York Post NFL", "Pro Football Talk"),
+        ("Pro Football Talk", None),
+        ("New York Post NBA", "ESPN"),
+        ("NPR News", None),
+        ("New York Post NHL", "NPR News"),
+    ]
+    for name, credit in items:
+        add_item(conn, ids[name], vector(5), cites_source=credit)
+    cluster(conn, episode_date=DAY)
+
+    (only,) = stories(conn)
+    members = [member(i, name, cites_source=c) for i, (name, c) in enumerate(items, 1)]
+    assert _old_count(members) == 5
+    # ESPN x3 (two feeds and a credit), NBC Sports x2, NPR x2 -> three outlets.
+    assert only["independent_source_count"] == 3

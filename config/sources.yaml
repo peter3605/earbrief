@@ -68,10 +68,42 @@
 # ESPN NHL and ESPN NBA, a single outlet at 0.80, so under the single-source
 # rule their stories cannot run until someone else corroborates them. D.C.
 # United has no coverage at all — ESPN Soccer is overwhelmingly European.
+#
+# Sports corroboration (EAR-38, 2026-12-01). ESPN alone is one outlet at 0.80,
+# below the 0.85 single-source bar, so a game only ESPN carries could never
+# air. Two publishers independent of ESPN (Disney) were added in the sports
+# section: the New York Post (News Corp) NFL, NBA and NHL feeds, and Pro
+# Football Talk (NBC Sports, Comcast). Verified 2026-12-01 with plain fetches:
+# every feed was 200, newest entry within 14 hours, and the NFL feeds carried
+# the Monday-night Panthers-Buccaneers result. ESPN's score did not move, and
+# neither new outlet is above outlet trust, so nothing about the rule changed:
+# a game now runs when ESPN and one of these both report it.
+#   What this changes: NFL games (two new outlets) and NBA and NHL games the
+#   Post covers can now reach independent_source_count 2.
+#   What it does not change: the Post is New York coverage, so the Capitals and
+#   Wizards are still mostly ESPN-only; Pro Football Talk is NFL only; MLB
+#   gains nothing (the Orioles' own feed is primary and already passes alone).
+#   The Post runs AP game recaps under the AP credit; the cluster rule counts
+#   those as AP, a separate outlet from ESPN, so that is still corroboration.
+# Tried for this and left out (2026-12-01):
+#   - Yahoo Sports NFL, sports.yahoo.com/nfl/rss/: live, but much of it is other
+#     outlets' copy re-run under Yahoo (the Post's Jets story, among others),
+#     and many items have no author; that is laundering, not independence
+#   - CBS Sports NFL, cbssports.com/rss/headlines/nfl/: live, but betting
+#     promos and odds dominate, as with its NHL and NBA feeds above
+#   - Sporting News, sportingnews.com/us/rss/nfl: live, but viewing guides and
+#     previews, with few game results
+#   - Fox Sports (api.foxsports.com optimized-rss): needs a partner key that no
+#     Fox page advertises as a public feed
+#   - USA Today, usatoday.com/rss/sports/nfl: 402; Sports Illustrated,
+#     si.com/rss/si_nfl.rss: 404; The Athletic: 403; nfl.com: no feed
+#   - New York Times ProFootball, rss.nytimes.com/.../ProFootball.xml: newest
+#     entry 3 days old, others years old
 
 sources:
   # ── World and national ────────────────────────────────────────────────────
   - name: NPR News
+    publisher: NPR
     kind: rss
     class: outlet
     url: https://feeds.npr.org/1001/rss.xml
@@ -79,6 +111,7 @@ sources:
     topics: [world news, US national politics and policy]
 
   - name: BBC News World
+    publisher: BBC
     kind: rss
     class: outlet
     url: https://feeds.bbci.co.uk/news/world/rss.xml
@@ -100,6 +133,7 @@ sources:
     topics: [US national politics and policy]
 
   - name: NPR Science
+    publisher: NPR
     kind: rss
     class: outlet
     url: https://feeds.npr.org/1007/rss.xml
@@ -123,6 +157,7 @@ sources:
 
   # ── US major-league sports ────────────────────────────────────────────────
   - name: ESPN NFL
+    publisher: ESPN
     kind: rss
     class: outlet
     url: https://www.espn.com/espn/rss/nfl/news
@@ -130,6 +165,7 @@ sources:
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
 
   - name: ESPN NBA
+    publisher: ESPN
     kind: rss
     class: outlet
     url: https://www.espn.com/espn/rss/nba/news
@@ -137,6 +173,7 @@ sources:
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
 
   - name: ESPN MLB
+    publisher: ESPN
     kind: rss
     class: outlet
     url: https://www.espn.com/espn/rss/mlb/news
@@ -144,10 +181,43 @@ sources:
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
 
   - name: ESPN NHL
+    publisher: ESPN
     kind: rss
     class: outlet
     url: https://www.espn.com/espn/rss/nhl/news
     trust_score: 0.80
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: New York Post NFL
+    publisher: New York Post
+    kind: rss
+    class: outlet
+    url: https://nypost.com/nfl/feed/
+    trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: New York Post NBA
+    publisher: New York Post
+    kind: rss
+    class: outlet
+    url: https://nypost.com/nba/feed/
+    trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: New York Post NHL
+    publisher: New York Post
+    kind: rss
+    class: outlet
+    url: https://nypost.com/nhl/feed/
+    trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+
+  - name: Pro Football Talk
+    publisher: NBC Sports
+    kind: rss
+    class: outlet
+    url: https://profootballtalk.nbcsports.com/feed/
+    trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
 
   - name: Baltimore Ravens
@@ -166,6 +236,7 @@ sources:
 
   # ── Soccer, tennis, golf, F1 ──────────────────────────────────────────────
   - name: ESPN Soccer
+    publisher: ESPN
     kind: rss
     class: outlet
     url: https://www.espn.com/espn/rss/soccer/news
@@ -173,6 +244,7 @@ sources:
     topics: [soccer]
 
   - name: BBC Sport Football
+    publisher: BBC
     kind: rss
     class: outlet
     url: https://feeds.bbci.co.uk/sport/football/rss.xml
@@ -180,6 +252,7 @@ sources:
     topics: [soccer]
 
   - name: BBC Sport Tennis
+    publisher: BBC
     kind: rss
     class: outlet
     url: https://feeds.bbci.co.uk/sport/tennis/rss.xml
@@ -187,6 +260,7 @@ sources:
     topics: ["tennis, golf, Formula 1"]
 
   - name: BBC Sport Golf
+    publisher: BBC
     kind: rss
     class: outlet
     url: https://feeds.bbci.co.uk/sport/golf/rss.xml
@@ -252,6 +326,7 @@ sources:
 
   # ── Markets and the economy ───────────────────────────────────────────────
   - name: CNBC Top News
+    publisher: CNBC
     kind: rss
     class: outlet
     url: https://www.cnbc.com/id/100003114/device/rss/rss.html
@@ -259,6 +334,7 @@ sources:
     topics: ["stock market, earnings and macroeconomics", big tech business]
 
   - name: CNBC Earnings
+    publisher: CNBC
     kind: rss
     class: outlet
     url: https://www.cnbc.com/id/10001147/device/rss/rss.html

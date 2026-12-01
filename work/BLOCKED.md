@@ -11,6 +11,14 @@ passes even against broken code (only two Formula 1 stories picked against a cap
 added `test_a_capped_source_pick_displaced_by_exploration_is_not_selected_not_source_cap`, which does
 cover the case. Fixing or deleting the weak one is a test change, so it is yours. Kept as is.
 
+### EAR-38: independence is now counted by publisher (2026-12-01)
+`docs/decisions/0001-sources-have-a-publisher.md`. Two feeds of one publisher (ESPN NFL + ESPN NBA,
+the Post's three feeds) and a credit "ESPN" against "ESPN NFL" used to count as separate outlets,
+against DESIGN §3 rule 5. Fixed in EAR-38: it can only lower `independent_source_count`, and no
+threshold or score moves, but it tightens corroboration. Please confirm. Also: the new sports outlets
+(New York Post, Pro Football Talk) do not cover the Capitals and Wizards; they stay ESPN-only. A
+follow-up story could look for a DC outlet with a working feed.
+
 ### Permission guard refusals (2026-12-01)
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.

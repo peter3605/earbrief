@@ -8,8 +8,12 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## Before or at merge
 
+- [ ] EAR-38: confirm the proposed trust score (0.80, outlet class default) for the new sports outlet(s) in `config/sources.yaml`.
+
 ## After deploy
 
 - [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
 
 ## Later (needs days of data)
+
+- [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).

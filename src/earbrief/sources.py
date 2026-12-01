@@ -62,7 +62,7 @@ KINDS = frozenset({"rss", "api", "email", "sitemap"})
 CLASSES = frozenset({"wire", "outlet", "primary", "reporter", "newsletter"})
 
 _REQUIRED = ("name", "kind", "class", "url", "trust_score", "topics")
-_OPTIONAL = ("enabled",)
+_OPTIONAL = ("enabled", "publisher")
 
 
 class SourceConfigError(ValueError):
@@ -80,6 +80,9 @@ class SourceSpec:
     trust_score: Decimal
     topics: tuple[str, ...]
     enabled: bool = True
+    # The outlet as a reader would name it, shared by all of its feeds. None
+    # means the source's own name (docs/decisions/0001).
+    publisher: str | None = None
 
 
 # ── Loading ─────────────────────────────────────────────────────────────────
@@ -146,6 +149,10 @@ def _spec(index: int, entry: Any) -> SourceSpec:
     if not isinstance(enabled, bool):
         raise SourceConfigError(f"{where}: enabled must be true or false, got {enabled!r}")
 
+    publisher = entry.get("publisher")
+    if publisher is not None and (not isinstance(publisher, str) or not publisher.strip()):
+        raise SourceConfigError(f"{where}: publisher must be a non-empty string")
+
     return SourceSpec(
         name=name,
         kind=kind,
@@ -154,6 +161,7 @@ def _spec(index: int, entry: Any) -> SourceSpec:
         trust_score=trust_score,
         topics=tuple(topics),
         enabled=enabled,
+        publisher=publisher,
     )
 
 
@@ -269,19 +277,20 @@ class SyncError(ValueError):
 # The WHERE makes an unchanged entry a no-op rather than a rewrite, which is
 # what lets a second sync report — and be asserted to make — zero changes.
 _UPSERT_SOURCE = text("""
-    INSERT INTO sources AS s (name, kind, class, url, trust_score, topics, enabled)
-    VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled)
+    INSERT INTO sources AS s (name, kind, class, url, trust_score, topics, enabled, publisher)
+    VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled, :publisher)
     ON CONFLICT (name) DO UPDATE
     SET kind = excluded.kind,
         class = excluded.class,
         url = excluded.url,
         trust_score = excluded.trust_score,
         topics = excluded.topics,
+        publisher = excluded.publisher,
         enabled = excluded.enabled AND s.fail_count < :limit
-    WHERE (s.kind, s.class, s.url, s.trust_score, s.topics, s.enabled)
+    WHERE (s.kind, s.class, s.url, s.trust_score, s.topics, s.publisher, s.enabled)
           IS DISTINCT FROM
           (excluded.kind, excluded.class, excluded.url, excluded.trust_score, excluded.topics,
-           excluded.enabled AND s.fail_count < :limit)
+           excluded.publisher, excluded.enabled AND s.fail_count < :limit)
     RETURNING (xmax = 0) AS inserted
 """)
 
@@ -360,6 +369,7 @@ def sync_sources(
                 "trust_score": spec.trust_score,
                 "topics": list(spec.topics),
                 "enabled": spec.enabled,
+                "publisher": spec.publisher,
                 "limit": FAILURES_BEFORE_DISABLE,
             },
         ).scalar()

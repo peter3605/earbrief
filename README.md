@@ -16,7 +16,7 @@ feedback.
 
 ```mermaid
 flowchart TD
-    sources["32 allowlisted sources<br/>RSS feeds and forwarded newsletters,<br/>each with a hand-set trust score"]
+    sources["36 allowlisted sources<br/>RSS feeds and forwarded newsletters,<br/>each with a hand-set trust score"]
     subgraph worker["Nightly worker, 05:00 ET, resumable"]
         ingest["1. Ingest<br/>conditional GET, idempotent inserts"]
         normalize["2. Normalize<br/>LLM extraction: summary, entities,<br/>claim type, cited outlet; embedding"]
@@ -100,7 +100,7 @@ compute them from, and they will be added once a few weeks have built up.
 | Episode length | 5.6–7.1 min (mean 6.3) against a 7-minute target | 8 episodes |
 | Stories per episode | 5–6 | 43 story segments |
 | Automated judge score | 4.0–4.5 out of 5 | 8 episodes |
-| Ingest | 3,925 raw items → 3,899 normalized → 1,657 stories | 32 sources, 22–29 Nov |
+| Ingest | 3,925 raw items → 3,899 normalized → 1,657 stories | 36 sources, 22–29 Nov |
 
 ## Development
 
@@ -169,6 +169,24 @@ source with its `kind`, `class`, `trust_score` and `topics`. The header of the
 file records the rules for adding one, the feeds that were tried and left out,
 and the wire gap — AP and Reuters publish no official feed, so nothing is at
 wire trust yet.
+
+The sports gap: ESPN is one outlet at 0.80, below the 0.85 single-source bar, so
+a game only ESPN carries could never air. The New York Post's NFL, NBA and NHL
+feeds and Pro Football Talk (NBC Sports) are listed as independent outlets (at
+the class default, 0.80; ESPN's score is unchanged), so a game both report has
+`independent_source_count = 2` and is eligible. The Post is New York coverage
+and Pro Football Talk is NFL only, so the Capitals and Wizards are still mostly
+ESPN-only; the file's comments say what was tried and left out.
+
+Independence is counted by publisher, not by feed. An entry may set `publisher`
+(the outlet as a reader names it: "ESPN", "New York Post"); unset means the
+entry's own `name`. `sources sync` stores it, and `cluster` counts a story's
+originating outlets as `cites_source`, else the publisher. So two ESPN feeds
+carrying one story count once, and an outlet crediting "ESPN" does not
+corroborate ESPN. Every multi-feed publisher in the file sets it (decision
+`docs/decisions/0001-sources-have-a-publisher.md`).
+`uv run pytest tests/test_cluster.py tests/test_sources.py -k publisher` covers it.
+`uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
 
 ```sh
 uv run python -m earbrief.sources check

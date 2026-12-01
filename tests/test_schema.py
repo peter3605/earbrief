@@ -268,3 +268,60 @@ def test_migration_0018_downgrades_and_upgrades_again_over_existing_rows(
 
     assert "candidate_outcomes" in _table_names(conn)
     assert conn.execute(text("SELECT count(*) FROM candidate_outcomes")).scalar_one() == 0
+
+
+def _column_names(conn: Connection, table: str) -> set[str]:
+    rows = conn.execute(
+        text("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = :table
+        """),
+        {"table": table},
+    )
+    return {row[0] for row in rows}
+
+
+def test_migration_0019_downgrades_and_upgrades_again_over_existing_rows(
+    conn: Connection, new_source: NewSource
+) -> None:
+    """EAR-38: the publisher column drops and comes back without touching source rows."""
+    with_publisher = new_source("ESPN NFL", source_class="outlet", trust_score=0.80)
+    without = new_source("The Guardian World", source_class="outlet", trust_score=0.85)
+    conn.execute(
+        text("UPDATE sources SET publisher = 'ESPN' WHERE id = :id"), {"id": with_publisher}
+    )
+    _insert_raw_item(conn, with_publisher, "kept-1")
+    path = Path(__file__).resolve().parents[1] / "migrations/versions/0019_source_publisher.py"
+    spec = importlib.util.spec_from_file_location("migration_0019", path)
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with Operations.context(MigrationContext.configure(conn)):
+        migration.downgrade()
+        assert "publisher" not in _column_names(conn, "sources")
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM sources WHERE id IN (:a, :b)"),
+                {"a": with_publisher, "b": without},
+            ).scalar_one()
+            == 2
+        )
+        migration.upgrade()
+
+    assert "publisher" in _column_names(conn, "sources")
+    rows = conn.execute(
+        text("SELECT id, name, publisher FROM sources WHERE id IN (:a, :b) ORDER BY id"),
+        {"a": with_publisher, "b": without},
+    ).all()
+    # Upgrading over existing rows leaves them valid with no publisher until the next sync.
+    assert [(r.name, r.publisher) for r in rows] == [
+        ("ESPN NFL", None),
+        ("The Guardian World", None),
+    ]
+    assert (
+        conn.execute(
+            text("SELECT count(*) FROM raw_items WHERE source_id = :id"), {"id": with_publisher}
+        ).scalar_one()
+        == 1
+    )
