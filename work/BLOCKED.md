@@ -38,6 +38,17 @@ transitions and never sees the labels. Replayed scores still clear 3.5. If live 
 scores or low-score rewrites rise, a follow-up story should add a line to the judge prompt saying
 code speaks the labels (a prompt change: re-record replies). Please groom it if you agree.
 
+### EAR-46: two dependencies the public product will need (2026-12-01)
+- **EAR-B26, Sign in with Apple.** Verifying Apple's identity tokens means checking RS256 signatures
+  against Apple's keys. The standard library cannot do that, so it needs a JWT or crypto library
+  (e.g. PyJWT with `cryptography`). EAR-46's §18.11, stashed, says this is your call. The loop will block EAR-B26
+  without it.
+- **EAR-58, onboarding.** The story asks for an end-to-end Playwright test, and Playwright is not a
+  dependency. Until you decide, the loop will test onboarding with FastAPI's TestClient and note the
+  gap.
+- Also in §18: `LISTENER_CONCURRENCY` defaults to 1, today's behaviour, and the box sets 2. PLAN said
+  the default would be 2 "unless EAR-46 decides otherwise"; EI-11 decided it.
+
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
@@ -45,6 +56,33 @@ code speaks the labels (a prompt change: re-record replies). Please groom it if 
 - EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
 
 ## Blocked tasks
+
+### EAR-46: Public-product design (2026-12-01)
+The section is written but blocked after two fix rounds. It is stashed as `EAR-46 blocked`; restore
+it with `git stash apply 889ae268a74b15879936793bae8a1c4bfaec9226`. The stash holds DESIGN §18,
+the §2 non-goals and §5.1, the brief, and the test and review reports. The suite passed: 1250 tests.
+
+The review (`work/reports/EAR-46-review.md` in the stash) asks for four text changes. Each is small:
+1. **§18.4 (blocker).** "A story from one outlet can never pass the single-source rule" is wrong. A
+   single source at trust 0.85 or higher (`SINGLE_SOURCE_MIN_TRUST`) runs with attribution (§3 rule
+   3). Say that only outlets below 0.85 can never carry a story alone. Define `beta` as a topic whose
+   only source is a primary source at 0.85 or higher. EAR-51's story notes repeat the mistake.
+2. **§18.9, spend records.** Before deleting, add the amounts to a table with no listener column
+   (e.g. `retired_spend`) that the global cap and cost history count. No nullable `listener_id`, no
+   key change (EI-10), and never reassign rows to listener 1.
+3. **§18.9, `raw_items`.** Exempt `raw_items` from the deletion test on every `listener_id`
+   column. EAR-50 adds that column, `raw_items` is append-only (EI-7), and email-in belongs only to
+   the admin listener, who cannot be deleted.
+4. **§18.6/18.8.** First-episode jobs and the morning run take one Postgres advisory lock, so a job
+   never runs alongside the 05:00 run.
+
+Notes from the review:
+- The listeners table came from EAR-B11, not B13.
+- `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM` go in `box/docker-compose.box.yml`, not SSM.
+- The admin command should be `add-user`, reading the email from a prompt.
+
+To unblock: apply the stash, make these edits (or have the loop do it), and set EAR-46 to `todo`.
+The stash conflicts with EAR-45's stash in §2 and §5.1, so apply EAR-45's first if you want both.
 
 ### EAR-45: Bring DESIGN.md and the demo page in line (2026-12-01)
 Edited but untested. The implementer ran `sed -i ... tests/test_web.py && scripts/test.sh`, and the

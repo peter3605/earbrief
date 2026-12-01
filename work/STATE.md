@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-46 next.
+EAR-48 next.
 
 ## Log
 
@@ -23,3 +23,4 @@ EAR-46 next.
 - EAR-43 done: sections from the source's first topic via `config/sections.yaml` (default "the news"); code prepends `In <section>: ` after grounding and the judge; the open is model-written and code-checked (date, every section, handoff), falling back to a template; the lead is the most important pick with 2+ independent sources (decision 0003, departs from DESIGN §4 until EAR-45). Replies re-recorded once (34,325 tokens, ~6.9 cents). Two fix rounds: a rejected judge rewrite no longer marks the template as used; the kept-path log names the reason. Open: the judge still scores "transitions" though code now speaks the labels (Needs Peter entry); the open check doesn't reject a section that doesn't air; `_judged` checks a kept rewrite's open twice (tidy-up). The tester ran `uv run pytest -k rewrite` once outside scripts/test.sh (no DB; noted).
 - EAR-44 blocked: no production snapshot in var/snapshots/ (BLOCKED.md). Nothing built or stashed.
 - EAR-45 blocked: the implementer's `scripts/test.sh` was refused by the permission check ("Undermining Oversight"), so the change is untested; not retried. Work stashed as `EAR-45 blocked` (8c141fca9902098da2fe698dceb416666cdddc00): DESIGN v0.3, demo step 8, one web test, brief and report.
+- EAR-46 blocked: the orchestrator wrote DESIGN §18 (public product), and §2/§5.1. The tester failed it twice: EI-11 defaults and a dependency, fixed; then an unfinished suite run, plus small fixes. Then the first review asked for changes: a blocker on §18.4's single-source wording, and should-fixes in §18.9 and §18.6/18.8. Fix rounds were spent and there was nothing separable to split. Stashed as `EAR-46 blocked` (889ae268a74b15879936793bae8a1c4bfaec9226). Blocks EAR-54, 56 and 57, and through them 55, 58, 59, 60, 61, 66 and Phase C. Doable now: EAR-48, 50, 51, 62, 65.
