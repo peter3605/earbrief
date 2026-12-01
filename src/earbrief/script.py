@@ -487,7 +487,7 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # What a candidate story is loaded as. Offline replay (eval/replay.py) loads the
 # stories an episode aired through it too, so both read a story the same way.
 # ``last_aired_on`` is the listener's own: a story another listener heard
-# yesterday is still news to this one.
+# yesterday is still news to this one. ``follow_up`` is the listener's own too (EI-4).
 _CANDIDATE_COLUMNS = """
     SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
@@ -497,7 +497,19 @@ _CANDIDATE_COLUMNS = """
             FROM segments g
             JOIN episodes e ON e.id = g.episode_id
             WHERE g.story_id = st.id AND e.listener_id = :listener
-              AND e.episode_date < :date) AS last_aired_on
+              AND e.episode_date < :date) AS last_aired_on,
+           -- Decision 0002: the listener's latest-updated rating on a segment of the parent,
+           -- from their own episodes before this date, is a thumbs-up.
+           COALESCE((SELECT sr.rating = 1
+                     FROM segment_ratings sr
+                     JOIN segments g ON g.id = sr.segment_id
+                     JOIN episodes e ON e.id = g.episode_id
+                     WHERE g.story_id = st.parent_story_id AND e.listener_id = :listener
+                       AND e.episode_date < :date
+                       AND (CAST(:rated_before AS timestamptz) IS NULL
+                            OR sr.updated_at < :rated_before)
+                     ORDER BY sr.updated_at DESC, sr.segment_id DESC
+                     LIMIT 1), false) AS follow_up
     FROM stories st
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
@@ -537,17 +549,30 @@ _INSERT_SEGMENT = text("""
 
 
 def load_candidates(
-    conn: Connection, episode_date: dt.date, *, listener_id: int = PRIMARY
+    conn: Connection,
+    episode_date: dt.date,
+    *,
+    listener_id: int = PRIMARY,
+    rated_before: dt.datetime | None = None,
 ) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
     Unlimited on purpose: a limit here would count stories the rules go on to
     exclude, and could leave the episode short. It is 48 hours of stories.
+
+    ``rated_before`` limits the ratings behind ``follow_up`` to those updated before it
+    (offline replay); None counts every rating so far.
     """
     start, end = window(episode_date)
     rows = conn.execute(
         _SELECT_CANDIDATES,
-        {"start": start, "end": end, "date": episode_date, "listener": listener_id},
+        {
+            "start": start,
+            "end": end,
+            "date": episode_date,
+            "listener": listener_id,
+            "rated_before": rated_before,
+        },
     ).mappings()
     return [Pick(**row) for row in rows]
 
@@ -558,17 +583,23 @@ def load_stories(
     episode_date: dt.date,
     *,
     listener_id: int = PRIMARY,
+    rated_before: dt.datetime | None = None,
 ) -> list[Pick]:
     """These stories as candidates for ``episode_date``, wherever they sit now, best first.
 
     ``last_aired_on`` counts only episodes before ``episode_date``, as it does for
-    :func:`load_candidates`.
+    :func:`load_candidates`, and so does ``rated_before``.
     """
     if not story_ids:
         return []
     rows = conn.execute(
         _SELECT_STORIES,
-        {"ids": list(story_ids), "date": episode_date, "listener": listener_id},
+        {
+            "ids": list(story_ids),
+            "date": episode_date,
+            "listener": listener_id,
+            "rated_before": rated_before,
+        },
     ).mappings()
     return [Pick(**row) for row in rows]
 

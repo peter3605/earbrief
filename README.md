@@ -57,8 +57,9 @@ flowchart TD
   listicles never air, and at most one analysis piece does. The model handles
   unstructured text. Eligibility, scoring and scheduling are deterministic code.
 - **Ranking that avoids collapsing into one topic.** Eligible stories are scored
-  on similarity to the listener's profile, importance, recency, trust and
-  corroboration. They are then picked with maximal marginal relevance, so one
+  on similarity to the listener's profile, importance, recency, trust,
+  corroboration and a bonus for follow-ups to stories the listener rated up.
+  They are then picked with maximal marginal relevance, so one
   big story cannot fill five slots. A few slots go to exploration: topic arms
   are drawn by Thompson sampling, with more draws in the first two weeks. An arm
   graduates into the profile's regular topics after 8 rated trials, if its
@@ -516,7 +517,9 @@ uv run pytest tests/test_replay.py
 - **No leakage.** Each day uses the profile and rules as they stood at its
   05:00 run: the profile is rebuilt from the seed and the thumbs given before
   then. A story's clustering, the seed vector and each rule's `active` flag are
-  read as they are now.
+  read as they are now. `segment_ratings` holds only the latest press, so a
+  rating changed after the cutoff counts as unrated for that day, as it already
+  does for the profile.
 - `configs/candidate.yaml` starts as a copy of `config/ranking.yaml`. The v2
   exit criterion is that the ranking beats the baselines here; meaningful
   numbers need a few weeks of thumbs.

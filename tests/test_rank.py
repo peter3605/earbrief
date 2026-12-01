@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def ids(stories: list[Candidate], **kwargs: int) -> list[int]:
 
 
 def test_the_shipped_config_is_section_7() -> None:
-    assert CONFIG.weights == Weights(0.30, 0.20, 0.15, 0.15, 0.10)
+    assert CONFIG.weights == Weights(0.30, 0.20, 0.15, 0.15, 0.10, 0.10)
     assert CONFIG.mmr_lambda == 0.7
 
 
@@ -116,18 +117,75 @@ def test_a_null_profile_redistributes_the_similarity_weight_proportionally() -> 
     weights = CONFIG.weights.without_similarity()
 
     assert weights.similarity == 0
-    assert weights.importance == pytest.approx(0.30)
-    assert weights.recency == pytest.approx(0.225)
-    assert weights.trust == pytest.approx(0.225)
-    assert weights.corroboration == pytest.approx(0.15)
+    assert weights.importance == pytest.approx(0.20 / 0.70)
+    assert weights.recency == pytest.approx(0.15 / 0.70)
+    assert weights.trust == pytest.approx(0.15 / 0.70)
+    assert weights.corroboration == pytest.approx(0.10 / 0.70)
+    assert weights.follow_up == pytest.approx(0.10 / 0.70)
+    original = CONFIG.weights
+    assert sum(
+        (
+            weights.importance,
+            weights.recency,
+            weights.trust,
+            weights.corroboration,
+            weights.follow_up,
+        )
+    ) == pytest.approx(
+        original.similarity + original.importance + original.recency + original.trust
+        + original.corroboration + original.follow_up
+    )  # fmt: skip
 
 
 def test_the_null_profile_score_uses_the_redistributed_weights() -> None:
     subject = story(1, importance=5, trust="0.80", sources=4)
 
     # Newest story, so recency is 1; four sources is full corroboration.
-    expected = 0.30 * 1 + 0.225 * 1 + 0.225 * 0.80 + 0.15 * 1
+    expected = (0.20 + 0.15 + 0.15 * 0.80 + 0.10) / 0.70
     assert score(subject, CONFIG, newest=NOON) == pytest.approx(expected)
+
+
+def test_the_follow_up_bonus_is_its_weight_with_a_profile() -> None:
+    plain = story(1, embedding=unit(1))
+    follow = replace(plain, follow_up=True)
+
+    gain = score(follow, CONFIG, newest=NOON, profile=unit(2)) - score(
+        plain, CONFIG, newest=NOON, profile=unit(2)
+    )
+
+    assert gain == pytest.approx(0.10)
+
+
+def test_the_follow_up_bonus_is_scaled_like_the_other_terms_without_a_profile() -> None:
+    plain = story(1)
+    follow = replace(plain, follow_up=True)
+
+    gain = score(follow, CONFIG, newest=NOON) - score(plain, CONFIG, newest=NOON)
+
+    assert gain == pytest.approx(0.10 / 0.70)
+
+
+def test_a_ranking_file_without_follow_up_loads_with_weight_zero_and_scores_as_before(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "old.yaml"
+    path.write_text(
+        "weights: {similarity: 0.30, importance: 0.20, recency: 0.15, trust: 0.15,"
+        " corroboration: 0.10}\n"
+        "mmr_lambda: 0.7\nseconds_per_story: 55\nopen_signoff_seconds: 25\n"
+    )
+
+    old = load_config(path)
+    subject = replace(story(1, importance=5, trust="0.80", sources=4), follow_up=True)
+
+    assert old.weights.follow_up == 0.0
+    assert old.weights.without_similarity().importance == pytest.approx(0.30)
+    assert score(subject, old, newest=NOON) == pytest.approx(
+        0.30 * 1 + 0.225 * 1 + 0.225 * 0.80 + 0.15 * 1
+    )
+    assert score(subject, old, newest=NOON, profile=unit(1)) == score(
+        replace(subject, follow_up=False), old, newest=NOON, profile=unit(1)
+    )
 
 
 def test_with_a_profile_similarity_counts_at_its_own_weight() -> None:

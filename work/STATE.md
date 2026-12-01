@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-42: starting.
+EAR-43: starting.
 
 ## Log
 
@@ -19,3 +19,4 @@ EAR-42: starting.
 - EAR-38 done: New York Post NFL/NBA/NHL and Pro Football Talk added at 0.80 (proposed). Tester found laundering holes (feeds of one publisher counted separately; credit "ESPN" ≠ "ESPN NFL"), fixed per decision 0001: `sources.publisher` (migration 0019) and credits mapped through a feed→publisher alias map, so counts only fall. Two fix rounds. Nits left: README lines ~183-186 don't say credits are also mapped (fold into the next README touch); `test_a_source_without_a_publisher_is_its_own_outlet` is weak (covered by a tester test). docs/v0-notes.md is not in this worktree.
 - EAR-40 done: MEDIA_SIGNING_KEY (unset = as today) signs /audio and /chapters per docs/specs/media-urls.md; feed enclosure, podcast:chapters and player emit ?s=; uvicorn access log redacts s. HEAD on /audio stays 405. Fix round 1: docs and test placement only. Needs Peter: SSM key (apps-infra/EAR-40.md), Caddy URI logging question.
 - EAR-41 done: ingest sends one ntfy alert per source it auto-disables, after all source rows are written, via `alert_best_effort`; any alert failure is logged, never raised. Passed first round. Nits for the next README/ingest touch: README ~826 test command `-k disable` should be `uv run pytest tests/test_ingest.py`; the alert text says "after 5 consecutive failures" (constant) rather than `outcome.fail_count`. Alerts go out before the caller commits (accepted).
+- EAR-42 done: follow_up weight 0.10 (decision 0002): a story whose parent this listener thumbed up (latest rating wins, parent aired in an earlier episode) gets the bonus; `Weights.follow_up` defaults 0 so old ranking files score as before; no-profile scores now scale by 1/0.70 (order unchanged). Review found replay leakage (later ratings counted): fixed with a `rated_before` cutoff on the loaders. Two fix rounds. DESIGN §7 wording is a Needs Peter entry. Open: README has no Stage 4 (rank) section; worth one when a story touches ranking docs.

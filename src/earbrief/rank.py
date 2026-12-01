@@ -5,8 +5,9 @@ day with different weights. Credibility is settled first, by
 :func:`earbrief.eligibility.eligible`. Everything after that is about what makes
 a good episode:
 
-- **Score** each story on the section 7 formula. ``follow_up_bonus`` needs
-  listening data and arrives with it. ``preference_adjustments`` are the
+- **Score** each story on the section 7 formula. ``follow_up_bonus`` is 1 for a
+  story whose parent the listener thumbed up (decision 0002, EAR-42; completions
+  replace thumbs once the app player reports them). ``preference_adjustments`` are the
   listener's typed rules (:mod:`earbrief.preferences`): an ``exclude`` rule takes
   a story out of the pool after the credibility rules, and ``multiply_score`` /
   ``add_score`` rules change its score, which is the one recorded.
@@ -39,8 +40,8 @@ normal pick. Every episode policy still holds. Exploration picks are marked
 never explores: its stories replace a dropped one, whatever that one was.
 
 **No profile** is the normal case until the profile job exists, and the fallback
-afterwards. The similarity weight is then shared out across the other four terms
-in proportion (section 9.0, point 7).
+afterwards. The similarity weight is then shared out across the other terms
+in proportion (section 9.0, point 7), follow_up included.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -81,10 +82,12 @@ class Weights:
     recency: float
     trust: float
     corroboration: float
+    #: Zero when absent, so a ranking file written before EAR-42 scores as it did (EI-11).
+    follow_up: float = 0.0
 
     def without_similarity(self) -> Weights:
         """These weights with similarity's share spread proportionally over the rest."""
-        rest = self.importance + self.recency + self.trust + self.corroboration
+        rest = self.importance + self.recency + self.trust + self.corroboration + self.follow_up
         scale = (rest + self.similarity) / rest
         return Weights(
             similarity=0.0,
@@ -92,6 +95,7 @@ class Weights:
             recency=self.recency * scale,
             trust=self.trust * scale,
             corroboration=self.corroboration * scale,
+            follow_up=self.follow_up * scale,
         )
 
 
@@ -124,6 +128,9 @@ class Candidate(Story):
     entities: Sequence[Mapping[str, str]]
     #: The name of the canonical item's source, which the per-source cap counts.
     source: str
+    #: The listener thumbed up this story's parent (decision 0002). Keyword-only so
+    #: subclasses can add required fields after it.
+    follow_up: bool = field(default=False, kw_only=True)
 
     @property
     def topic(self) -> str | None:
@@ -183,6 +190,7 @@ def score(
             1.0,
             math.log1p(story.independent_source_count) / math.log1p(FULL_CORROBORATION_SOURCES),
         )
+        + weights.follow_up * (1 if story.follow_up else 0)
     )
     if profile is not None:
         total += weights.similarity * cosine(story.embedding, profile)

@@ -1,14 +1,15 @@
 # How stories are scored and selected (design section 7, stage 4). Read on every
 # run. Offline replay can point RANKING_CONFIG_PATH at a candidate file.
 #
-# Section 7's follow_up_bonus (0.10) is not here yet: nothing can score it until
-# there is listening data.
+# follow_up is earned by a story whose parent story the listener thumbed up
+# (decision 0002); completions replace thumbs once the app player reports them.
 weights:
   similarity: 0.30
   importance: 0.20
   recency: 0.15
   trust: 0.15
   corroboration: 0.10
+  follow_up: 0.10
 
 mmr_lambda: 0.7
 

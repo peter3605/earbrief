@@ -26,9 +26,15 @@ end up there. If it does, an apps-infra change should drop the query string for 
 `/chapters` in that log. Also: `/audio` answers HEAD with 405 (unchanged); some podcast apps send
 HEAD first. Worth a story if you see failed downloads.
 
+### EAR-42: DESIGN §7 wording for follow_up_bonus (2026-12-01)
+The story's "Done when" asks for DESIGN §7 to say what the term now means, but DESIGN is Peter's
+outside EAR-45/46. The code follows `docs/decisions/0002-follow-up-bonus-from-thumbs.md`; its
+"Proposed DESIGN §7 wording" section is the edit to apply (or change). Not applied by the loop.
+
 ### Permission guard refusals (2026-12-01)
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.
+- EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
 
 ## Blocked tasks
 
