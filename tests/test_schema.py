@@ -11,7 +11,12 @@ proves the database enforces it, which is what the pipeline is relying on.
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
+
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
@@ -192,3 +197,74 @@ def test_profile_length_budget_stays_in_the_designed_clamp(conn: Connection, sec
             text("INSERT INTO profile (listener_id, length_budget_s) VALUES (1, :s)"),
             {"s": seconds},
         )
+
+
+# ── candidate_outcomes (0018, EAR-39) ──────────────────────────────────────
+
+
+def _insert_outcome(conn: Connection, story_id: int, outcome: str = "picked") -> None:
+    conn.execute(
+        text("""
+            INSERT INTO candidate_outcomes (listener_id, episode_date, story_id, outcome)
+            VALUES (1, '2026-09-20', :story_id, :outcome)
+        """),
+        {"story_id": story_id, "outcome": outcome},
+    )
+
+
+def _insert_story(conn: Connection, new_source: NewSource) -> int:
+    source_id = new_source()
+    _insert_raw_item(conn, source_id, "guid-outcome")
+    item_id = conn.execute(
+        text("""
+            INSERT INTO items (raw_item_id, title, summary, topics, entities, event_type,
+                               claim_type, importance, embedding, model_version)
+            SELECT id, 't', 's', ARRAY['x'], '[]', 'news', 'reported_fact', 3,
+                   (SELECT array_agg(0.0 ORDER BY g)::real[]::vector
+                    FROM generate_series(1, 1536) g), 'test'
+            FROM raw_items WHERE external_id = 'guid-outcome'
+            RETURNING id
+        """)
+    ).scalar_one()
+    return conn.execute(
+        text("""
+            INSERT INTO stories (canonical_item_id, first_seen_at, last_seen_at, max_trust,
+                                 embedding)
+            SELECT :item, now(), now(), 0.9, embedding FROM items WHERE id = :item
+            RETURNING id
+        """),
+        {"item": item_id},
+    ).scalar_one()
+
+
+def test_candidate_outcomes_refuses_an_unknown_outcome_and_a_duplicate_row(
+    conn: Connection, new_source: NewSource
+) -> None:
+    story_id = _insert_story(conn, new_source)
+
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        _insert_outcome(conn, story_id, "mystery")
+    _insert_outcome(conn, story_id)
+    with pytest.raises(IntegrityError), conn.begin_nested():
+        _insert_outcome(conn, story_id)
+
+
+def test_migration_0018_downgrades_and_upgrades_again_over_existing_rows(
+    conn: Connection, new_source: NewSource
+) -> None:
+    """DDL is transactional in Postgres, so the migration runs here and rolls back."""
+    story_id = _insert_story(conn, new_source)
+    _insert_outcome(conn, story_id)
+    path = Path(__file__).resolve().parents[1] / "migrations/versions/0018_candidate_outcomes.py"
+    spec = importlib.util.spec_from_file_location("migration_0018", path)
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    with Operations.context(MigrationContext.configure(conn)):
+        migration.downgrade()
+        assert "candidate_outcomes" not in _table_names(conn)
+        migration.upgrade()
+
+    assert "candidate_outcomes" in _table_names(conn)
+    assert conn.execute(text("SELECT count(*) FROM candidate_outcomes")).scalar_one() == 0

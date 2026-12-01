@@ -55,8 +55,10 @@ from pathlib import Path
 
 import yaml
 
-from earbrief.eligibility import MAX_ANALYSIS, Story, eligible
-from earbrief.preferences import Rule, adjust, excluded, snake
+from earbrief import candidates
+from earbrief.candidates import LeftOut
+from earbrief.eligibility import MAX_ANALYSIS, Story, partition
+from earbrief.preferences import Rule, adjust, excluding_rule, snake
 
 log = logging.getLogger(__name__)
 
@@ -135,6 +137,18 @@ class Scored[C: Candidate]:
     score: float
     #: Picked to explore a topic arm, not on its score: ``segments.was_exploration``.
     exploration: bool = False
+
+
+@dataclass(frozen=True)
+class Selection[C: Candidate]:
+    """What :func:`select_with_reasons` decided, and why for each story it left out."""
+
+    picks: list[Scored[C]]
+    #: Why each story that was not picked was not, by story id (see :mod:`earbrief.candidates`).
+    #: A backfill leaves out the stories it was told to skip and the ones it keeps.
+    left_out: dict[int, LeftOut]
+    #: The score of every story given, picked or not, under the profile and rules.
+    scores: dict[int, float]
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
@@ -217,6 +231,39 @@ def select[C: Candidate](
 ) -> list[Scored[C]]:
     """The episode's stories in running order, with their scores.
 
+    :func:`select_with_reasons` without the reasons; see it for the arguments.
+    """
+    return select_with_reasons(
+        stories,
+        episode_date,
+        target_seconds=target_seconds,
+        limit=limit,
+        config=config,
+        profile=profile,
+        rules=rules,
+        keep=keep,
+        skip=skip,
+        explore=explore,
+        explore_slots=explore_slots,
+    ).picks
+
+
+def select_with_reasons[C: Candidate](
+    stories: Iterable[C],
+    episode_date: dt.date,
+    *,
+    target_seconds: int,
+    limit: int,
+    config: RankConfig,
+    profile: Sequence[float] | None = None,
+    rules: Sequence[Rule] = (),
+    keep: Sequence[C] = (),
+    skip: Collection[int] = (),
+    explore: Sequence[str] = (),
+    explore_slots: int = 0,
+) -> Selection[C]:
+    """The episode's stories in running order, with their scores, and why the rest were left out.
+
     ``stories`` is every candidate, before the credibility rules. ``rules`` are
     the active preference rules. Equal stories keep the order given.
 
@@ -231,21 +278,58 @@ def select[C: Candidate](
     ``explore`` is topic arms in Thompson order and ``explore_slots`` how many
     exploration picks the day wants (:mod:`earbrief.bandit`); see the module
     docstring for where they go. Ignored with ``keep``.
+
+    **Reasons** (EAR-39): every story that is not picked comes back in
+    ``left_out`` with the reason the code below gave it, in the order
+    eligibility, preference, then selection: a source or analysis cap that blocked it
+    while it outranked the pick, a pass-over for the topic floor, or simply not high enough.
+    Nothing here changes what is selected.
     """
-    pool = [s for s in eligible(stories, episode_date) if not excluded(s, rules)]
+    everyone = list(stories)
+    allowed, why_excluded = partition(everyone, episode_date)
+    counts = Counter(why_excluded.values())
+    log.info(
+        "eligibility: %d eligible, %d excluded (%s)",
+        len(allowed),
+        counts.total(),
+        " ".join(f"{reason}:{n}" for reason, n in sorted(counts.items())) or "none",
+    )
+    left_out: dict[int, LeftOut] = {
+        story_id: candidates.from_exclusion(reason) for story_id, reason in why_excluded.items()
+    }
+    pool: list[C] = []
+    for story in allowed:
+        rule = excluding_rule(story, rules)
+        if rule is None:
+            pool.append(story)
+        else:
+            left_out[story.story_id] = LeftOut(
+                candidates.PREFERENCE_EXCLUDE, {"rule": rule.describe()}
+            )
+    # Recency is measured from the newest story in the pool, so the stories left
+    # out score on the same footing; an empty pool falls back to the whole window.
+    newest = max((s.last_seen_at for s in pool or everyone), default=None)
+    scores = (
+        {
+            s.story_id: score(s, config, newest=newest, profile=profile, rules=rules)
+            for s in everyone
+        }
+        if newest is not None
+        else {}
+    )
     if not pool:
-        return []
+        return Selection([], left_out, scores)
 
     slots = min(limit, story_slots(target_seconds, config))
-    newest = max(s.last_seen_at for s in pool)
-    scores = {
-        s.story_id: score(s, config, newest=newest, profile=profile, rules=rules) for s in pool
-    }
     kept = {s.story_id for s in keep}
     remaining = [s for s in pool if s.story_id not in kept and s.story_id not in skip]
     redundancy = dict.fromkeys(scores, 0.0)
 
     picks: list[Scored[C]] = []
+    #: Stories that outranked the pick but were passed over to keep the topic floor.
+    passed_over: set[int] = set()
+    #: Stories a source or analysis cap blocked while they outranked the pick (first time only).
+    capped: dict[int, LeftOut] = {}
     covered: set[str] = set()
     analysis = 0
     per_source: Counter[str] = Counter()
@@ -299,19 +383,50 @@ def select[C: Candidate](
             and per_source[s.source] < MAX_PER_SOURCE
         )
         ranked = sorted(allowed, key=relevance, reverse=True)
-        pick = next((s for s in ranked if keeps_topic_goal(s)), None)
+        pick = None
+        for candidate in ranked:
+            if keeps_topic_goal(candidate):
+                pick = candidate
+                break
+            passed_over.add(candidate.story_id)
+        # What the caps skipped, recorded now: a story the cap blocked while it
+        # outranked this pick (or any pick, when there is none).
+        bar = relevance(pick) if pick is not None else -math.inf
+        for blocked in remaining:
+            if blocked.story_id in capped or relevance(blocked) <= bar:
+                continue
+            if per_source[blocked.source] >= MAX_PER_SOURCE:
+                source = blocked.source
+                capped[blocked.story_id] = LeftOut(candidates.SOURCE_CAP, {"source": source})
+            elif blocked.claim_type == ANALYSIS and analysis >= MAX_ANALYSIS:
+                capped[blocked.story_id] = LeftOut(candidates.ANALYSIS_CAP)
         if pick is None:
             break
         take(pick)
+    chosen = {p.story.story_id for p in picks}
 
     if explore and explore_slots > 0 and not keep:
         picks = _with_exploration(picks, pool, scores, explore, explore_slots)
+
+    aired = {p.story.story_id for p in picks}
+    for story in pool:
+        if story.story_id in aired or story.story_id in kept or story.story_id in skip:
+            continue
+        if story.story_id in chosen:  # displaced by an exploration pick
+            reason = LeftOut(candidates.NOT_SELECTED)
+        elif story.story_id in capped:
+            reason = capped[story.story_id]
+        elif story.story_id in passed_over:
+            reason = LeftOut(candidates.TOPIC_FLOOR)
+        else:
+            reason = LeftOut(candidates.NOT_SELECTED)
+        left_out[story.story_id] = reason
 
     log.info("rank: eligible by source: %s", _by_source(pool))
     log.info("rank: %d picks by source: %s", len(picks), _by_source(p.story for p in picks))
     if len(covered) < MIN_TOPICS:
         log.info("rank: only %d topics in %d picks on a thin day", len(covered), len(picks))
-    return picks
+    return Selection(picks, left_out, scores)
 
 
 def _fits_policy(stories: Sequence[Candidate], topic_floor: int) -> bool:

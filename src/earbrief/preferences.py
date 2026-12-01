@@ -226,8 +226,13 @@ def rules_from_json(raw: Any) -> list[Rule]:
 # ── Applying rules ─────────────────────────────────────────────────────────
 
 
+def excluding_rule(story: Rankable, rules: Iterable[Rule]) -> Rule | None:
+    """The first active ``exclude`` rule that matches ``story``, if any."""
+    return next((r for r in rules if r.active and r.action == "exclude" and r.matches(story)), None)
+
+
 def excluded(story: Rankable, rules: Iterable[Rule]) -> bool:
-    return any(r.active and r.action == "exclude" and r.matches(story) for r in rules)
+    return excluding_rule(story, rules) is not None
 
 
 def adjust(score: float, story: Rankable, rules: Iterable[Rule]) -> float:

@@ -408,6 +408,34 @@ uv run pytest tests/test_script.py
     budget means no score (`judge_score` NULL), and the script still airs.
 - Re-running a date replaces its script, and its score with it. Once the episode is `rendered` or
   `published`, it refuses.
+- **The candidate log (EAR-39).** Once an episode's segments are final, the stage
+  writes one `candidate_outcomes` row per story in that listener's candidate
+  window: its score under their profile and rules, and an outcome. `picked` and
+  `exploration` rows carry the segment position; the rest say why the story was
+  left out: `single_source`, `recently_aired`, `claim_type` (speculation or
+  not-news, in `detail`), `preference_exclude` (their `exclude` rule, in
+  `detail`), `source_cap`, `analysis_cap`, `topic_floor`, `not_selected` (scored
+  below what was picked), `dropped_script` (sent to the model but did not air:
+  the reply failed validation or left it out), or `dropped_grounding` (picked,
+  then failed grounding and not backfilled into the episode). The source and
+  analysis caps are recorded when the cap blocked a story that outranked the
+  pick, not from the counters at the end. The reasons are returned by
+  `eligibility.partition` and `rank.select_with_reasons`, the code that decides
+  them, not worked out afterwards. A story with several reasons gets the first
+  in the order eligibility, preference, selection. Re-scripting a date replaces
+  its rows, so it writes the same ones; the write is under a savepoint, so a
+  failure is logged and the episode still commits. Every query is scoped by
+  listener. Contract: `docs/specs/candidate-log.md`.
+
+  ```sh
+  uv run python -m earbrief.admin why --date 2026-11-08 [--listener NAME] [--grep TEXT]
+  uv run pytest tests/test_candidates.py tests/test_admin.py
+  ```
+
+  `why` prints one line per story, best score first and unscored last: score,
+  outcome, segment position, source count, max trust, topic and title.
+  `--listener` defaults to the primary listener; `--grep` filters on the title,
+  ignoring case. A date with no rows prints one line and exits 0.
 
 | Variable | Default | Meaning |
 |---|---|---|

@@ -76,7 +76,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +86,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief import bandit
+from earbrief import candidates as candidate_log
 from earbrief import judge as judges
 from earbrief import profile as profiles
 from earbrief.db import database_url, display_database_url
@@ -112,7 +113,7 @@ from earbrief.llm import (
 from earbrief.local import TIMEZONE, LocalSegment
 from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
-from earbrief.rank import Candidate, load_config, select
+from earbrief.rank import Candidate, Selection, load_config, select_with_reasons
 
 log = logging.getLogger(__name__)
 
@@ -283,6 +284,8 @@ class ScriptReport:
     grounding_rejected: int = 0
     #: Stories that lost their segment because no attempt passed grounding.
     grounding_dropped: int = 0
+    #: Every story whose segment failed grounding on some attempt (EAR-39's log reads it).
+    grounding_failed: set[int] = field(default_factory=set)
     #: Backfill calls made, and the replacement stories that aired from them.
     backfill_calls: int = 0
     backfilled: int = 0
@@ -688,6 +691,7 @@ def _ground(
         report.grounding_checked += 1
         if found:
             report.grounding_rejected += 1
+            report.grounding_failed.add(segment.story_id)
             failed[segment.story_id] = found
             reasons.update(reason.split(":", 1)[0] for reason in found)
             log.info("grounding: story %d rejected: %s", segment.story_id, "; ".join(found))
@@ -755,6 +759,8 @@ async def script(
         conn, episode_date, loaded, candidates, listener_id=listener_id
     )
     explored: set[int] = set()
+    #: The full selection, whose reasons the candidate log records. Backfills only add picks.
+    first: list[Selection[Pick]] = []
 
     def choose(
         keep: Sequence[Pick] = (),
@@ -762,7 +768,7 @@ async def script(
         explore: Sequence[str] = (),
         explore_slots: int = 0,
     ) -> list[Pick]:
-        chosen = select(
+        selection = select_with_reasons(
             candidates,
             episode_date,
             target_seconds=config.length_budget_s,
@@ -775,11 +781,13 @@ async def script(
             explore=explore,
             explore_slots=explore_slots,
         )
-        for c in chosen:
+        if not first:
+            first.append(selection)
+        for c in selection.picks:
             scores.setdefault(c.story.story_id, c.score)
             if c.exploration:
                 explored.add(c.story.story_id)
-        return [c.story for c in chosen]
+        return [c.story for c in selection.picks]
 
     scores: dict[int, float] = {}
     picks = choose(explore=explore, explore_slots=explore_slots)
@@ -819,7 +827,53 @@ async def script(
         _mark_failed(conn, episode_id)
         raise
     report.segments_written = _write(conn, episode_id, draft, scores, verdict, local, explored)
+    _log_candidates(
+        conn, listener_id, episode_date, episode_id, candidates_in=candidates,
+        selection=first[0], tried=tried,
+        grounding_failed=report.grounding_failed,
+    )  # fmt: skip
     return report
+
+
+def _log_candidates(
+    conn: Connection,
+    listener_id: int,
+    episode_date: dt.date,
+    episode_id: int,
+    *,
+    candidates_in: Sequence[Pick],
+    selection: Selection[Pick],
+    tried: Collection[int],
+    grounding_failed: Collection[int],
+) -> None:
+    """Record why each story in the window did or did not air, from the segments as written.
+
+    Best effort (EI-11): :func:`earbrief.candidates.write` logs a failure and the
+    episode stands. Reading the positions back from ``segments`` means the rows
+    describe exactly what airs.
+    """
+
+    def build() -> list[candidate_log.Entry]:
+        aired = {
+            story_id: (position, exploring)
+            for story_id, position, exploring in conn.execute(
+                text("""
+                    SELECT story_id, position, was_exploration FROM segments
+                    WHERE episode_id = :id AND kind = 'story'
+                """),
+                {"id": episode_id},
+            )
+        }
+        return candidate_log.entries(
+            (c.story_id for c in candidates_in),
+            scores=selection.scores,
+            left_out=selection.left_out,
+            aired=aired,
+            tried=tried,
+            grounding_failed=grounding_failed,
+        )
+
+    candidate_log.write(conn, listener_id, episode_date, build)
 
 
 def _exploration(
