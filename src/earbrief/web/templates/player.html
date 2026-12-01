@@ -54,8 +54,8 @@
     <h1>{{ title }}</h1>
     <p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
 
-    <audio id="player" controls preload="metadata" src="{{ episode.audio_url }}">
-      Your browser cannot play this audio. <a href="{{ episode.audio_url }}">Download the MP3</a> instead.
+    <audio id="player" controls preload="metadata" src="{{ audio_src }}">
+      Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
     </audio>
     <p class="status muted" id="status" role="status"></p>
 

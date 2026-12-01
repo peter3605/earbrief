@@ -135,7 +135,9 @@ from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
+from earbrief.web import media
 from earbrief.web import sample as samples
+from earbrief.web.media import signed_media_path
 
 log = logging.getLogger(__name__)
 
@@ -199,6 +201,9 @@ class WebConfig:
     email_in_secret: str | None = None
     #: The ``sources.name`` forwarded newsletters are stored under.
     email_in_source: str = email_in.DEFAULT_SOURCE
+    #: Signs audio and chapters URLs (EAR-40, ``web/media.py``). ``None`` means
+    #: they are served and emitted unsigned, as before.
+    media_signing_key: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -213,6 +218,7 @@ class WebConfig:
             interests_path=profiles.interests_path(),
             email_in_secret=os.environ.get("EMAIL_IN_SECRET") or None,
             email_in_source=os.environ.get("EMAIL_IN_SOURCE") or email_in.DEFAULT_SOURCE,
+            media_signing_key=os.environ.get("MEDIA_SIGNING_KEY") or None,
         )
 
     @property
@@ -332,11 +338,11 @@ _STORIES = text("""
 """)
 
 _IS_PUBLISHED = text("""
-    SELECT 1 FROM episodes WHERE id = :id AND status = 'published'
+    SELECT listener_id FROM episodes WHERE id = :id AND status = 'published'
 """)
 
 _PUBLISHED_DATE = text("""
-    SELECT episode_date FROM episodes WHERE id = :id AND status = 'published'
+    SELECT episode_date, listener_id FROM episodes WHERE id = :id AND status = 'published'
 """)
 
 
@@ -481,7 +487,11 @@ def build_feed(
         _sub(
             item,
             "enclosure",
-            url=config.absolute(episode["audio_url"]),
+            url=config.absolute(
+                signed_media_path(config, "audio", listener_id, episode["id"])
+                if config.media_signing_key
+                else episode["audio_url"]
+            ),
             length=str(length),
             type="audio/mpeg",
         )
@@ -490,7 +500,7 @@ def build_feed(
         _sub(
             item,
             f"{{{PODCAST_NS}}}chapters",
-            url=config.absolute(f"/chapters/{episode['id']}.json"),
+            url=config.absolute(signed_media_path(config, "chapters", listener_id, episode["id"])),
             type=CHAPTERS_TYPE,
         )
 
@@ -671,7 +681,13 @@ def _timestamp(ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
-def player_context(conn: Connection, episode: dict, token: str) -> dict:
+def player_context(
+    conn: Connection,
+    episode: dict,
+    token: str,
+    config: WebConfig | None = None,
+    listener_id: int = PRIMARY,
+) -> dict:
     """What the player shows: the episode's chapters, each story's with its thumb.
 
     Chapters come from :func:`~earbrief.publish.chapters`, as the feed's do, so
@@ -682,6 +698,11 @@ def player_context(conn: Connection, episode: dict, token: str) -> dict:
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
+        "audio_src": (
+            signed_media_path(config, "audio", listener_id, episode["id"])
+            if config is not None and config.media_signing_key
+            else episode["audio_url"]
+        ),
         "duration": _timestamp(episode["duration_ms"]) if episode["duration_ms"] else None,
         "rate_url": _listen_path(episode["id"], token, "/rate"),
         "feedback_url": f"/feedback?{urlencode({'e': episode['id'], 't': token})}",
@@ -843,7 +864,10 @@ def create_app(
         log.warning("ADMIN_TOKEN is unset: /admin will 404")
     if not config.email_in_secret:
         log.warning("EMAIL_IN_SECRET is unset: /email-in will 404")
+    if not config.media_signing_key:
+        log.warning("MEDIA_SIGNING_KEY is unset: audio and chapters URLs are not signed")
 
+    media.install_log_redaction()
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
     app.state.engine = engine or create_engine(database_url(), poolclass=NullPool)
@@ -1012,7 +1036,10 @@ def create_app(
     def listen(request: Request, conn: Conn, listener: Listener, name: str, t: str) -> HTMLResponse:
         episode = _published_episode(conn, _episode_id(name), listener)
         return TEMPLATES.TemplateResponse(
-            request, "player.html", player_context(conn, episode, t), headers=PRIVATE_HEADERS
+            request,
+            "player.html",
+            player_context(conn, episode, t, config, listener),
+            headers=PRIVATE_HEADERS,
         )
 
     @app.post("/listen/{name}/rate", include_in_schema=False, dependencies=feedback_guard)
@@ -1109,13 +1136,23 @@ def create_app(
         )
         return {"raw_item_id": stored.raw_item_id, "inserted": stored.inserted}
 
+    def _signed_ok(owner: int, episode_id: int, request: Request) -> bool:
+        # Unset key: as before, ``s`` ignored. Set: the episode's own listener's
+        # signature or 404, the same 404 as an unknown id (EI-4, EI-8).
+        if not config.media_signing_key:
+            return True
+        return media.signature_ok(
+            config.media_signing_key, owner, episode_id, request.query_params.get("s")
+        )
+
     @app.get("/audio/{name}", include_in_schema=False)
     def audio(name: str, request: Request, conn: Tx) -> FileResponse:
         match = _AUDIO_NAME.fullmatch(name)
         if match is None:
             raise HTTPException(status_code=404)
         episode_id = int(match.group(1))
-        if conn.execute(_IS_PUBLISHED, {"id": episode_id}).first() is None:
+        owner = conn.execute(_IS_PUBLISHED, {"id": episode_id}).scalar_one_or_none()
+        if owner is None or not _signed_ok(owner, episode_id, request):
             raise HTTPException(status_code=404)
         path = PublishConfig(audio_dir=config.audio_dir).episode_path(episode_id)
         if not path.is_file():
@@ -1135,14 +1172,15 @@ def create_app(
         return response
 
     @app.get("/chapters/{name}", include_in_schema=False)
-    def chapters_json(name: str, conn: Conn) -> Response:
+    def chapters_json(name: str, request: Request, conn: Conn) -> Response:
         match = _CHAPTERS_NAME.fullmatch(name)
         if match is None:
             raise HTTPException(status_code=404)
         episode_id = int(match.group(1))
-        episode_date = conn.execute(_PUBLISHED_DATE, {"id": episode_id}).scalar_one_or_none()
-        if episode_date is None:
+        row = conn.execute(_PUBLISHED_DATE, {"id": episode_id}).first()
+        if row is None or not _signed_ok(row.listener_id, episode_id, request):
             raise HTTPException(status_code=404)
+        episode_date = row.episode_date
         return Response(
             json.dumps(build_chapters(conn, episode_id, episode_date), ensure_ascii=False),
             media_type=CHAPTERS_TYPE,

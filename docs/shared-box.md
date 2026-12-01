@@ -36,6 +36,7 @@ uses the new code.
 | `NTFY_TOPIC` | the ntfy topic alerts go to; the name is the secret | you, below |
 | `EMAIL_IN_SECRET` | the email Worker's bearer token, once EAR-B8 ships | EAR-B8 |
 | `DAILY_SPEND_CAP_CENTS` | optional; overrides the default 33 | you, if you decide to |
+| `MEDIA_SIGNING_KEY` | optional; signs audio and chapters URLs so an episode cannot be fetched by guessing its id. Changing it changes every URL. Not in `deploy-box.sh`'s required list. | you; see `docs/checklists/apps-infra/EAR-40.md` |
 
 `deploy-box.sh` refuses to deploy without the first seven. Anything else under
 `/earbrief/` is passed through as an environment variable, but a name that

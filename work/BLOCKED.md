@@ -19,6 +19,13 @@ threshold or score moves, but it tightens corroboration. Please confirm. Also: t
 (New York Post, Pro Football Talk) do not cover the Capitals and Wizards; they stay ESPN-only. A
 follow-up story could look for a DC outlet with a working feed.
 
+### EAR-40: does the shared Caddy log request URIs? (2026-12-01)
+With `MEDIA_SIGNING_KEY` set, audio and chapter URLs carry `?s=<signature>`. The app redacts it from
+its own logs, but if Caddy's access log for earbrief.peterho.dev records full URIs, the signatures
+end up there. If it does, an apps-infra change should drop the query string for `/audio` and
+`/chapters` in that log. Also: `/audio` answers HEAD with 405 (unchanged); some podcast apps send
+HEAD first. Worth a story if you see failed downloads.
+
 ### Permission guard refusals (2026-12-01)
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.

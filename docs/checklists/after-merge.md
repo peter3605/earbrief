@@ -12,6 +12,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## After deploy
 
+- [ ] EAR-40: add `/earbrief/MEDIA_SIGNING_KEY` and redeploy (`docs/checklists/apps-infra/EAR-40.md`). Then: the feed's enclosure URLs end in `?s=…`; the newest episode still plays in Apple Podcasts and on `/listen`; `curl -s -o /dev/null -w '%{http_code}\n' https://earbrief.peterho.dev/audio/<id>.mp3` prints 404, and the same with the feed's `?s=…` appended prints 200.
+
 - [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
 
 ## Later (needs days of data)

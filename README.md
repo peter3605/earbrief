@@ -651,6 +651,20 @@ uv run pytest tests/test_web.py
   are stored only as HMAC-SHA256 under `LISTEN_SALT`. If `LISTEN_SALT` is unset,
   audio is still served but nothing is logged.
   `uv run pytest tests/test_audio_range.py`
+- **Signed media URLs (`MEDIA_SIGNING_KEY`).** Episode ids are sequential, so
+  with the key set `/audio/<id>.mp3` and `/chapters/<id>.json` require
+  `?s=<signature>`, the first 32 hex characters of
+  HMAC-SHA256(key, `media:<listener_id>:<episode_id>`), and answer the same
+  404 as an unknown id otherwise (GET, with or without Range; HEAD is not routed). The feed's
+  enclosure and chapters URLs and the player's audio source carry it; the guid
+  is unchanged. It is independent of the feed token (rotating the token changes
+  no URL), never expires, because podcast apps cache enclosure URLs
+  indefinitely, and one listener's signature never opens another's episode.
+  Rotating the key changes every URL: that is the revocation lever. Unset,
+  nothing is signed and `s` is ignored. The signature is never logged, and
+  uvicorn's access log has it redacted. The demo sample under `/static` is
+  unaffected. Code in `src/earbrief/web/media.py`.
+  `uv run pytest tests/test_media_urls.py`
 - **`python -m earbrief.sessionize [--episode ID]`** collapses those rows into
   one `event='fetch'` row per device and burst: requests grouped by episode,
   IP hash and user-agent hash, a new fetch after 30 minutes of silence, and a
@@ -768,6 +782,7 @@ uv run pytest tests/test_web.py
 | `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
+| `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
