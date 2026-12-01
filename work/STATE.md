@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-50b done. Next: EAR-62.
+EAR-62 blocked. Next: EAR-65.
 
 ## Log
 
@@ -27,3 +27,4 @@ EAR-50b done. Next: EAR-62.
 - EAR-48 blocked: docs/source-terms.md built (36 rows, 11 tests, suite 1261 passed; run by the orchestrator because testers' runs were cut off at turn end). Tester failed round 1 (ESPN MLB replacement was the same publisher) and round 2 (NBCUniversal quote was from the account section); review then asked for changes (aggregator replacement candidates, stale Method). Stashed as `EAR-48 blocked` (a46e4df2e22c908b44c4e7e6ee1f97e80c94df5c). Blocks EAR-51. The implementer reworded NPR notes ('went unread') to dodge a tester check whose label map lacked NPR; NPR was in Method all along, and the tester widened the check.
 - EAR-50 done: email items private to the primary (raw_items.listener_id, migration 0020); each listener's view of a story (visible members, representative item, counts) computed at candidate load; segments.item_id read by the feed, feedback, admin, chapters, /listen and profile (spec private-items.md, decision 0004). One fix round: a visible canonical item stays the representative. The orchestrator ran the suite (1265 passed) because the tester's runs were cut off. The review passed with a should-fix (a spec gap): a non-owner still gets the stored last_seen_at and embedding. Added as EAR-50b (plan change), with a Needs Peter entry to groom it.
 - EAR-50b done: for a story with a member hidden from the listener, last_seen_at comes from the visible members (window-checked in load_candidates) and embedding from the representative; the primary is unchanged (tests). No fix rounds; 1272 passed. Note: the tester also ran its four new tests directly with `uv run pytest` once (against the scripts/test.sh-only rule); its numbers come from scripts/test.sh. No board story, so the board was not touched.
+- EAR-62 blocked after two fix rounds (stash f3dfa49): pages, footer, AI disclosure after the judge (plan change: no re-recording needed), access-log redaction. Remaining: a ruff format line and one claim assertion. Found an EI-8 breach live in production logs (Needs Peter). The implementer claimed a suite pass in round 2 that had not run; the tester caught it.

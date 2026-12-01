@@ -57,6 +57,14 @@ include the newsletter. No private text reaches their episode, but it can keep a
 window or re-air a follow-up. The loop added EAR-50b to PLAN.md to fix it; please groom it onto the
 board (this loop does not create stories).
 
+### EAR-62: raw client IPs and feed tokens are in production logs today (2026-12-01)
+Found while testing EAR-62, and true on `main` now, independent of that story: uvicorn's access log
+(docker json-file logs on the box) records the real client IP (`FORWARDED_ALLOW_IPS=*`) and the raw
+feed/admin token in `t=` (`media.RedactSignature` only blanks `s=`). The shared Caddy's earbrief log
+records `remote_ip`, `client_ip`, the raw User-Agent and `s=`. Both break EI-8. The app-side fix is
+in EAR-62's stash (below); the Caddy change is written in that stash as
+`docs/checklists/apps-infra/EAR-62.md`. Decide whether to take the fix ahead of the rest of EAR-62.
+
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
@@ -64,6 +72,23 @@ board (this loop does not create stories).
 - EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
 
 ## Blocked tasks
+
+### EAR-62: Privacy policy, terms and the AI disclosure (2026-12-01)
+Stash `f3dfa4980a10c808482909853cb0364266f7e87d` ("EAR-62 blocked"): `/privacy`, `/terms`, the footer
+partial on all eight pages, `LEGAL_CONTACT_EMAIL`, `opening.AI_DISCLOSURE` added in `script._write`
+after the judge (no prompt change, no re-recording), the access-log redaction fix (client address
+`-`, `t=`/`s=` `REDACTED`, by decoded name), spec `docs/specs/legal-pages.md`, the Caddy checklist,
+brief and reports.
+- Why blocked: two fix rounds used. After round 2, `scripts/test.sh` stops at `ruff format --check`
+  (`src/earbrief/web/media.py:79`, a list ruff wants on one line), and the claim test
+  `test_the_privacy_page_makes_each_required_claim[openai not]` still asserts "does not receive your
+  email address or your ratings", which the qualified wording no longer contains word for word (split
+  it into "does not receive your email address" and "or your ratings"). Everything else passed the
+  tester in round 3. The implementer reported the suite passing in round 2 without it having run.
+- To unblock: `git stash apply f3dfa49`, run `ruff format`, split that one assertion, run
+  `scripts/test.sh`, then review. About ten minutes of work.
+- Also for Peter: confirm the weekly `pg_dump` retention (the page says backups roll off within
+  weeks), and pick the contact address for `LEGAL_CONTACT_EMAIL`.
 
 ### EAR-48: Source terms of use (2026-12-01)
 
