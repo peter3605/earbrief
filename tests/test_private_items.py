@@ -10,12 +10,16 @@ Spec: ``docs/specs/private-items.md``. Covers:
   chapters, ``/listen`` and the admin page never show the newsletter's title or link.
 - **The primary is unchanged** — candidates equal the stored columns, with and without email
   items, and the segment records the canonical item; old segments with no ``item_id`` still show it.
+- **Recency and vector** (EAR-50b) — another listener's `last_seen_at` and embedding come from
+  the items they can see: a newsletter does not keep a story in their window, bring back a
+  follow-up they heard, or lend them its vector.
 - **Same date, same result** (EI-6), and the 0020 migration over existing rows.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import importlib.util
 import json
 from pathlib import Path
@@ -42,7 +46,7 @@ from test_multi_listener import (
     web_config,
 )
 from test_script import CONFIG as SCRIPT_CONFIG
-from test_script import DAY, Items, answer
+from test_script import DAY, NOON, Items, answer
 from test_web import published
 
 __all__ = ["service_env", "web_config"]
@@ -486,3 +490,201 @@ async def test_running_another_listeners_date_twice_writes_the_same_items(
     ).scalar_one()
     assert results[0] == results[1]
     assert [r[2] for r in results[0] if r[0] == "story"] == [feed_item]
+
+
+# ── Recency and vector from visible items (EAR-50b) ─────────────────────────
+
+
+def feed_item_published(conn: Connection, published_at: dt.datetime) -> None:
+    """Move the feed item's time, leaving the stored story's ``last_seen_at`` as clustered."""
+    conn.execute(
+        text("""
+            UPDATE raw_items SET published_at = :t
+            WHERE source_id IN (SELECT id FROM sources WHERE kind <> 'email')
+        """),
+        {"t": published_at},
+    )
+
+
+def test_a_newsletter_does_not_keep_an_old_story_in_another_listeners_window(
+    conn: Connection, new_source: NewSource
+) -> None:
+    story = story_with_newsletter(conn, new_source)
+    feed_item_published(conn, NOON - dt.timedelta(days=3))
+    guest = create(conn, "guest").id
+
+    assert [p.story_id for p in load_candidates(conn, DAY)] == [story]
+    assert load_candidates(conn, DAY, listener_id=guest) == []
+    # load_stories does not filter by window, but it reports the visible recency.
+    (theirs,) = load_stories(conn, {story}, DAY, listener_id=guest)
+    assert theirs.last_seen_at == NOON - dt.timedelta(days=3)
+    (mine,) = load_stories(conn, {story}, DAY)
+    assert mine.last_seen_at == NOON
+
+
+def test_a_newsletter_only_update_does_not_bring_back_a_follow_up_they_heard(
+    conn: Connection, new_source: NewSource
+) -> None:
+    story = story_with_newsletter(conn, new_source)
+    # Only that it has a parent matters to eligibility: a follow-up.
+    conn.execute(text("UPDATE stories SET parent_story_id = id WHERE id = :s"), {"s": story})
+    yesterday = DAY - dt.timedelta(days=1)
+    feed_item_published(conn, NOON - dt.timedelta(days=1))
+    guest = create(conn, "guest").id
+    heard = conn.execute(
+        text("""
+            INSERT INTO episodes (listener_id, episode_date, status)
+            VALUES (:l, :d, 'published') RETURNING id
+        """),
+        {"l": guest, "d": yesterday},
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO segments (episode_id, story_id, kind, position, script_text)
+            VALUES (:e, :s, 'story', 1, 'heard')
+        """),
+        {"e": heard, "s": story},
+    )
+    primary_heard = conn.execute(
+        text("INSERT INTO episodes (episode_date, status) VALUES (:d, 'published') RETURNING id"),
+        {"d": yesterday},
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO segments (episode_id, story_id, kind, position, script_text)
+            VALUES (:e, :s, 'story', 1, 'heard')
+        """),
+        {"e": primary_heard, "s": story},
+    )
+
+    (mine,) = [p for p in load_candidates(conn, DAY) if p.story_id == story]
+    (theirs,) = [p for p in load_candidates(conn, DAY, listener_id=guest) if p.story_id == story]
+    _, mine_why = partition([mine], DAY)
+    _, theirs_why = partition([theirs], DAY)
+
+    # The primary's newsletter is new reporting after the episode: an update, so it may air.
+    assert mine.last_seen_at == NOON and mine_why == {}
+    # The guest sees only yesterday's feed item: no new reporting, so it was recently aired.
+    assert theirs.last_seen_at == NOON - dt.timedelta(days=1)
+    assert theirs_why == {story: "recently_aired"}
+
+
+def test_another_listener_gets_the_visible_representatives_embedding(
+    conn: Connection, new_source: NewSource
+) -> None:
+    story = story_with_newsletter(conn, new_source)
+    conn.execute(
+        text("""
+            UPDATE items SET embedding = (SELECT array_agg(CASE WHEN g = 3 THEN 1.0 ELSE 0.0 END
+                                                           ORDER BY g)::real[]::vector
+                                          FROM generate_series(1, 1536) g)
+            WHERE title = :t
+        """),
+        {"t": FEED_TITLE},
+    )
+    guest = create(conn, "guest").id  # the feed item's vector now differs from the story's
+    feed_vector = conn.execute(
+        text("SELECT embedding::real[] FROM items WHERE title = :t"), {"t": FEED_TITLE}
+    ).scalar_one()
+    stored = conn.execute(
+        text("SELECT embedding::real[] FROM stories WHERE id = :s"), {"s": story}
+    ).scalar_one()
+
+    (mine,) = load_candidates(conn, DAY)
+    (theirs,) = load_candidates(conn, DAY, listener_id=guest)
+    (theirs_by_id,) = load_stories(conn, {story}, DAY, listener_id=guest)
+
+    assert list(theirs.embedding) == list(feed_vector) == list(theirs_by_id.embedding)
+    assert list(mine.embedding) == list(stored)
+    assert list(theirs.embedding) != list(mine.embedding)
+
+
+# ── EAR-50b, tester's additions ─────────────────────────────────────────────
+
+
+def test_the_primarys_recency_and_vector_equal_the_stored_columns(
+    conn: Connection, new_source: NewSource
+) -> None:
+    """With email items in the pool, the primary keeps every story's stored values, and so does a
+    guest for each story with nothing hidden from them."""
+    feed, letter = make(conn, new_source)
+    feed.add("Feed alone", axis=1, published_at=NOON - dt.timedelta(hours=20))
+    feed.add("Feed corroborated", axis=9, published_at=NOON - dt.timedelta(days=3))
+    letter.add("Letter corroborating", axis=9)
+    letter.add("Letter alone", axis=10)
+    forwarded(conn)
+    cluster(conn, episode_date=DAY)
+    # Age the corroborated story's feed item after clustering, as in the window test.
+    conn.execute(
+        text("UPDATE raw_items r SET published_at = :t FROM items i "
+             "WHERE i.raw_item_id = r.id AND i.title = 'Feed corroborated'"),
+        {"t": NOON - dt.timedelta(days=3)},
+    )  # fmt: skip
+    guest = create(conn, "guest").id
+    stored = {
+        r[0]: (r[1], list(r[2]))
+        for r in conn.execute(text("SELECT id, last_seen_at, embedding::real[] FROM stories"))
+    }
+    feed_only = conn.execute(
+        text("SELECT si.story_id FROM story_items si JOIN items i ON i.id = si.item_id "
+             "WHERE i.title = 'Feed alone'")
+    ).scalar_one()  # fmt: skip
+
+    mine = {p.story_id: (p.last_seen_at, list(p.embedding)) for p in load_candidates(conn, DAY)}
+    theirs = {
+        p.story_id: (p.last_seen_at, list(p.embedding))
+        for p in load_candidates(conn, DAY, listener_id=guest)
+    }
+
+    assert mine == stored and len(mine) == 3
+    # The guest has only the feed-only story: one story is newsletter-only, one is out of window.
+    assert theirs == {feed_only: stored[feed_only]}
+
+
+@pytest.mark.parametrize(
+    ("offset", "kept"),
+    [(dt.timedelta(), True), (-dt.timedelta(microseconds=1), False)],
+)
+def test_a_story_whose_visible_recency_is_the_window_start_stays_in(
+    conn: Connection, new_source: NewSource, offset: dt.timedelta, kept: bool
+) -> None:
+    story = story_with_newsletter(conn, new_source)
+    start = dt.datetime.combine(DAY - dt.timedelta(days=1), dt.time(), dt.UTC)
+    feed_item_published(conn, start + offset)
+    guest = create(conn, "guest").id
+
+    theirs = load_candidates(conn, DAY, listener_id=guest)
+
+    assert [p.story_id for p in theirs] == ([story] if kept else [])
+    if kept:
+        assert theirs[0].last_seen_at == start
+
+
+def test_another_listeners_candidates_only_drop_out_and_never_get_newer(
+    conn: Connection, new_source: NewSource
+) -> None:
+    """EI-1: over a mixed pool, the guest's stories are a subset of the primary's, and each one's
+    recency is never later than the primary's; the same date twice gives the same (EI-6)."""
+    feed, letter = make(conn, new_source)
+    ages = [dt.timedelta(hours=h) for h in (0, 6, 20, 30, 40, 50, 80)]
+    for n, age in enumerate(ages, start=1):
+        feed.add(f"Feed {n}", axis=n, published_at=NOON - age, importance=1 + n % 4)
+        if n % 2:
+            letter.add(f"Letter {n}", axis=n, importance=5)
+    forwarded(conn)
+    cluster(conn, episode_date=DAY)
+    conn.execute(
+        text("UPDATE raw_items r SET published_at = :t FROM sources s "
+             "WHERE s.id = r.source_id AND s.kind <> 'email' AND r.published_at = :was"),
+        {"t": NOON - dt.timedelta(days=4), "was": NOON - dt.timedelta(hours=6)},
+    )  # fmt: skip
+    guest = create(conn, "guest").id
+
+    mine = {p.story_id: p for p in load_candidates(conn, DAY)}
+    theirs = load_candidates(conn, DAY, listener_id=guest)
+
+    assert {p.story_id for p in theirs} < set(mine)
+    for p in theirs:
+        assert p.last_seen_at <= mine[p.story_id].last_seen_at
+        assert p.last_seen_at >= dt.datetime.combine(DAY - dt.timedelta(days=1), dt.time(), dt.UTC)
+    assert load_candidates(conn, DAY, listener_id=guest) == theirs

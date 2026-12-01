@@ -39,11 +39,17 @@ Computed in the candidate load (`script.load_candidates`, `script.load_stories`)
   `cluster.independent_source_count` and `cluster.publisher_aliases` (decision 0001), and the
   highest visible source trust (the sources' current `trust_score`, which can differ from the
   stored value after a config change).
+- **`last_seen_at`** (EAR-50b): the latest `seen_at` over the visible members. `load_candidates`
+  leaves out a story whose visible `last_seen_at` falls before the window's start. The stored value
+  is never lower, so stories can only drop out, and the owner's are unchanged.
+- **`embedding`** (EAR-50b): the representative item's vector.
 - **Order:** as today, best first by the representative's importance.
 - The candidate carries the representative's item id (e.g. `Pick.item_id`).
 
 For L = the owner (today: the primary), visible members are all members, so every value equals
-today's: a test proves the primary's candidates are unchanged.
+today's: a test proves the primary's candidates are unchanged. As built, the per-listener values
+are computed only for a story with a member hidden from L; every other story keeps its stored
+values (including `last_seen_at` and `embedding`).
 
 ## After selection
 - `_write` stores the representative item id in `segments.item_id` for every story segment.
@@ -56,11 +62,6 @@ today's: a test proves the primary's candidates are unchanged.
   (`candidates.py` `_SELECT_DAY`, Peter-only; it keeps showing the stored, all-member counts).
 
 ## Not covered
-- **Known gap (EAR-50b):** a non-owner's candidate still takes the story's stored, all-member
-  `last_seen_at` and `embedding`. So a private item can keep a story in their 48-hour window, raise
-  its recency, re-air a follow-up they heard, and shape similarity scores. It cannot put private
-  text in their episode. EAR-50b: `last_seen_at` = the latest over visible members (the window is
-  checked against it), `embedding` = the representative item's (work/reports/EAR-50-review.md).
 - More than one email-in owner, forwarder mapping, per-listener email addresses (with accounts).
 - Grounding needs nothing new: it checks a segment against its candidate's fields, which are the
   representative's.

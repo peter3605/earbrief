@@ -606,7 +606,7 @@ def load_candidates(
             "rated_before": rated_before,
         },
     ).mappings()
-    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id)
+    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
 
 
 # A story's members that listener ``:listener`` may hear: shared items and their own.
@@ -614,7 +614,7 @@ _VISIBLE_MEMBERS = text("""
     SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
            s.trust_score AS trust, length(i.summary) AS summary_length,
-           COALESCE(r.published_at, r.fetched_at) AS seen_at
+           COALESCE(r.published_at, r.fetched_at) AS seen_at, i.embedding::real[] AS embedding
     FROM story_items si
     JOIN items i ON i.id = si.item_id
     JOIN raw_items r ON r.id = i.raw_item_id
@@ -633,11 +633,17 @@ _HAS_HIDDEN_MEMBER = text("""
 
 _ITEM_FIELDS = (
     "item_id", "title", "summary", "entities", "claim_type", "cites_source", "importance",
-    "topics", "source", "source_topic",
+    "topics", "source", "source_topic", "embedding",
 )  # fmt: skip
 
 
-def _as_listener_sees(conn: Connection, rows: list[dict[str, Any]], listener_id: int) -> list[Pick]:
+def _as_listener_sees(
+    conn: Connection,
+    rows: list[dict[str, Any]],
+    listener_id: int,
+    *,
+    window_start: dt.datetime | None = None,
+) -> list[Pick]:
     """Candidate rows as the listener sees each story (EAR-50, docs/specs/private-items.md).
 
     A story with every member visible keeps its stored values, so the owner of the private
@@ -646,6 +652,12 @@ def _as_listener_sees(conn: Connection, rows: list[dict[str, Any]], listener_id:
     supplies the text, and the outlet count and top trust count only what they can see. A story
     with no visible member is not a candidate. Cluster's own rules do the counting, so there is
     one rule (decisions 0001, 0004).
+
+    Recency and the vector are theirs too (EAR-50b): ``last_seen_at`` is the latest visible
+    member's, and a story whose visible ``last_seen_at`` is before ``window_start`` is left out,
+    so a private newsletter cannot keep a story in another listener's window, raise its recency
+    or bring back a follow-up they heard. The stored values are never lower, so stories can
+    only drop out. ``window_start`` None (``load_stories``) applies no window.
     """
     from earbrief import cluster  # cluster imports this module for ``window``
 
@@ -688,7 +700,10 @@ def _as_listener_sees(conn: Connection, rows: list[dict[str, Any]], listener_id:
                 **{k: rep[k] for k in _ITEM_FIELDS},
                 "independent_source_count": cluster.independent_source_count(found, aliases),
                 "max_trust": max(m.trust for m in found),
+                "last_seen_at": max(m.seen_at for m in found),
             }
+            if window_start is not None and row["last_seen_at"] < window_start:
+                continue
         seen.append(row)
     # The query's order, on the representative's importance: unchanged where it is canonical.
     seen.sort(key=lambda r: (r["importance"], r["last_seen_at"], r["story_id"]), reverse=True)

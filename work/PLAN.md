@@ -43,7 +43,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | | blocked |
 | EAR-48 | Compile each allowlisted source's terms of use for its feed | | blocked |
 | EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | done |
-| EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | todo |
+| EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
 | EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | todo |
 | EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | todo |
 | EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | todo |

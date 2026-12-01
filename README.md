@@ -255,8 +255,10 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
   primary's address can). For any other listener such an item is never heard, never
   shown and never counted toward a story's sources or trust: their episodes read a
   story from the best item they can see, and `segments.item_id` records which, so
-  show notes, chapters and the player never fall back to a newsletter. The primary's
-  episodes are unchanged (docs/specs/private-items.md).
+  show notes, chapters and the player never fall back to a newsletter. The story's
+  recency and vector come from those items too, so a newsletter cannot keep an old story
+  in another listener's 48-hour window or bring back a follow-up they already heard.
+  The primary's episodes are unchanged (docs/specs/private-items.md).
 
 ```sh
 uv run pytest tests/test_private_items.py     # who can hear a forwarded item
