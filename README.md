@@ -250,8 +250,16 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
 - **One row per newsletter, not per story.** Everything lands under one source
   at newsletter trust (0.70), so one of its stories runs only when another
   source corroborates it (the single-source rule).
+- **Forwarded items are private to the primary listener.** `raw_items.listener_id`
+  is set on every email item (nothing records who forwarded it yet, and only the
+  primary's address can). For any other listener such an item is never heard, never
+  shown and never counted toward a story's sources or trust: their episodes read a
+  story from the best item they can see, and `segments.item_id` records which, so
+  show notes, chapters and the player never fall back to a newsletter. The primary's
+  episodes are unchanged (docs/specs/private-items.md).
 
 ```sh
+uv run pytest tests/test_private_items.py     # who can hear a forwarded item
 uv run pytest tests/test_email_in.py          # parsing and the webhook, on saved messages
 (cd email-worker && node --test)              # the Worker
 ```

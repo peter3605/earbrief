@@ -331,7 +331,7 @@ _STORIES = text("""
     SELECT s.episode_id, i.title, r.url
     FROM segments s
     JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = st.canonical_item_id
+    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
     WHERE s.episode_id = ANY(:ids) AND s.kind = 'story'
     ORDER BY s.episode_id, s.position
@@ -356,7 +356,7 @@ _SEGMENT_STORIES = text("""
     SELECT s.position, i.title, r.url
     FROM segments s
     JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = st.canonical_item_id
+    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
     WHERE s.episode_id = :id AND s.kind = 'story'
     ORDER BY s.position
@@ -371,7 +371,7 @@ _RATED_SEGMENTS = text("""
     SELECT s.id, s.position, i.title, r.url, g.rating
     FROM segments s
     JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = st.canonical_item_id
+    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
     LEFT JOIN segment_ratings g ON g.segment_id = s.id
     WHERE s.episode_id = :id AND s.kind = 'story'

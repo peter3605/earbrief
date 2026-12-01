@@ -365,10 +365,11 @@ _SELECT_SOURCES = text("""
 # an update. raw_items is append-only — there is no UPDATE path here on purpose.
 _INSERT_RAW_ITEM = text("""
     INSERT INTO raw_items
-        (source_id, external_id, url, raw_title, raw_body, author, published_at, content_hash)
+        (source_id, external_id, url, raw_title, raw_body, author, published_at, content_hash,
+         listener_id)
     VALUES
         (:source_id, :external_id, :url, :raw_title, :raw_body, :author, :published_at,
-         :content_hash)
+         :content_hash, :listener_id)
     ON CONFLICT (source_id, external_id) DO NOTHING
     RETURNING id
 """)
@@ -399,12 +400,16 @@ def load_fetchable_sources(conn: Connection) -> list[Source]:
     return [Source(**row) for row in rows]
 
 
-def _store_items(conn: Connection, source_id: int, items: Sequence[FeedItem]) -> int:
+def _store_items(
+    conn: Connection, source_id: int, items: Sequence[FeedItem], *, listener_id: int | None = None
+) -> int:
     """Insert what is new and return how many rows that was.
 
     One statement per item, each reporting whether it landed. About 150 items a
     night makes the round-trips irrelevant, and an exact count is the only
     honest way to assert that a second run inserted nothing.
+
+    ``listener_id`` makes the items private to that listener (EAR-50); feeds leave it NULL.
     """
     inserted = 0
     for item in items:
@@ -419,6 +424,7 @@ def _store_items(conn: Connection, source_id: int, items: Sequence[FeedItem]) ->
                 "author": item.author,
                 "published_at": item.published_at,
                 "content_hash": item.content_hash,
+                "listener_id": listener_id,
             },
         ).scalar()
         if row is not None:

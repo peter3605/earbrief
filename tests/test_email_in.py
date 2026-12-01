@@ -242,6 +242,15 @@ def test_a_posted_newsletter_lands_as_a_raw_item_under_the_email_source(
     assert row["content_hash"] == expected.content_hash
 
 
+def test_a_posted_newsletter_is_private_to_the_primary_listener(
+    client: TestClient, conn: Connection, email_source: int
+) -> None:
+    """EAR-50: forwarded mail is the primary listener's (listener 1) and no one else's."""
+    assert post(client, eml("autoforward.eml")).status_code == 200
+
+    assert conn.execute(text("SELECT listener_id FROM raw_items")).scalar_one() == 1
+
+
 def test_every_fixture_lands(client: TestClient, conn: Connection, email_source: int) -> None:
     for name in ("autoforward.eml", "gmail_forward.eml", "html_only.eml"):
         assert post(client, eml(name)).status_code == 200, name

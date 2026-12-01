@@ -187,7 +187,7 @@ _SEGMENTS = text("""
     SELECT s.id, s.position, s.kind, s.audio_url, s.start_ms, s.end_ms, i.title
     FROM segments s
     LEFT JOIN stories st ON st.id = s.story_id
-    LEFT JOIN items i ON i.id = st.canonical_item_id
+    LEFT JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
     WHERE s.episode_id = :episode_id
     ORDER BY s.position
 """)

@@ -270,7 +270,8 @@ class ScriptConfig:
 class Pick(Candidate):
     """A candidate story, with what the prompt needs.
 
-    The text fields are those of the story's canonical item.
+    The text fields are those of the story's representative item: the canonical item,
+    or for a listener who cannot see it, the best item they can (EAR-50).
     """
 
     title: str
@@ -279,6 +280,9 @@ class Pick(Candidate):
     #: The spoken label for the story's section, from its source's first topic
     #: (:mod:`earbrief.sections`). Keyword-only so tests can build a Pick without one.
     section: str = field(default=section_map.FALLBACK_SECTION, kw_only=True)
+    #: The representative item's id, which ``segments.item_id`` records. Keyword-only
+    #: and optional so tests can build a Pick without one.
+    item_id: int | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -517,7 +521,7 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # ``last_aired_on`` is the listener's own: a story another listener heard
 # yesterday is still news to this one. ``follow_up`` is the listener's own too (EI-4).
 _CANDIDATE_COLUMNS = """
-    SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
+    SELECT st.id AS story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
            s.name AS source, s.topics[1] AS source_topic,
            st.independent_source_count, st.max_trust, st.parent_story_id, st.last_seen_at,
@@ -570,9 +574,9 @@ _UPSERT_EPISODE = text("""
 
 _INSERT_SEGMENT = text("""
     INSERT INTO segments (episode_id, story_id, kind, position, script_text, est_seconds,
-                          predicted_score, was_exploration)
+                          predicted_score, was_exploration, item_id)
     VALUES (:episode_id, :story_id, :kind, :position, :script_text, :est_seconds,
-            :predicted_score, :was_exploration)
+            :predicted_score, :was_exploration, :item_id)
 """)
 
 
@@ -602,7 +606,93 @@ def load_candidates(
             "rated_before": rated_before,
         },
     ).mappings()
-    return [_pick(row) for row in rows]
+    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id)
+
+
+# A story's members that listener ``:listener`` may hear: shared items and their own.
+_VISIBLE_MEMBERS = text("""
+    SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
+           i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
+           s.trust_score AS trust, length(i.summary) AS summary_length,
+           COALESCE(r.published_at, r.fetched_at) AS seen_at
+    FROM story_items si
+    JOIN items i ON i.id = si.item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    JOIN sources s ON s.id = r.source_id
+    WHERE si.story_id = ANY(:ids) AND (r.listener_id IS NULL OR r.listener_id = :listener)
+""")
+
+# Of these stories, the ones with a member private to someone else.
+_HAS_HIDDEN_MEMBER = text("""
+    SELECT DISTINCT si.story_id
+    FROM story_items si
+    JOIN items i ON i.id = si.item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    WHERE si.story_id = ANY(:ids) AND r.listener_id IS NOT NULL AND r.listener_id <> :listener
+""")
+
+_ITEM_FIELDS = (
+    "item_id", "title", "summary", "entities", "claim_type", "cites_source", "importance",
+    "topics", "source", "source_topic",
+)  # fmt: skip
+
+
+def _as_listener_sees(conn: Connection, rows: list[dict[str, Any]], listener_id: int) -> list[Pick]:
+    """Candidate rows as the listener sees each story (EAR-50, docs/specs/private-items.md).
+
+    A story with every member visible keeps its stored values, so the owner of the private
+    items (today the primary listener) sees exactly what it always did. A story with a member
+    private to someone else is recomputed over the visible members: their representative item
+    supplies the text, and the outlet count and top trust count only what they can see. A story
+    with no visible member is not a candidate. Cluster's own rules do the counting, so there is
+    one rule (decisions 0001, 0004).
+    """
+    from earbrief import cluster  # cluster imports this module for ``window``
+
+    ids = [row["story_id"] for row in rows]
+    hidden = (
+        set(conn.execute(_HAS_HIDDEN_MEMBER, {"ids": ids, "listener": listener_id}).scalars())
+        if ids
+        else set()
+    )
+    visible: dict[int, list[Mapping[str, Any]]] = {}
+    if hidden:
+        for member in conn.execute(
+            _VISIBLE_MEMBERS, {"ids": sorted(hidden), "listener": listener_id}
+        ).mappings():
+            visible.setdefault(member["story_id"], []).append(member)
+    aliases = cluster.publisher_aliases(conn) if hidden else {}
+
+    seen: list[dict[str, Any]] = []
+    for row in rows:
+        if row["story_id"] in hidden:
+            members = visible.get(row["story_id"], [])
+            if not members:
+                continue
+            found = [
+                cluster.Member(
+                    m["item_id"], m["source"], m["trust"], m["summary_length"],
+                    m["cites_source"], m["seen_at"],
+                )
+                for m in members
+            ]  # fmt: skip
+            # The stored canonical item stays the representative when they can see it.
+            rep_id = (
+                row["item_id"]
+                if any(m["item_id"] == row["item_id"] for m in members)
+                else cluster.canonical(found).item_id
+            )
+            rep = next(m for m in members if m["item_id"] == rep_id)
+            row = {
+                **row,
+                **{k: rep[k] for k in _ITEM_FIELDS},
+                "independent_source_count": cluster.independent_source_count(found, aliases),
+                "max_trust": max(m.trust for m in found),
+            }
+        seen.append(row)
+    # The query's order, on the representative's importance: unchanged where it is canonical.
+    seen.sort(key=lambda r: (r["importance"], r["last_seen_at"], r["story_id"]), reverse=True)
+    return [_pick(row) for row in seen]
 
 
 def _pick(row: Mapping[str, Any]) -> Pick:
@@ -636,7 +726,7 @@ def load_stories(
             "rated_before": rated_before,
         },
     ).mappings()
-    return [_pick(row) for row in rows]
+    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id)
 
 
 def label(section: str, text: str) -> str:
@@ -653,6 +743,7 @@ def _write(
     local: LocalSegment | None = None,
     explored: Collection[int] = (),
     sections: Mapping[int, str] | None = None,
+    items: Mapping[int, int | None] | None = None,
 ) -> int:
     """Write the episode's segments.
 
@@ -661,6 +752,7 @@ def _write(
     toward no word limit (EAR-43). The open, local segment and sign-off get none.
     """
     sections = sections or {}
+    items = items or {}
     rows: list[dict[str, Any]] = [
         {"story_id": None, "kind": "open", "script_text": draft.open,
          "est_seconds": spoken_seconds(draft.open), "predicted_score": None,
@@ -675,7 +767,7 @@ def _write(
             {"story_id": s.story_id, "kind": "story",
              "script_text": label(sections.get(s.story_id, section_map.FALLBACK_SECTION), s.text),
              "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id],
-             "was_exploration": s.story_id in explored}
+             "was_exploration": s.story_id in explored, "item_id": items.get(s.story_id)}
             for s in draft.segments
         ),
         {"story_id": None, "kind": "signoff", "script_text": draft.signoff,
@@ -684,7 +776,10 @@ def _write(
     ]  # fmt: skip
     conn.execute(text("DELETE FROM segments WHERE episode_id = :id"), {"id": episode_id})
     for position, row in enumerate(rows):
-        conn.execute(_INSERT_SEGMENT, {"episode_id": episode_id, "position": position, **row})
+        conn.execute(
+            _INSERT_SEGMENT,
+            {"episode_id": episode_id, "position": position, "item_id": None, **row},
+        )
     conn.execute(
         text("""
             UPDATE episodes
@@ -915,6 +1010,7 @@ async def script(
         local,
         explored,
         {c.story_id: c.section for c in candidates},
+        {c.story_id: c.item_id for c in candidates},
     )
     _log_candidates(
         conn, listener_id, episode_date, episode_id, candidates_in=candidates,

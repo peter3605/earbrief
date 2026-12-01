@@ -519,7 +519,7 @@ _RATINGS = text("""
     JOIN segments s ON s.id = g.segment_id AND s.kind = 'story'
     JOIN episodes e ON e.id = s.episode_id AND e.listener_id = :listener
     JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = st.canonical_item_id
+    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
     ORDER BY g.segment_id
 """)
 

@@ -1,0 +1,66 @@
+# Private items: forwarded newsletters belong to one listener
+
+Story: EAR-50. Decision: `docs/decisions/0004-private-items.md`.
+
+## Terms
+- A **private item** is a `raw_items` row with `listener_id` set: only that listener may hear it
+  or have it counted. A **shared item** has `listener_id` NULL (every feed item, today and after).
+- An item is **visible to listener L** when it is shared or private to L.
+
+## Schema (migration 0020)
+- `raw_items.listener_id bigint NULL REFERENCES listeners(id)`. Backfill: every existing row whose
+  source has `kind = 'email'` gets `listener_id = 1`. Index on `listener_id` where not null.
+- `segments.item_id bigint NULL REFERENCES items(id)`: the item a story segment was written from.
+  Existing rows stay NULL, which means "the story's canonical item" (all existing segments are
+  listener 1's, so this is exactly today's behaviour).
+- Downgrade drops both columns.
+
+## Where private items come from
+- `email_in.store` sets `listener_id` on the row it inserts. The owner is the primary listener
+  (`listeners.PRIMARY`): nothing records who forwarded a message yet, and at launch only Peter's
+  address can forward (the Cloudflare worker's `ALLOWED_SENDERS`). Mapping a forwarder's address to
+  a listener comes with accounts; until then every email item is the primary's. No new setting.
+- Feed ingest never sets it.
+
+## Clustering is unchanged
+Email items still join shared clusters. `stories.independent_source_count`, `max_trust` and
+`canonical_item_id` keep their meaning: computed over all members. They are the primary listener's
+view while only the primary owns private items, and nothing a non-owner sees may read them.
+
+## A story as listener L sees it
+Computed in the candidate load (`script.load_candidates`, `script.load_stories`), for every story:
+- **Visible members:** the story's items visible to L. A story with no visible member is not a
+  candidate for L at all.
+- **Representative item:** the canonical item if visible to L; else the visible member that
+  `cluster.canonical` would choose among the visible members (highest trust, longest summary,
+  lowest id). Every per-item field of the candidate (`title`, `summary`, `entities`, `claim_type`,
+  `cites_source`, `importance`, `topics`, `source`, the section's topic) comes from it.
+- **`independent_source_count` and `max_trust`:** computed over the visible members only, with
+  `cluster.independent_source_count` and `cluster.publisher_aliases` (decision 0001), and the
+  highest visible source trust (the sources' current `trust_score`, which can differ from the
+  stored value after a config change).
+- **Order:** as today, best first by the representative's importance.
+- The candidate carries the representative's item id (e.g. `Pick.item_id`).
+
+For L = the owner (today: the primary), visible members are all members, so every value equals
+today's: a test proves the primary's candidates are unchanged.
+
+## After selection
+- `_write` stores the representative item id in `segments.item_id` for every story segment.
+- Everything that shows or learns from a listener's segment reads the segment's item,
+  `COALESCE(g.item_id, st.canonical_item_id)`, not the story's canonical item: feed show notes
+  (`web/app.py` `_STORIES`), the feedback page (`_RATED_SEGMENTS`), the admin page
+  (`_SEGMENT_STORIES`), chapters and `/listen` (`publish.py` `_SEGMENTS`), and the profile's
+  ratings (`profile.py` `_RATINGS`).
+- Not changed: `preferences._KNOWN_TOPICS` (topic names only) and admin `why`
+  (`candidates.py` `_SELECT_DAY`, Peter-only; it keeps showing the stored, all-member counts).
+
+## Not covered
+- **Known gap (EAR-50b):** a non-owner's candidate still takes the story's stored, all-member
+  `last_seen_at` and `embedding`. So a private item can keep a story in their 48-hour window, raise
+  its recency, re-air a follow-up they heard, and shape similarity scores. It cannot put private
+  text in their episode. EAR-50b: `last_seen_at` = the latest over visible members (the window is
+  checked against it), `embedding` = the representative item's (work/reports/EAR-50-review.md).
+- More than one email-in owner, forwarder mapping, per-listener email addresses (with accounts).
+- Grounding needs nothing new: it checks a segment against its candidate's fields, which are the
+  representative's.

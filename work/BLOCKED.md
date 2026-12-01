@@ -49,6 +49,14 @@ code speaks the labels (a prompt change: re-record replies). Please groom it if 
 - Also in §18: `LISTENER_CONCURRENCY` defaults to 1, today's behaviour, and the box sets 2. PLAN said
   the default would be 2 "unless EAR-46 decides otherwise"; EI-11 decided it.
 
+### EAR-50b: a follow-up split from EAR-50's review (2026-12-01)
+
+EAR-50 passed review with one should-fix that was a gap in the orchestrator's spec: for a listener
+who doesn't own a forwarded newsletter, the story's recency (`last_seen_at`) and vector still
+include the newsletter. No private text reaches their episode, but it can keep a story in their
+window or re-air a follow-up. The loop added EAR-50b to PLAN.md to fix it; please groom it onto the
+board (this loop does not create stories).
+
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
