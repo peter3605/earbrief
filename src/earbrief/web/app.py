@@ -404,18 +404,29 @@ def _sub(parent: ET.Element, tag: str, value: str | None = None, **attrs: str) -
     return element
 
 
-def _description(stories: list[tuple[str, str]]) -> str:
+def _description(stories: list[tuple[str, str]], links: list[tuple[str, str]] | None = None) -> str:
     # Plain HTML in the item description; ElementTree escapes it, which is
     # the RSS 2.0 way to carry markup (equivalent to CDATA for readers).
+    # ``links`` (label, absolute URL) open the notes: the feedback page and the
+    # player, so a listener in a podcast app can reach the thumbs (EAR-37).
     lines = [
+        f'<a href="{escape(url, quote=True)}">{escape(label)}</a>' for label, url in links or []
+    ]
+    lines += [
         f'{n}. {escape(title)} — <a href="{escape(url, quote=True)}">source</a>'
         for n, (title, url) in enumerate(stories, start=1)
     ]
     return "<br/>\n".join(lines) or "Today's briefing."
 
 
-def build_feed(conn: Connection, config: WebConfig, *, listener_id: int = PRIMARY) -> bytes:
-    """The RSS document for every one of ``listener_id``'s published episodes with audio on disk."""
+def build_feed(
+    conn: Connection, config: WebConfig, *, listener_id: int = PRIMARY, token: str | None = None
+) -> bytes:
+    """The RSS document for every one of ``listener_id``'s published episodes with audio on disk.
+
+    ``token`` is the one the request carried; the notes' feedback and player links reuse it, so
+    each listener's feed (and a rotated token in its grace period) links with its own (EAR-37).
+    """
     episodes = (
         conn.execute(_PUBLISHED, {"listener": listener_id, "limit": FEED_LIMIT}).mappings().all()
     )
@@ -450,7 +461,18 @@ def build_feed(conn: Connection, config: WebConfig, *, listener_id: int = PRIMAR
 
         item = _sub(channel, "item")
         _sub(item, "title", episode_title(episode["episode_date"]))
-        _sub(item, "description", _description(stories.get(episode["id"], [])))
+        links = (
+            [
+                (
+                    "Rate this episode",
+                    config.absolute(f"/feedback?{urlencode({'e': episode['id'], 't': token})}"),
+                ),
+                ("Play in the browser", config.absolute(_listen_path(episode["id"], token))),
+            ]
+            if token
+            else None
+        )
+        _sub(item, "description", _description(stories.get(episode["id"], []), links))
         _sub(item, "guid", f"earbrief-episode-{episode['id']}", isPermaLink="false")
         published_at = episode["published_at"] or dt.datetime.combine(
             episode["episode_date"], dt.time(), tzinfo=dt.UTC
@@ -870,7 +892,9 @@ def create_app(
     @app.get("/feed.xml", include_in_schema=False, dependencies=feed_guard)
     def feed(request: Request, conn: Conn) -> Response:
         return Response(
-            build_feed(conn, config, listener_id=request.state.listener_id),
+            build_feed(
+                conn, config, listener_id=request.state.listener_id, token=request.query_params["t"]
+            ),
             media_type="application/rss+xml; charset=utf-8",
             headers={"Cache-Control": "private, max-age=300"},
         )

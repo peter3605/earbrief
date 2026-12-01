@@ -559,7 +559,14 @@ uv run pytest tests/test_web.py
   `itunes:block`. It lists the latest 50 published episodes. Each item's
   enclosure is `PUBLIC_BASE_URL` + `audio_url`, its length is the file's size
   on disk, and `itunes:duration` comes from `duration_ms`. A published episode
-  whose file is missing is left out and logged.
+  whose file is missing is left out and logged. Each item's notes open with
+  "Rate this episode" (`/feedback?e=<id>&t=<token>`) and "Play in the browser"
+  (`/listen/<id>?t=<token>`), so the thumbs are reachable from a podcast app.
+  The links carry the token the feed was requested with, not `FEED_TOKEN`, so a
+  second listener's feed links with their own token and a rotated token in its
+  grace period links with itself. The feed is built per request, so past
+  episodes get the links too.
+  `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
 - **The token is the only access control.** A missing or wrong token gets 404,
   the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
   the app serves no feed at all.

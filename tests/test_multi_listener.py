@@ -488,3 +488,124 @@ async def test_the_pipeline_builds_the_stories_once_and_publishes_one_episode_ea
         ).all()
     )
     assert spend.keys() == {PRIMARY, guest}
+
+
+# ── Show-notes links carry the requesting token (EAR-37) ───────────────────
+
+
+def _link_tokens(http: TestClient, token: str) -> tuple[list[str], str]:
+    import re
+    from urllib.parse import parse_qs, urlsplit
+    from xml.etree import ElementTree as ET
+
+    body = http.get("/feed.xml", params={"t": token}).text
+    notes = ET.fromstring(body).findall("channel/item/description")
+    hrefs = [h for n in notes for h in re.findall(r'<a href="([^"]*)"', n.text or "")]
+    import html
+
+    return [parse_qs(urlsplit(html.unescape(h)).query)["t"][0] for h in hrefs], body
+
+
+def test_each_listeners_feed_links_only_with_its_own_token(
+    conn: Connection, capsys: pytest.CaptureFixture[str], web_config: WebConfig
+) -> None:
+    token = add_listener(conn, capsys, "guest")
+    guest = listener_id(conn, "guest")
+    mine = published(conn, web_config, DAY)
+    theirs = owned_by(conn, published(conn, web_config, DAY - dt.timedelta(days=1)), guest)
+
+    with client(conn, web_config) as http:
+        guest_tokens, guest_body = _link_tokens(http, token)
+        primary_tokens, primary_body = _link_tokens(http, ENV_TOKEN)
+
+    assert guest_tokens == [token, token] and primary_tokens == [ENV_TOKEN, ENV_TOKEN]
+    assert ENV_TOKEN not in guest_body and f"e={mine}" not in guest_body
+    assert f"e={theirs}" in guest_body
+    assert token not in primary_body and f"e={theirs}" not in primary_body
+
+
+def test_a_rotated_token_in_its_grace_period_links_with_itself(
+    conn: Connection, capsys: pytest.CaptureFixture[str], web_config: WebConfig
+) -> None:
+    old = add_listener(conn, capsys, "guest")
+    guest = listener_id(conn, "guest")
+    owned_by(conn, published(conn, web_config, DAY), guest)
+    assert admin.main(["rotate-feed-token", "--listener", "guest"], begin=in_tx(conn), now=NOW) == 0
+    new = capsys.readouterr().out.strip()
+
+    with client(conn, web_config) as http:
+        old_tokens, old_body = _link_tokens(http, old)
+        new_tokens, new_body = _link_tokens(http, new)
+
+    assert old_tokens == [old, old] and new not in old_body
+    assert new_tokens == [new, new] and old not in new_body
+
+
+# ── EAR-37, added by the tester ────────────────────────────────────────────
+
+
+def test_a_rotated_primary_token_in_its_grace_period_links_with_itself_not_feed_token(
+    conn: Connection, capsys: pytest.CaptureFixture[str], web_config: WebConfig
+) -> None:
+    # After the primary listener's first rotation, FEED_TOKEN is the grace token and
+    # the new one lives only in the table: each feed must link with its own.
+    published(conn, web_config, DAY)
+    capsys.readouterr()
+    assert admin.main(["rotate-feed-token"], begin=in_tx(conn), now=NOW) == 0
+    new = capsys.readouterr().out.strip()
+    assert new and new != ENV_TOKEN
+
+    with client(conn, web_config) as http:
+        new_tokens, new_body = _link_tokens(http, new)
+        old_tokens, old_body = _link_tokens(http, ENV_TOKEN)
+
+    assert new_tokens == [new, new] and ENV_TOKEN not in new_body
+    assert old_tokens == [ENV_TOKEN, ENV_TOKEN] and new not in old_body
+
+
+def test_a_second_listeners_links_resolve_for_them_and_not_for_the_primarys_episode(
+    conn: Connection, capsys: pytest.CaptureFixture[str], web_config: WebConfig
+) -> None:
+    import html
+    import re
+    from xml.etree import ElementTree as ET
+
+    token = add_listener(conn, capsys, "guest")
+    guest = listener_id(conn, "guest")
+    mine = published(conn, web_config, DAY)
+    theirs = owned_by(conn, published(conn, web_config, DAY - dt.timedelta(days=1)), guest)
+
+    with client(conn, web_config) as http:
+        body = http.get("/feed.xml", params={"t": token}).text
+        notes = ET.fromstring(body).findall("channel/item/description")
+        hrefs = [html.unescape(h) for n in notes for h in re.findall(r'<a href="([^"]*)"', n.text)]
+        own = [h for h in hrefs if "source" not in h]
+        assert own == [
+            f"{BASE}/feedback?e={theirs}&t={token}",
+            f"{BASE}/listen/{theirs}?t={token}",
+        ]
+        for href in own:
+            assert http.get(href.removeprefix(BASE)).status_code == 200
+        # The same links pointed at the primary listener's episode are refused (EI-4).
+        assert http.get("/feedback", params={"e": mine, "t": token}).status_code == 404
+        assert http.get(f"/listen/{mine}", params={"t": token}).status_code == 404
+
+
+def test_a_repeated_t_parameter_links_with_the_token_that_opened_the_feed(
+    conn: Connection, capsys: pytest.CaptureFixture[str], web_config: WebConfig
+) -> None:
+    # ?t=A&t=B: the guard and the links must read the same value, or one listener's
+    # feed could carry another string as its token.
+    token = add_listener(conn, capsys, "guest")
+    guest = listener_id(conn, "guest")
+    published(conn, web_config, DAY)
+    theirs = owned_by(conn, published(conn, web_config, DAY - dt.timedelta(days=1)), guest)
+
+    with client(conn, web_config) as http:
+        for first, last in [(ENV_TOKEN, token), (token, ENV_TOKEN), ("wrong", token)]:
+            response = http.get(f"/feed.xml?t={first}&t={last}")
+            assert response.status_code == 200
+            opened_guest = f"e={theirs}" in response.text
+            assert opened_guest == (last == token)
+            assert first not in response.text.replace(f"e={theirs}", "")
+            assert f"t={last}" in response.text

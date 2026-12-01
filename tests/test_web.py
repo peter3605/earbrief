@@ -215,7 +215,7 @@ async def test_the_description_lists_the_stories_with_source_links(
 
     for n, title in enumerate(titles, start=1):
         assert f"{n}. {title}" in entry.summary
-    assert entry.summary.count("<a href=") == 3
+    assert entry.summary.count(">source</a>") == 3
 
 
 def test_a_published_episode_whose_file_is_missing_is_left_out(
@@ -565,3 +565,140 @@ async def test_no_secret_and_no_listening_data_reaches_the_demo_page(
         assert secret not in page
     for leaked in [*headlines, typed, f"/audio/{episode_id}.mp3", f"/chapters/{episode_id}"]:
         assert leaked not in page
+
+
+# ── Show-notes links (EAR-37) ──────────────────────────────────────────────
+
+
+def _note_links(client: TestClient, token: str) -> list[tuple[str, str]]:
+    """The (text, href) of every link in each item's notes, parsed from the feed."""
+    import html
+    import re
+
+    response = client.get("/feed.xml", params={"t": token})
+    assert response.status_code == 200
+    assert feedparser.parse(response.content).bozo == 0
+    root = ET.fromstring(response.content)
+    notes = root.findall("channel/item/description")
+    assert notes
+    out: list[tuple[str, str]] = []
+    for note in notes:
+        out += [
+            (m.group(2), html.unescape(m.group(1)))
+            for m in re.finditer(r'<a href="([^"]*)">([^<]*)</a>', note.text or "")
+        ]
+    return out
+
+
+def test_the_notes_open_with_the_feedback_and_player_links(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    from urllib.parse import quote
+
+    episode_id = published(conn, config)
+    (entry,) = parse(client).entries
+    token = quote(TOKEN, safe="")
+
+    assert entry.summary.startswith(
+        f'<a href="{BASE}/feedback?e={episode_id}&amp;t={token}">Rate this episode</a><br />\n'
+        f'<a href="{BASE}/listen/{episode_id}?t={token}">Play in the browser</a>'
+    )
+
+
+@pytest.mark.anyio
+async def test_the_links_come_before_the_story_list(
+    conn: Connection, new_source: NewSource, client: TestClient, config: WebConfig
+) -> None:
+    published(conn, config, episode_id=await scripted_episode(conn, new_source, stories=2))
+
+    (entry,) = parse(client).entries
+
+    assert entry.summary.index("Play in the browser") < entry.summary.index("1. ")
+
+
+def test_the_links_resolve_with_the_same_client(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    published(conn, config)
+    hrefs = [href for _, href in _note_links(client, TOKEN)]
+
+    assert len(hrefs) == 2
+    for href in hrefs:
+        assert href.startswith(BASE)
+        assert client.get(href.removeprefix(BASE)).status_code == 200
+
+
+def test_a_token_needing_escaping_still_gives_a_valid_url_in_valid_xml(
+    conn: Connection, tmp_path: Path
+) -> None:
+    odd = 'a b&c"<d>+/'
+    config = WebConfig(feed_token=odd, public_base_url=BASE, audio_dir=tmp_path)
+    episode_id = published(conn, config)
+
+    with client_for(conn, config) as http:
+        response = http.get("/feed.xml", params={"t": odd})
+        links = _note_links(http, odd)
+        from urllib.parse import parse_qs, urlsplit
+
+        assert response.status_code == 200
+        feedback, player = (href for _, href in links)
+        assert parse_qs(urlsplit(feedback).query) == {"e": [str(episode_id)], "t": [odd]}
+        assert parse_qs(urlsplit(player).query) == {"t": [odd]}
+        assert http.get(feedback.removeprefix(BASE)).status_code == 200
+        assert http.get(player.removeprefix(BASE)).status_code == 200
+
+
+# ── EAR-37, added by the tester ────────────────────────────────────────────
+
+
+def test_every_item_opens_with_links_to_its_own_episode(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    from urllib.parse import quote
+
+    ids = [published(conn, config, DAY - dt.timedelta(days=n)) for n in range(3)]
+    token = quote(TOKEN, safe="")
+
+    entries = parse(client).entries
+
+    assert len(entries) == 3
+    by_guid = {entry.id: entry.summary for entry in entries}
+    for episode_id in ids:
+        assert by_guid[f"earbrief-episode-{episode_id}"].startswith(
+            f'<a href="{BASE}/feedback?e={episode_id}&amp;t={token}">Rate this episode</a>'
+            f'<br />\n<a href="{BASE}/listen/{episode_id}?t={token}">Play in the browser</a>'
+        )
+
+
+def test_an_item_without_stories_still_opens_with_the_two_links_and_nothing_else_changes(
+    conn: Connection, client: TestClient, config: WebConfig
+) -> None:
+    episode_id = published(conn, config)
+
+    (item,) = ET.fromstring(client.get("/feed.xml", params={"t": TOKEN}).content).findall(
+        "channel/item"
+    )
+
+    assert item.findtext("guid") == f"earbrief-episode-{episode_id}"
+    assert item.find("enclosure").get("url") == BASE + episode_audio_url(episode_id)
+    assert "Today's briefing." not in item.findtext("description")
+    assert item.findtext("description").count("<a href=") == 2
+
+
+def test_a_token_with_percent_and_non_ascii_characters_round_trips(
+    conn: Connection, tmp_path: Path
+) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    odd = "100%é'<>&;#?=ü"
+    config = WebConfig(feed_token=odd, public_base_url=BASE, audio_dir=tmp_path)
+    episode_id = published(conn, config)
+
+    with client_for(conn, config) as http:
+        feedback, player = (href for _, href in _note_links(http, odd))
+        assert parse_qs(urlsplit(feedback).query) == {"e": [str(episode_id)], "t": [odd]}
+        assert parse_qs(urlsplit(player).query) == {"t": [odd]}
+        assert urlsplit(player).path == f"/listen/{episode_id}"
+        assert not urlsplit(feedback).fragment and not urlsplit(player).fragment
+        assert http.get(feedback.removeprefix(BASE)).status_code == 200
+        assert http.get(player.removeprefix(BASE)).status_code == 200

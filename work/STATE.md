@@ -1,6 +1,6 @@
 # State
 
-Not started. The orchestrator rewrites this file after every task. After a compaction or a restart,
+Run started 2026-11-30. The orchestrator rewrites this file after every task. After a compaction or a restart,
 this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
@@ -9,8 +9,9 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-(the task in progress and its step)
+EAR-39: spec written (docs/specs/candidate-log.md), writing brief.
 
 ## Log
 
-(one line per task as it finishes, and every change to the plan)
+- 2026-11-30: run started. origin/main has nothing loop/public lacks. No PR yet. var/snapshots/ absent (EAR-44 will block).
+- EAR-37 done: notes open with feedback + player links using the request's token. Fix round 1: README test command only (reviewer had passed). DESIGN §8 example puts the feedback link last; fix in EAR-45.

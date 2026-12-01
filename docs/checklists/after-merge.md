@@ -10,4 +10,6 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## After deploy
 
+- [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
+
 ## Later (needs days of data)
