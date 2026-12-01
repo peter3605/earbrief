@@ -27,6 +27,20 @@ pre-profile ranking.
   Monday's episode. ESPN NFL is on the allowlist, so this is selection,
   not a missing source. Check the 11-30 run for why.
 
+  **Likely cause (from the code, not yet confirmed against the run):** the
+  single-source rule. `eligibility.py` drops a story with one independent
+  source unless its `max_trust` is at least 0.85 (`SINGLE_SOURCE_MIN_TRUST`).
+  ESPN NFL is the only NFL outlet on the allowlist, at 0.80, so a game
+  story ESPN alone carries can never run. The Ravens' own feed (primary,
+  0.90) is the only NFL source that passes alone. The same rule explains
+  the F1 lead: `Formula 1` is a primary feed at 0.90, so its stories pass
+  on one source. `sources.yaml` already records this gap for the Capitals
+  and Wizards (ESPN NHL/NBA, same 0.80). Fix options for the story: a
+  second NFL outlet, a results-specific exception for game scores, or
+  ESPN at 0.85. To confirm, run eligibility on a production dump of the
+  11-30 run. Exclusion reasons aren't stored, so they have to be
+  recomputed.
+
 ### YYYY-MM-DD (episode id N)
 
 - Voice:
