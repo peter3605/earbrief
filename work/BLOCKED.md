@@ -57,6 +57,30 @@ code speaks the labels (a prompt change: re-record replies). Please groom it if 
 
 ## Blocked tasks
 
+### EAR-48: Source terms of use (2026-12-01)
+
+Blocked after two fix rounds; the review still asked for changes. Stash `EAR-48 blocked`
+(a46e4df2e22c908b44c4e7e6ee1f97e80c94df5c): `docs/source-terms.md` (36 rows, header, Method),
+`tests/test_source_terms.py` (11 tests), the brief and the three reports. The suite passed on that
+tree (1261 passed). Nine quoted pages were checked word for word by the tester.
+
+What is left (work/reports/EAR-48-review.md):
+- Blocker: ESPN NBA's only replacement candidates (Hoops Rumors, HoopsHype) are aggregators, which
+  DESIGN §3 rules out; HoopsHype is also USA Today, which the config already rejected.
+- MLB Trade Rumors (ESPN MLB) and Science Daily (NPR Science) are aggregators or press-release
+  re-runs; the header should say candidates must be publishers' own feeds.
+- The Method section is out of date (quotes now checked; Cloudflare belongs under "no usable
+  terms"; one line says "in the fix round").
+
+Also for EAR-49, whatever happens to this stash: many terms pages could not be read here. NPR timed
+out five times, and the NPR rows' `replace` rests on the story's note. WAMU (403), MLB (406) and
+Ravens (404) failed, and the fetch tool refused BBC, Guardian, New York Post, Condé Nast, Vox and
+Dow Jones. Peter should read those by hand. A brief for this story should also say a replacement
+must not be an aggregator.
+
+To unblock: apply the stash, fix the three points above (doc only), and run the reviewer again;
+or take the table as is into EAR-49. Blocks EAR-51.
+
 ### EAR-46: Public-product design (2026-12-01)
 The section is written but blocked after two fix rounds. It is stashed as `EAR-46 blocked`; restore
 it with `git stash apply 889ae268a74b15879936793bae8a1c4bfaec9226`. The stash holds DESIGN §18,

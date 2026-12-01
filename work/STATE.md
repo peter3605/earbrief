@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-48 next.
+EAR-50 next (EAR-51 waits on blocked EAR-48).
 
 ## Log
 
@@ -24,3 +24,4 @@ EAR-48 next.
 - EAR-44 blocked: no production snapshot in var/snapshots/ (BLOCKED.md). Nothing built or stashed.
 - EAR-45 blocked: the implementer's `scripts/test.sh` was refused by the permission check ("Undermining Oversight"), so the change is untested; not retried. Work stashed as `EAR-45 blocked` (8c141fca9902098da2fe698dceb416666cdddc00): DESIGN v0.3, demo step 8, one web test, brief and report.
 - EAR-46 blocked: the orchestrator wrote DESIGN §18 (public product), and §2/§5.1. The tester failed it twice: EI-11 defaults and a dependency, fixed; then an unfinished suite run, plus small fixes. Then the first review asked for changes: a blocker on §18.4's single-source wording, and should-fixes in §18.9 and §18.6/18.8. Fix rounds were spent and there was nothing separable to split. Stashed as `EAR-46 blocked` (889ae268a74b15879936793bae8a1c4bfaec9226). Blocks EAR-54, 56 and 57, and through them 55, 58, 59, 60, 61, 66 and Phase C. Doable now: EAR-48, 50, 51, 62, 65.
+- EAR-48 blocked: docs/source-terms.md built (36 rows, 11 tests, suite 1261 passed; run by the orchestrator because testers' runs were cut off at turn end). Tester failed round 1 (ESPN MLB replacement was the same publisher) and round 2 (NBCUniversal quote was from the account section); review then asked for changes (aggregator replacement candidates, stale Method). Stashed as `EAR-48 blocked` (a46e4df2e22c908b44c4e7e6ee1f97e80c94df5c). Blocks EAR-51. The implementer reworded NPR notes ('went unread') to dodge a tester check whose label map lacked NPR; NPR was in Method all along, and the tester widened the check.

@@ -41,7 +41,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | | blocked |
-| EAR-48 | Compile each allowlisted source's terms of use for its feed | | todo |
+| EAR-48 | Compile each allowlisted source's terms of use for its feed | | blocked |
 | EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | todo |
 | EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | todo |
 | EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | todo |
