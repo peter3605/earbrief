@@ -39,10 +39,33 @@ scores or low-score rewrites rise, a follow-up story should add a line to the ju
 code speaks the labels (a prompt change: re-record replies). Please groom it if you agree.
 
 ### Permission guard refusals (2026-12-01)
+- EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.
 - EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
 
 ## Blocked tasks
+
+### EAR-45: Bring DESIGN.md and the demo page in line (2026-12-01)
+Edited but untested. The implementer ran `sed -i ... tests/test_web.py && scripts/test.sh`, and the
+permission check refused it as "Undermining Oversight". Under the rules nobody retried the suite.
+The work is stashed as `EAR-45 blocked`
+(`git stash apply 8c141fca9902098da2fe698dceb416666cdddc00`). It holds:
+- DESIGN.md v0.3, which touches §1-2 and §4-17, more than the brief named. §2 G2's measure became
+  "thumbs-up share", and §14's TTS row changed.
+- Demo page step 8, now "Thumbs are the signal".
+- One test in `tests/test_web.py`.
+- The brief and the implementer's report.
+To unblock: read the DESIGN diff, since it is your document. Say whether agents may run the suite on
+a DESIGN.md change. Then set EAR-45 back to `todo` (or `in progress`) in `work/PLAN.md`. The
+remaining steps are the tester and the reviewer.
+
+### EAR-44: Tune the clustering threshold (2026-12-01)
+Needs a production snapshot and there is none: `var/snapshots/` does not exist in this worktree,
+and production access is view-only (the loop does not reach it). Nothing was built, so nothing is
+stashed. To unblock: put a `pg_dump` of the `earbrief` database covering at least 22-29 Nov (the
+story's 3,899 items) in `var/snapshots/` (git-ignored; do not commit it) and set the task back to
+`todo` in `work/PLAN.md`. Labelling 150 pairs as same-event or not is judgement work; the loop can
+draft labels from item text for you to check.
 
 ## Answered
