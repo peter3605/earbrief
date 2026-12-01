@@ -37,3 +37,59 @@ run, and rollback.
 
 - No paid provider calls in CI: live LLM/TTS tests run locally only; CI replays
   recorded replies.
+
+## Agent loop
+
+This repo can also be built by an agent loop. One orchestrator plans and decides; an implementer, a
+tester and a reviewer each do one story at a time. Agent definitions are in `.claude/agents/`, their
+procedures in `.claude/skills/`, and how to start a run is in `work/README.md`. The loop runs in its
+own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
+
+### Where things are
+
+| Path | What it holds | Who writes it |
+|---|---|---|
+| `docs/DESIGN.md` | The design everything is built against | Peter (the loop only in EAR-45 and EAR-46) |
+| `docs/invariants.md` | Rules that are never traded off (EI-1 ...) | Peter |
+| `docs/conventions.md` | Layout, style, test and git rules | Orchestrator |
+| `docs/decisions/` | One file per design decision | Orchestrator |
+| `docs/specs/` | Contracts a task is built against, where the design leaves detail open | Orchestrator |
+| `docs/checklists/` | What only Peter can do or check after merging, and apps-infra changes | Orchestrator |
+| `work/PLAN.md`, `STATE.md`, `BLOCKED.md`, `stories.md` | The milestone, the run's log, questions | Orchestrator |
+| `work/tasks/EAR-NN.md` | One brief per story | Orchestrator |
+| `work/reports/EAR-NN-*.md` | Implementation, test and review reports | The agent that did the work |
+
+### Rules for every agent in the loop
+
+1. Work from the files above. Your conversation can be compacted at any time, so anything that must
+   survive goes in a file.
+2. Do the one task you were given. If the brief is wrong, unclear or needs a decision, stop and say
+   so in your report. Do not guess.
+3. The design and specs win over the code, and `docs/invariants.md` wins over everything. Report any
+   conflict you find.
+4. Write only what your role owns (see the table).
+5. Run checks only with `scripts/test.sh`. It runs what CI runs against the loop's own database,
+   with no provider keys. The only paid call is `scripts/record-replies.sh`, when a brief says so.
+6. Never read `.env`, and never put a secret, token or key anywhere it could be committed or logged.
+7. Only the orchestrator commits and pushes, and only to `loop/public`. Nobody merges: merging to
+   `main` deploys to production.
+8. No AWS, Terraform or SSH, and no changes to `~/Repos/apps-infra`; write the change in
+   `docs/checklists/apps-infra/` for Peter.
+9. Only the orchestrator touches Launch Control, and only the story it is working on.
+10. Keep reports under 40 lines, in the format your role's instructions give.
+11. If a permission check or any other guard refuses an action, stop. Do not retry it another way:
+    not with a different tool, a script or a shell command. Say what was refused in your report, and
+    the orchestrator logs it under "Needs Peter". One exception: if Docker or the database is still
+    starting, wait a minute and run `scripts/test.sh` again.
+
+### Needs Peter
+
+Agents never decide these. Log them in `work/BLOCKED.md` and carry on with other work.
+
+- Loosening a credibility rule, a threshold or a trust score; anything in `docs/invariants.md`
+- Changing `docs/DESIGN.md` beyond EAR-45 and EAR-46
+- Adding a dependency
+- Anything in AWS, SSM, apps-infra or production data; sending real email
+- Legal text being final; App Store, signing and TestFlight
+- Pushing anywhere but `loop/public`, merging, releasing
+- Narrowing, weakening or deleting a test
