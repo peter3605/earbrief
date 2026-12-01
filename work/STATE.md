@@ -5,11 +5,49 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-(written when the run stops)
+Run finished 2026-12-01. Every task in `PLAN.md` is `done` or `blocked`. The work is on `loop/public` in draft
+PR #60. Nothing is merged.
+
+**Done (10 tasks, each its own commit, in review on the board):** EAR-37 (show-note links), EAR-39 (why a
+story was left out; migration 0018), EAR-38 (sports second outlet; publisher-based independence; migration
+0019), EAR-40 (signed audio and chapter URLs), EAR-41 (source auto-disable alert), EAR-42
+(follow_up_bonus), EAR-43 (open, transitions, lead), EAR-50 and EAR-50b (forwarded newsletters private to
+the primary; migration 0020), and EAR-65 (audio cleanup on the box).
+
+**Blocked, with work stashed (details and unblock steps in `work/BLOCKED.md`):**
+- EAR-44: no production snapshot to tune on. Needs a `pg_dump`.
+- EAR-45 and EAR-46: DESIGN text. Small review edits remain; the two stashes conflict in §2 and §5.1.
+- EAR-48: source terms. Small doc fixes remain.
+- EAR-62: legal pages and the AI disclosure. One format error and one test to split.
+
+**Blocked by dependency, not started:** EAR-51 (needs EAR-48), EAR-54 to EAR-61 and EAR-66 (need EAR-46),
+and all of Phase C.
+
+**Needs Peter, most urgent first:**
+1. Production logs hold raw client IPs and feed tokens today, in both uvicorn and Caddy (EI-8).
+   The fix is in the EAR-62 stash and its apps-infra checklist.
+2. Answer EAR-46 and EAR-48 (they unblock most of Phase B), and say whether Sign in with Apple and
+   Playwright may become dependencies.
+3. Confirm the proposed 0.80 trust scores (EAR-38), publisher-based independence, and the EAR-50b split
+   (groom it onto the board).
+4. The rest are in `work/BLOCKED.md`. That includes the guard refusals, the DESIGN §7 wording (EAR-42) and
+   the judge's transitions score (EAR-43).
+
+**After merge:** `docs/checklists/after-merge.md`. That covers: the `MEDIA_SIGNING_KEY` SSM parameter
+(EAR-40; unset keeps today's behaviour), the first morning's listening checks (EAR-37, EAR-43), the S3
+expiry rule (EAR-65, optional), and the first Monday's NFL check (EAR-38).
+
+**Merging in pieces:** the commits are linear and each passes CI. Branch from a commit and merge that
+branch to take a prefix:
+- (a) `ecc458a`, Phase A: the loop setup and EAR-37 to EAR-43, with migrations 0018 and 0019.
+- (b) `f25fe9e`: adds the newsletter privacy, migration 0020. The block commits between (a) and (b)
+  change only `work/` files.
+- (c) `f4c5473`: adds the audio cleanup. It is on as soon as it deploys (`AUDIO_CLEANUP=1` in the box
+  compose file) and deletes old episode files on the box.
 
 ## Now
 
-EAR-65 done; next: mark tasks that depend on blocked work as blocked, then the end-of-run summary.
+Run finished. Nothing in progress. See the summary.
 
 ## Log
 
@@ -29,3 +67,4 @@ EAR-65 done; next: mark tasks that depend on blocked work as blocked, then the e
 - EAR-50b done: for a story with a member hidden from the listener, last_seen_at comes from the visible members (window-checked in load_candidates) and embedding from the representative; the primary is unchanged (tests). No fix rounds; 1272 passed. Note: the tester also ran its four new tests directly with `uv run pytest` once (against the scripts/test.sh-only rule); its numbers come from scripts/test.sh. No board story, so the board was not touched.
 - EAR-62 blocked after two fix rounds (stash f3dfa49): pages, footer, AI disclosure after the judge (plan change: no re-recording needed), access-log redaction. Remaining: a ruff format line and one claim assertion. Found an EI-8 breach live in production logs (Needs Peter). The implementer claimed a suite pass in round 2 that had not run; the tester caught it.
 - EAR-65 done: the morning run cleans up old episode files and segment directories on the box (`AUDIO_CLEANUP`, off when unset and on in the box compose file). Rendered episodes are kept, so a failed publish can resume. The S3 expiry is in the apps-infra checklist. One fix round. Nits: the constants in run.py sit under the sessionize comment, and the unused `other_size` test helper takes two paths it never uses.
+- Marked blocked, without starting them: EAR-51 (needs EAR-48); EAR-54 to 61 and 66 (need EAR-46); Phase C. One BLOCKED entry covers them all, and the board is unchanged.

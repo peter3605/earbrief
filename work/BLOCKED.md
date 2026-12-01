@@ -73,6 +73,16 @@ in EAR-62's stash (below); the Caddy change is written in that stash as
 
 ## Blocked tasks
 
+### Waiting on blocked work: the rest of Phase B and all of Phase C (2026-12-01)
+Not started; nothing stashed. Each depends, directly or through another task, on a blocked task:
+- EAR-51 (topic catalog) needs EAR-48 (source terms).
+- EAR-54, EAR-56 and EAR-57 need EAR-46 (public-product design); through them EAR-55, EAR-58, EAR-59,
+  EAR-60, EAR-61 and EAR-66. EAR-61 also needs EAR-55.
+- Phase C (EAR-B32, B26-B30) needs EAR-54/56/60.
+To unblock: answer EAR-46 and EAR-48 below; once their stashes are finished and committed, a new run
+picks these up in plan order. The board still shows these stories as they were: they were never
+started, so the loop did not set them Blocked.
+
 ### EAR-62: Privacy policy, terms and the AI disclosure (2026-12-01)
 Stash `f3dfa4980a10c808482909853cb0364266f7e87d` ("EAR-62 blocked"): `/privacy`, `/terms`, the footer
 partial on all eight pages, `LEGAL_CONTACT_EMAIL`, `opening.AI_DISCLOSURE` added in `script._write`
