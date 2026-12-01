@@ -20,7 +20,8 @@
       "claim_type": "reported_fact",
       "source": "CNBC Top News",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "business"
     },
     {
       "story_id": 2,
@@ -51,7 +52,8 @@
       "claim_type": "reported_fact",
       "source": "The Verge",
       "cites_source": "Bloomberg",
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 3,
@@ -70,7 +72,8 @@
       "claim_type": "analysis",
       "source": "MarketWatch Top Stories",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "business"
     }
   ]
 }

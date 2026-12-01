@@ -39,6 +39,11 @@ normal pick. Every episode policy still holds. Exploration picks are marked
 ``exploration`` and become ``segments.was_exploration``. A backfill (``keep``)
 never explores: its stories replace a dropped one, whatever that one was.
 
+**The lead** (EAR-43, decision 0003): the first story position goes to the most
+important story that two or more independent outlets carry, so the opening segment has
+something to say; see :func:`lead_first`. It reorders the picks and never changes
+which are picked.
+
 **No profile** is the normal case until the profile job exists, and the fallback
 afterwards. The similarity weight is then shared out across the other terms
 in proportion (section 9.0, point 7), follow_up included.
@@ -415,6 +420,9 @@ def select_with_reasons[C: Candidate](
 
     if explore and explore_slots > 0 and not keep:
         picks = _with_exploration(picks, pool, scores, explore, explore_slots)
+    if not keep:
+        # A backfill's picks follow the stories already airing, whose order is settled.
+        picks = lead_first(picks)
 
     aired = {p.story.story_id for p in picks}
     for story in pool:
@@ -495,6 +503,27 @@ def _with_exploration[C: Candidate](
         EXPLORE_FROM + len(explored) - 1,
     )
     return [*normal_picks[:at], *explored, *normal_picks[at:]]
+
+
+def lead_first[C: Candidate](picks: Sequence[Scored[C]]) -> list[Scored[C]]:
+    """``picks`` with the lead in the first position (EAR-43, decision 0003).
+
+    The lead is the non-exploration pick with the highest ``importance`` among those
+    with two or more independent sources, ties broken by score and then by pick order;
+    with no such pick it is the first pick, as before. Only the order changes: the
+    other non-exploration picks keep their relative order and exploration picks keep
+    their positions, so nothing is picked or dropped (EI-1).
+    """
+    normal = [i for i, p in enumerate(picks) if not p.exploration]
+    corroborated = [i for i in normal if picks[i].story.independent_source_count >= 2]
+    if not corroborated:
+        return list(picks)
+    lead = max(corroborated, key=lambda i: (picks[i].story.importance, picks[i].score, -i))
+    order = [lead, *(i for i in normal if i != lead)]
+    result = list(picks)
+    for slot, i in zip(normal, order, strict=True):
+        result[slot] = picks[i]
+    return result
 
 
 def _by_source(stories: Iterable[Candidate]) -> str:

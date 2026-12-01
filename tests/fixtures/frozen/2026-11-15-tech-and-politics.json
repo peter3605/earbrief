@@ -1,8 +1,32 @@
 {
-  "description": "A full day: six stories, led by technology. Covers a story crediting another outlet (The New York Times), one whose cites_source is its own source, an analysis piece, a two-source story with a dollar figure, and single-source reporting throughout.",
+  "description": "A full day: six stories, led by a business story. Covers a story crediting another outlet (The New York Times), one whose cites_source is its own source, an analysis piece, a two-source story with a dollar figure, and single-source reporting throughout.",
   "episode_date": "2026-11-15",
   "yesterday": [],
   "stories": [
+    {
+      "story_id": 5,
+      "title": "Eric Trump-backed robot startup misses payroll amid CEO loan controversy",
+      "summary": "Foundation Future Industries, a robot startup backed by Eric Trump, has run low on cash and missed employee payroll. CEO Sankaet Pathak is under scrutiny for borrowing $4.6 million from the company to purchase a home.",
+      "entities": [
+        {
+          "name": "Eric Trump",
+          "type": "person"
+        },
+        {
+          "name": "Foundation Future Industries",
+          "type": "org"
+        },
+        {
+          "name": "Sankaet Pathak",
+          "type": "person"
+        }
+      ],
+      "claim_type": "reported_fact",
+      "source": "CNBC Earnings",
+      "cites_source": null,
+      "independent_source_count": 2,
+      "section": "business"
+    },
     {
       "story_id": 1,
       "title": "SpaceX Starship flight 15 reaches orbit",
@@ -24,7 +48,8 @@
       "claim_type": "reported_fact",
       "source": "Ars Technica",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 2,
@@ -47,7 +72,8 @@
       "claim_type": "reported_fact",
       "source": "The Verge",
       "cites_source": "The New York Times",
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 3,
@@ -78,7 +104,8 @@
       "claim_type": "reported_fact",
       "source": "The Verge",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 4,
@@ -97,30 +124,8 @@
       "claim_type": "analysis",
       "source": "CNBC Top News",
       "cites_source": null,
-      "independent_source_count": 1
-    },
-    {
-      "story_id": 5,
-      "title": "Eric Trump-backed robot startup misses payroll amid CEO loan controversy",
-      "summary": "Foundation Future Industries, a robot startup backed by Eric Trump, has run low on cash and missed employee payroll. CEO Sankaet Pathak is under scrutiny for borrowing $4.6 million from the company to purchase a home.",
-      "entities": [
-        {
-          "name": "Eric Trump",
-          "type": "person"
-        },
-        {
-          "name": "Foundation Future Industries",
-          "type": "org"
-        },
-        {
-          "name": "Sankaet Pathak",
-          "type": "person"
-        }
-      ],
-      "claim_type": "reported_fact",
-      "source": "CNBC Earnings",
-      "cites_source": null,
-      "independent_source_count": 2
+      "independent_source_count": 1,
+      "section": "business"
     },
     {
       "story_id": 6,
@@ -143,7 +148,8 @@
       "claim_type": "reported_fact",
       "source": "The Verge",
       "cites_source": "The Verge",
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     }
   ]
 }

@@ -269,7 +269,8 @@ async def test_the_prompt_flags_a_single_source_story_and_says_what_to_do(
     await run(conn, FakeLLMClient([capture]))
 
     flags = [s["needs_attribution"] for s in seen[0]["stories"]]
-    assert flags == [True, False]
+    # The corroborated story leads (EAR-43); the single-source one follows it.
+    assert flags == [False, True]
     assert single in aired(conn)
     assert "needs_attribution" in RULES
 

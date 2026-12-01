@@ -31,6 +31,13 @@ The story's "Done when" asks for DESIGN §7 to say what the term now means, but 
 outside EAR-45/46. The code follows `docs/decisions/0002-follow-up-bonus-from-thumbs.md`; its
 "Proposed DESIGN §7 wording" section is the edit to apply (or change). Not applied by the loop.
 
+### EAR-43: the judge still scores "transitions" (2026-12-01)
+Code now speaks each section label (`In sports: `), and the script model is told not to write
+its own transition, but the judge's rubric (`src/earbrief/judge.py`, ~75) still scores
+transitions and never sees the labels. Replayed scores still clear 3.5. If live transitions
+scores or low-score rewrites rise, a follow-up story should add a line to the judge prompt saying
+code speaks the labels (a prompt change: re-record replies). Please groom it if you agree.
+
 ### Permission guard refusals (2026-12-01)
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.

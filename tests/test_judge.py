@@ -23,11 +23,29 @@ from earbrief.cluster import cluster
 from earbrief.judge import CRITERIA, SYSTEM, JudgeConfig, Verdict, parse_verdict, prompt_payload
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.script import RESPONDERS, ScriptReport, script
-from test_script import CONFIG, DAY, NOON, VOICE, Items, answer, episode_status, items, segments
+from test_script import (
+    CONFIG,
+    DAY,
+    DAY_OPEN,
+    NOON,
+    VOICE,
+    Items,
+    answer,
+    episode_status,
+    items,
+    segments,
+)
 
 __all__ = ["items"]  # the fixture, re-exported for these tests
 
 pytestmark = pytest.mark.anyio
+
+# Opens that meet the open check for DAY's stories (the date, the section, a handoff).
+SIX_STORIES = (
+    "Good morning. It is Sunday, November 8: six stories today, all in the news. "
+    "We start in the news."
+)
+REWRITTEN_OPEN = "A rewritten open for Sunday, November 8, all in the news. We start in the news."
 
 JUDGED = dataclasses.replace(CONFIG, judge=JudgeConfig(model="small"))
 
@@ -66,7 +84,12 @@ def opening(conn: Connection) -> str:
 
 
 def story_texts(conn: Connection) -> list[str]:
-    return [s["script_text"] for s in segments(conn) if s["kind"] == "story"]
+    """Each story segment as the model wrote it, without the label code adds."""
+    return [
+        s["script_text"].removeprefix("In the news: ")
+        for s in segments(conn)
+        if s["kind"] == "story"
+    ]
 
 
 def invent_a_number(segs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -121,7 +144,8 @@ async def test_the_judge_is_one_small_model_call_on_the_draft_that_would_air(
 async def test_yesterdays_segments_reach_the_judge(conn: Connection, items: Items) -> None:
     items.many(5, published_at=NOON - dt.timedelta(days=1))
     await run(conn, FakeLLMClient([answer()]), date=DAY - dt.timedelta(days=1), config=CONFIG)
-    aired = story_texts(conn)
+    # Yesterday's segments reach the judge as stored, with the label code added.
+    aired = [s["script_text"] for s in segments(conn) if s["kind"] == "story"]
     items.many(5)
     client = FakeLLMClient([answer(), verdict(5, 5, 5, 5)])
 
@@ -146,7 +170,7 @@ async def test_a_low_score_regenerates_once_and_a_better_rewrite_airs(
         [
             answer(),
             verdict(3, 2, 4, 4, notes="It reads like a list."),
-            answer(open="Good morning. Six stories today, starting in the Senate."),
+            answer(open=SIX_STORIES),
             verdict(4, 4, 4, 5),
         ]
     )
@@ -157,7 +181,7 @@ async def test_a_low_score_regenerates_once_and_a_better_rewrite_airs(
     assert rewrite_request.task == "script"
     assert prompt_payload(rewrite_request)["critique"] == "It reads like a list."
     assert "rejected" not in prompt_payload(rewrite_request)
-    assert opening(conn) == "Good morning. Six stories today, starting in the Senate."
+    assert opening(conn) == SIX_STORIES
     assert judged(conn)[0] == Decimal("4.2")
     assert (report.judge_calls, report.judge_regenerated, report.judge_rewrite_kept) == (
         2,
@@ -171,12 +195,12 @@ async def test_a_rewrite_that_scores_no_higher_keeps_the_first_draft_and_its_sco
 ) -> None:
     items.many(6)
     client = FakeLLMClient(
-        [answer(), verdict(3, 3, 3, 3), answer(open="A rewritten open."), verdict(3, 3, 3, 3)]
+        [answer(), verdict(3, 3, 3, 3), answer(open=REWRITTEN_OPEN), verdict(3, 3, 3, 3)]
     )
 
     report = await run(conn, client)
 
-    assert opening(conn) == "Good morning. Here is the news."
+    assert opening(conn) == DAY_OPEN
     assert judged(conn)[0] == Decimal("3.0")
     assert report.judge_regenerated and not report.judge_rewrite_kept
 
@@ -187,7 +211,7 @@ async def test_the_rewrite_goes_back_through_grounding(conn: Connection, items: 
         [
             answer(),
             verdict(2, 2, 3, 4),
-            answer(invent_a_number, open="A rewritten open."),
+            answer(invent_a_number, open=REWRITTEN_OPEN),
             verdict(4, 4, 4, 4),
         ]
     )
@@ -199,7 +223,7 @@ async def test_the_rewrite_goes_back_through_grounding(conn: Connection, items: 
     assert story_texts(conn) == first_draft
     assert "4,000" not in " ".join(story_texts(conn))
     assert report.grounding_rejected == 1
-    assert opening(conn) == "A rewritten open."
+    assert opening(conn) == REWRITTEN_OPEN
     # And the judge scored what airs, with the grounded segment back in place.
     assert [s["text"] for s in prompt_payload(client.requests[3])["draft"]["segments"]] == (
         first_draft
@@ -214,7 +238,7 @@ async def test_a_rewrite_that_is_unusable_keeps_the_first_draft(
 
     report = await run(conn, client)
 
-    assert opening(conn) == "Good morning. Here is the news."
+    assert opening(conn) == DAY_OPEN
     assert judged(conn)[0] == Decimal("2.0")
     assert report.judge_calls == 1
 

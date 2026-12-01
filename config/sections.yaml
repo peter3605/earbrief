@@ -1,0 +1,19 @@
+# The spoken section label for each story (EAR-43, docs/specs/episode-structure.md).
+# The key is a source topic exactly as written in sources.yaml: a story is labeled by
+# its source's first topic. Code speaks "In <section>: " before each story segment.
+# A test fails if a topic used in sources.yaml is missing here.
+sections:
+  world news: world news
+  US national politics and policy: politics
+  Washington DC local news: local news
+  science and health: science and health
+  "US major-league sports: NFL, NBA, MLB, NHL": sports
+  soccer: sports
+  "tennis, golf, Formula 1": sports
+  AI: tech
+  big tech business: tech
+  software engineering and cloud infrastructure: tech
+  "stock market, earnings and macroeconomics": business
+
+# The section for a topic not listed above.
+default: the news

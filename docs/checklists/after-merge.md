@@ -15,6 +15,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-40: add `/earbrief/MEDIA_SIGNING_KEY` and redeploy (`docs/checklists/apps-infra/EAR-40.md`). Then: the feed's enclosure URLs end in `?s=…`; the newest episode still plays in Apple Podcasts and on `/listen`; `curl -s -o /dev/null -w '%{http_code}\n' https://earbrief.peterho.dev/audio/<id>.mp3` prints 404, and the same with the feed's `?s=…` appended prints 200.
 
 - [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
+- [ ] EAR-43: the first morning after deploy, listen: the open says the date and the sections coming and hands off ("We start in ..."); every story starts "In <section>:"; the lead is a multi-source story and says why it matters. If the open sounds templated ("Good morning. It's ..., and this is your briefing."), the model's open failed the check: `docker compose logs` on the run shows the reason.
 
 ## Later (needs days of data)
 

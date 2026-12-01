@@ -16,8 +16,10 @@ from earbrief.rank import (
     MAX_PER_SOURCE,
     MIN_TOPICS,
     Candidate,
+    Scored,
     Weights,
     cosine,
+    lead_first,
     load_config,
     score,
     select,
@@ -329,7 +331,9 @@ def test_no_source_fills_more_than_three_slots_however_well_it_scores() -> None:
     assert MAX_PER_SOURCE == 3
     assert len(chosen) == 7
     assert sum(s.source == "Formula 1" for s in chosen) == MAX_PER_SOURCE
-    assert [s.source for s in chosen[:MAX_PER_SOURCE]] == ["Formula 1"] * MAX_PER_SOURCE
+    # The multi-source story leads (EAR-43); the three Formula 1 stories follow it in order.
+    assert chosen[0].source != "Formula 1"
+    assert [s.source for s in chosen[1 : MAX_PER_SOURCE + 1]] == ["Formula 1"] * MAX_PER_SOURCE
 
 
 def test_a_day_one_source_covers_runs_short_rather_than_breaking_the_cap() -> None:
@@ -491,3 +495,82 @@ def test_a_backfill_still_reaches_the_topic_floor() -> None:
     ]
 
     assert backfill(stories, aired, {1, 2, 3, 9}, slots=4) == [5]
+
+
+# ── The lead (EAR-43) ──────────────────────────────────────────────────────
+
+
+def scored(*stories: Candidate, explore: tuple[int, ...] = ()) -> list[Scored[Candidate]]:
+    return [
+        Scored(s, score=1.0 - i / 100, exploration=s.story_id in explore)
+        for i, s in enumerate(stories)
+    ]
+
+
+def order(picks: list[Scored[Candidate]]) -> list[int]:
+    return [p.story.story_id for p in picks]
+
+
+def test_the_most_important_corroborated_story_leads_and_the_others_keep_their_order() -> None:
+    picks = scored(
+        story(1, sources=1, importance=5),
+        story(2, sources=2, importance=3),
+        story(3, sources=3, importance=4),
+        story(4, sources=1, importance=2),
+    )
+
+    assert order(lead_first(picks)) == [3, 1, 2, 4]
+
+
+def test_ties_on_importance_go_to_score_then_to_pick_order() -> None:
+    a, b = story(1, importance=4), story(2, importance=4)
+    higher_score = [Scored(a, score=0.5), Scored(b, score=0.9)]
+    equal = [Scored(a, score=0.5), Scored(b, score=0.5)]
+
+    assert order(lead_first(higher_score)) == [2, 1]
+    assert order(lead_first(equal)) == [1, 2]
+
+
+def test_no_corroborated_story_leaves_the_order_unchanged() -> None:
+    picks = scored(*(story(i, sources=1, importance=5 - i) for i in range(4)))
+
+    assert order(lead_first(picks)) == [0, 1, 2, 3]
+
+
+def test_exploration_picks_keep_their_positions() -> None:
+    picks = scored(
+        story(1, importance=2),
+        story(2, importance=5, sources=1),
+        story(3, importance=1),
+        story(4, importance=5),
+        story(5, importance=5),
+        explore=(2, 4),
+    )
+
+    result = lead_first(picks)
+
+    # Story 5 is the best non-exploration pick; exploration picks 2 and 4 stay in slots 2 and 4.
+    assert order(result) == [5, 2, 1, 4, 3]
+    assert [p.exploration for p in result] == [p.exploration for p in picks]
+
+
+def test_the_set_of_picks_is_unchanged_by_the_lead_rule() -> None:
+    picks = scored(*(story(i, sources=1 + i % 3, importance=i % 5 + 1) for i in range(7)))
+
+    assert sorted(order(lead_first(picks))) == sorted(order(picks))
+    assert (
+        order(lead_first(picks))[0]
+        == max(
+            (p for p in picks if p.story.independent_source_count >= 2),
+            key=lambda p: (p.story.importance, p.score),
+        ).story.story_id
+    )
+
+
+def test_select_puts_the_lead_first_without_changing_what_is_picked() -> None:
+    stories = [story(1, sources=1, importance=5), story(2, sources=2, importance=2)]
+
+    chosen = pick(stories)
+
+    assert chosen[0].story_id == 2
+    assert sorted(s.story_id for s in chosen) == [1, 2]

@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-43: starting.
+EAR-43 done; EAR-44 next (check var/snapshots/).
 
 ## Log
 
@@ -20,3 +20,4 @@ EAR-43: starting.
 - EAR-40 done: MEDIA_SIGNING_KEY (unset = as today) signs /audio and /chapters per docs/specs/media-urls.md; feed enclosure, podcast:chapters and player emit ?s=; uvicorn access log redacts s. HEAD on /audio stays 405. Fix round 1: docs and test placement only. Needs Peter: SSM key (apps-infra/EAR-40.md), Caddy URI logging question.
 - EAR-41 done: ingest sends one ntfy alert per source it auto-disables, after all source rows are written, via `alert_best_effort`; any alert failure is logged, never raised. Passed first round. Nits for the next README/ingest touch: README ~826 test command `-k disable` should be `uv run pytest tests/test_ingest.py`; the alert text says "after 5 consecutive failures" (constant) rather than `outcome.fail_count`. Alerts go out before the caller commits (accepted).
 - EAR-42 done: follow_up weight 0.10 (decision 0002): a story whose parent this listener thumbed up (latest rating wins, parent aired in an earlier episode) gets the bonus; `Weights.follow_up` defaults 0 so old ranking files score as before; no-profile scores now scale by 1/0.70 (order unchanged). Review found replay leakage (later ratings counted): fixed with a `rated_before` cutoff on the loaders. Two fix rounds. DESIGN §7 wording is a Needs Peter entry. Open: README has no Stage 4 (rank) section; worth one when a story touches ranking docs.
+- EAR-43 done: sections from the source's first topic via `config/sections.yaml` (default "the news"); code prepends `In <section>: ` after grounding and the judge; the open is model-written and code-checked (date, every section, handoff), falling back to a template; the lead is the most important pick with 2+ independent sources (decision 0003, departs from DESIGN §4 until EAR-45). Replies re-recorded once (34,325 tokens, ~6.9 cents). Two fix rounds: a rejected judge rewrite no longer marks the template as used; the kept-path log names the reason. Open: the judge still scores "transitions" though code now speaks the labels (Needs Peter entry); the open check doesn't reject a section that doesn't air; `_judged` checks a kept rewrite's open twice (tidy-up). The tester ran `uv run pytest -k rewrite` once outside scripts/test.sh (no DB; noted).

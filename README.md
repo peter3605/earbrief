@@ -405,6 +405,34 @@ uv run pytest tests/test_script.py
   `story_id`, empty text or `est_seconds` outside 45-95 is dropped. A draft
   with no open, no sign-off or fewer than five segments gets one retry. If that
   also fails, the episode is marked `failed` and nothing is written.
+- **Sections, the open and the lead (EAR-43).** Every story belongs to a
+  section, chosen by code, never the model: the candidate query loads the source's
+  first topic (`sources.topics[1]`) and `config/sections.yaml` maps it to a name
+  (`sports`, `politics`, `the news` for a topic it does not list). A test fails
+  if a topic in `config/sources.yaml` is missing from the map. The payload carries
+  `date_spoken`, `sections` (distinct, in running order) and each story's
+  `section`.
+  - **The label.** Code writes `In <section>: ` before every story segment when
+    the segments are stored, after grounding and the judge, so neither sees it and
+    it counts toward no length. The open, local segment and sign-off get none, and
+    the model is told never to write one.
+  - **The open check.** The model writes the open, and code then requires the
+    date (month and day, as digits or words), every section named, and a last
+    sentence that names the first section. A failing open is replaced by a
+    template (`earbrief/opening.py`), never sent back to the model, and the same
+    check runs on a reframed open and on a judge rewrite. The log line names the
+    date and the reason only.
+  - **The lead.** After selection, `rank.lead_first` moves the non-exploration
+    pick with the highest `importance` among those with two or more independent
+    sources to position 1 (ties: score, then pick order). With none, the order is
+    unchanged. Only the order changes, never the set of picks, and exploration
+    picks keep their positions. The model is told the first story is the lead and
+    says why it matters. Specs: `docs/specs/episode-structure.md`.
+
+  ```sh
+  uv run pytest tests/test_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
+  ```
+
 - **Grounding** (`earbrief/grounding.py`) then checks each segment against its
   own story: numbers exact-match the payload, whether written or spoken, names
   fuzzy-match it, a `needs_attribution` segment names the outlet, and the length
@@ -472,7 +500,11 @@ uv run pytest tests/test_script.py
 `tests/test_script_regression.py` writes scripts for the frozen story sets in
 `tests/fixtures/frozen/` through `earbrief.script.compose` and checks
 invariants: grounding, budget, attribution, no speculation, nothing about the
-prompt on air, and a judge score of at least 3.5. It runs two ways:
+prompt on air, a judge score of at least 3.5, an open that passes the code check
+without falling back to the template, no segment that begins with its own
+section label, and a lead segment with a why-it-matters sentence (a simple
+marker check, not the judge). Each frozen story carries its `section`. It runs
+two ways:
 
 - **Replay, free, in the default suite and CI.** The live replies recorded in
   `tests/fixtures/frozen/replies/` are fed back through `compose`, so

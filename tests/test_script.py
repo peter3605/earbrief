@@ -19,6 +19,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from conftest import NewSource
+from earbrief import opening
 from earbrief.cluster import cluster
 from earbrief.grounding import MIN_BUDGET_SECONDS, spoken_seconds
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
@@ -176,6 +177,24 @@ def grounded(story: dict[str, Any]) -> dict[str, Any]:
     return segment(story["story_id"], text=full_length(body))
 
 
+def good_open(payload: dict[str, Any]) -> str:
+    """An open that meets the check: the date, every section, a handoff to the first."""
+    sections = payload["sections"]
+    return (
+        f"Good morning. Here is the news for {payload['date_spoken']}, covering "
+        f"{opening.join(sections)}. We begin in {sections[0]}."
+    )
+
+
+#: What :func:`good_open` says for DAY's stories, whose source has no topic (section "the news").
+DAY_OPEN = "Good morning. Here is the news for Sunday, November 8, covering the news. "
+DAY_OPEN += "We begin in the news."
+#: The template's text for DAY's stories.
+DAY_TEMPLATE = FALLBACK_OPEN.format(
+    date_spoken="Sunday, November 8", sections="the news", first="the news"
+)
+
+
 def answer(
     edit: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] = lambda s: s,
     **document: Any,
@@ -184,7 +203,7 @@ def answer(
 
     def reply(request: LLMRequest) -> str:
         body = {
-            "open": "Good morning. Here is the news.",
+            "open": good_open(prompt_payload(request)),
             "segments": edit([grounded(s) for s in prompt_payload(request)["stories"]]),
             "signoff": "That is all for today.",
         }
@@ -199,7 +218,10 @@ def reframed(request: LLMRequest) -> str:
     assert "written" in payload, "expected a reframing call"
     return json.dumps(
         {
-            "open": "Today: " + "; ".join(s["title"] for s in payload["stories"]) + ".",
+            "open": "Today: "
+            + "; ".join(s["title"] for s in payload["stories"])
+            + f". It is {payload['date_spoken']}, covering {opening.join(payload['sections'])}. "
+            + f"We start in {payload['sections'][0]}.",
             "segments": [
                 segment(
                     w["story_id"],
@@ -349,7 +371,7 @@ async def test_the_prompt_carries_the_voice_guide_rules_and_payload(
     assert cited["source"] == "Guardian"
     assert set(cited) == {
         "story_id", "title", "summary", "entities", "claim_type", "source", "cites_source",
-        "needs_attribution",
+        "needs_attribution", "section",
     }  # fmt: skip
 
 
@@ -575,7 +597,7 @@ async def test_the_offline_client_runs_the_stage_end_to_end(conn: Connection, it
     stories = [r for r in rows if r["kind"] == "story"]
     assert len(stories) == STORIES_AT_420
     assert rows[0]["kind"] == "open" and rows[-1]["kind"] == "signoff"
-    assert "2026-11-08" in rows[0]["script_text"]
+    assert "November 8" in rows[0]["script_text"]
     assert all(MIN_SEGMENT_SECONDS <= r["est_seconds"] <= 90 for r in stories)
     assert report.segments_written == STORIES_AT_420 + 2
 
@@ -636,9 +658,9 @@ async def test_a_dropped_story_is_backfilled_and_the_open_names_only_aired_stori
     assert [s["story_id"] for s in reframe["stories"]] == aired_ids(conn)
     assert [w["story_id"] for w in reframe["written"]] == aired_ids(conn)
     titles = story_titles(conn)
-    opening = segments(conn)[0]["script_text"]
-    assert all(titles[i] in opening for i in aired_ids(conn))
-    assert titles[dropped] not in opening
+    open_text = segments(conn)[0]["script_text"]
+    assert all(titles[i] in open_text for i in aired_ids(conn))
+    assert titles[dropped] not in open_text
     assert report.grounding_dropped == 1
     assert (report.backfill_calls, report.backfilled, report.reframed) == (1, 1, True)
     assert report.completions == 4
@@ -696,7 +718,7 @@ async def test_no_backfill_or_reframe_past_the_spend_cap(conn: Connection, items
     assert report.completions == 2
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
     # The draft's open previewed the dropped story, so a fixed one airs instead.
-    assert segments(conn)[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
 
 
 async def test_the_token_cap_ends_backfill_without_failing_the_episode(
@@ -713,7 +735,7 @@ async def test_the_token_cap_ends_backfill_without_failing_the_episode(
     assert report.completions == 2
     assert report.backfill_calls == 0
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
-    assert segments(conn)[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
     assert episode_status(conn) == "scripted"
 
 
@@ -723,7 +745,7 @@ async def test_an_unusable_reframe_airs_the_fixed_open(conn: Connection, items: 
     await run(conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), "not json"]))
 
     rows = segments(conn)
-    assert rows[0]["script_text"] == FALLBACK_OPEN.format(date=DAY.isoformat())
+    assert rows[0]["script_text"] == DAY_TEMPLATE
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
 
 
@@ -842,3 +864,380 @@ def test_the_command_refuses_to_guess_a_provider(
 def test_the_command_rejects_a_bad_date(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--date", "yesterday"])
+
+
+# ── Sections, the open check and the lead (EAR-43) ─────────────────────────
+
+#: The source topics the labelled tests give the fixture's four outlets.
+OUTLET_TOPICS = {
+    "Guardian": "world news",
+    "BBC": "tennis, golf, Formula 1",
+    "NPR": "AI",
+    "PBS": "science and health",
+}
+OUTLET_SECTIONS = {
+    "Guardian": "world news",
+    "BBC": "sports",
+    "NPR": "tech",
+    "PBS": "science and health",
+}
+
+
+def give_topics(conn: Connection) -> None:
+    for name, topic in OUTLET_TOPICS.items():
+        conn.execute(
+            text("UPDATE sources SET topics = ARRAY[:t] WHERE name = :n"), {"t": topic, "n": name}
+        )
+
+
+def section_of_story(conn: Connection) -> dict[int, str]:
+    rows = conn.execute(
+        text("""
+            SELECT st.id, src.name
+            FROM stories st
+            JOIN items i ON i.id = st.canonical_item_id
+            JOIN raw_items r ON r.id = i.raw_item_id
+            JOIN sources src ON src.id = r.source_id
+        """)
+    )
+    return {story_id: OUTLET_SECTIONS[name] for story_id, name in rows}
+
+
+async def test_every_story_segment_starts_with_its_sections_label_and_nothing_else_does(
+    conn: Connection, items: Items
+) -> None:
+    from earbrief.local import LocalSegment
+
+    give_topics(conn)
+    items.many(STORIES_AT_420)
+    cluster(conn, episode_date=DAY)
+
+    await script(
+        conn,
+        FakeLLMClient([answer()]),
+        episode_date=DAY,
+        config=CONFIG,
+        budget=TokenBudget(limit=10_000_000),
+        local=LocalSegment("Traffic is light."),
+    )
+
+    sections = section_of_story(conn)
+    rows = segments(conn)
+    stories = [r for r in rows if r["kind"] == "story"]
+    assert len(stories) == STORIES_AT_420
+    for row in stories:
+        assert row["script_text"].startswith(f"In {sections[row['story_id']]}: ")
+    assert {r["script_text"].split(":")[0] for r in stories} <= {
+        f"In {s}" for s in OUTLET_SECTIONS.values()
+    }
+    others = [r for r in rows if r["kind"] != "story"]
+    assert {r["kind"] for r in others} == {"open", "local", "signoff"}
+    assert not any(r["script_text"].startswith("In ") for r in others)
+    assert next(r for r in rows if r["kind"] == "local")["script_text"] == "Traffic is light."
+
+
+async def test_a_source_without_a_topic_is_labelled_the_news(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420)
+
+    await run(conn, FakeLLMClient([answer()]))
+
+    stories = [r for r in segments(conn) if r["kind"] == "story"]
+    assert all(r["script_text"].startswith("In the news: ") for r in stories)
+
+
+async def test_grounding_never_sees_the_label(
+    conn: Connection, items: Items, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import earbrief.script as script_module
+
+    give_topics(conn)
+    items.many(STORIES_AT_420)
+    seen: list[str] = []
+    real = script_module.violations
+
+    def spy(text: str, *args: Any, **kwargs: Any) -> Any:
+        seen.append(text)
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(script_module, "violations", spy)
+    client = FakeLLMClient([answer()])
+
+    report = await run(conn, client)
+
+    assert seen and not any(t.startswith("In ") for t in seen)
+    assert report.grounding_rejected == 0
+    stored = {r["story_id"]: r["script_text"] for r in segments(conn) if r["kind"] == "story"}
+    for story in prompt_payload(client.requests[0])["stories"]:
+        written = grounded(story)["text"]
+        assert stored[story["story_id"]] == f"In {story['section']}: {written}"
+
+
+async def test_the_label_counts_toward_no_length(conn: Connection, items: Items) -> None:
+    items.many(STORIES_AT_420)
+    client = FakeLLMClient([answer()])
+
+    await run(conn, client)
+
+    written = {s["story_id"]: grounded(s) for s in prompt_payload(client.requests[0])["stories"]}
+    for row in segments(conn):
+        if row["kind"] == "story":
+            assert row["est_seconds"] == written[row["story_id"]]["est_seconds"]
+
+
+async def test_the_fallback_is_logged_with_the_date_and_reason_only(
+    conn: Connection, items: Items, caplog: pytest.LogCaptureFixture
+) -> None:
+    items.many(STORIES_AT_420)
+    bad_open = "Good morning. Here is the news. We start in the news."
+
+    with caplog.at_level("INFO", logger="earbrief.script"):
+        report = await run(conn, FakeLLMClient([answer(open=bad_open)]))
+
+    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE and report.open_template
+    assert "2026-11-08" in caplog.text and "(no date)" in caplog.text
+    assert bad_open not in caplog.text
+
+
+async def test_each_failing_open_is_replaced_by_the_template_and_never_retried(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420)
+    give_topics(conn)
+    cluster(conn, episode_date=DAY)
+
+    def sections_of(request: LLMRequest) -> list[str]:
+        return prompt_payload(request)["sections"]
+
+    cases = {
+        "no date": lambda p: (
+            f"Good morning. {opening.join(p['sections'])}. We start in {p['sections'][0]}."
+        ),
+        "missing section": lambda p: (
+            f"Good morning, it's {p['date_spoken']}. Today: {p['sections'][0]}. "
+            f"We start in {p['sections'][0]}."
+        ),
+        "no handoff": lambda p: (
+            f"Good morning, it's {p['date_spoken']}. {opening.join(p['sections'])}. Here we go."
+        ),
+    }
+    for reason, make in cases.items():
+        conn.execute(text("DELETE FROM episodes"))
+
+        def reply(request: LLMRequest, make=make) -> str:  # type: ignore[no-untyped-def]
+            return answer(open=make(prompt_payload(request)))(request)
+
+        client = FakeLLMClient([reply])
+        report = await run(conn, client)
+
+        payload = prompt_payload(client.requests[0])
+        expected = opening.template(DAY, payload["sections"])
+        assert segments_by_kind(conn, "open") == [expected], reason
+        assert opening.check(expected, DAY, payload["sections"]) is None
+        assert report.open_template and len(client.requests) == 1, reason
+        assert sections_of(client.requests[0]) == payload["sections"]
+
+
+def segments_by_kind(conn: Connection, kind: str) -> list[str]:
+    return [r["script_text"] for r in segments(conn) if r["kind"] == kind]
+
+
+async def test_a_compliant_open_airs_as_written_without_the_template(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420)
+
+    report = await run(conn, FakeLLMClient([answer()]))
+
+    assert segments(conn)[0]["script_text"] == DAY_OPEN
+    assert not report.open_template
+
+
+async def test_a_reframed_open_is_checked_against_the_stories_that_air(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 2)
+
+    def bad_reframe(request: LLMRequest) -> str:
+        body = json.loads(reframed(request))
+        body["open"] = "Good morning. Six stories follow."
+        return json.dumps(body)
+
+    client = FakeLLMClient([answer(spoil(0)), answer(spoil(0)), answer(), bad_reframe])
+
+    report = await run(conn, client)
+
+    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
+    assert report.open_template and report.reframed
+
+
+async def test_a_good_reframed_open_airs(conn: Connection, items: Items) -> None:
+    items.many(STORIES_AT_420 + 2)
+
+    report = await run(
+        conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), answer(), reframed])
+    )
+
+    assert segments(conn)[0]["script_text"].startswith("Today: ")
+    assert report.reframed and not report.open_template
+
+
+async def test_the_template_stored_on_failure_names_the_sections_of_what_airs(
+    conn: Connection, items: Items
+) -> None:
+    give_topics(conn)
+    items.many(STORIES_AT_420)
+    client = FakeLLMClient([answer(open="Hello.")])
+
+    await run(conn, client)
+
+    sections = prompt_payload(client.requests[0])["sections"]
+    stored = segments(conn)[0]["script_text"]
+    assert stored == opening.template(DAY, sections)
+    assert all(section in stored for section in sections)
+    assert stored.endswith(f"We start in {sections[0]}.")
+
+
+async def test_the_offline_provider_open_passes_the_check(conn: Connection, items: Items) -> None:
+    give_topics(conn)
+    items.many(STORIES_AT_420)
+
+    report = await run(conn, OfflineLLMClient(RESPONDERS))
+
+    sections = opening.distinct(
+        r["script_text"].split(": ")[0].removeprefix("In ")
+        for r in segments(conn)
+        if r["kind"] == "story"
+    )
+    assert not report.open_template
+    assert opening.check(segments(conn)[0]["script_text"], DAY, sections) is None
+
+
+async def test_the_prompt_carries_the_date_the_sections_and_each_stories_section(
+    conn: Connection, items: Items
+) -> None:
+    give_topics(conn)
+    items.many(STORIES_AT_420)
+    client = FakeLLMClient([answer()])
+
+    await run(conn, client)
+
+    payload = prompt_payload(client.requests[0])
+    assert payload["date_spoken"] == "Sunday, November 8"
+    stories = payload["stories"]
+    assert payload["sections"] == opening.distinct(s["section"] for s in stories)
+    assert set(payload["sections"]) <= set(OUTLET_SECTIONS.values())
+    sections = section_of_story(conn)
+    assert all(s["section"] == sections[s["story_id"]] for s in stories)
+
+
+def test_the_rules_and_the_voice_guide_state_the_three_requirements() -> None:
+    from earbrief.script import RULES
+
+    rules = RULES.lower()
+    voice = VOICE.read_text().lower()
+    for text_ in (rules, voice):
+        assert "date" in text_ and "section" in text_ and "why it matters" in text_
+        assert "lead" in text_
+    assert "date_spoken" in rules and "sections" in rules
+    assert "label" in rules and "never" in rules
+    # The guide must not tell the model to speak a label or a transition of its own.
+    assert "no label of your own" in voice
+
+
+async def test_the_lead_airs_first_and_the_candidate_log_matches_the_segments(
+    conn: Connection, items: Items, new_source: NewSource
+) -> None:
+    from earbrief import candidates as candidate_log
+    from earbrief.listeners import PRIMARY
+
+    items.many(STORIES_AT_420 + 1)
+    # The second outlet's story is the only corroborated one, and the most important.
+    corroborated = items.add("Corroborated news", importance=5, axis=900)
+    items.add("Same story elsewhere", importance=5, axis=900)
+    client = FakeLLMClient([answer()])
+
+    await run(conn, client)
+
+    story_order = [s["story_id"] for s in prompt_payload(client.requests[0])["stories"]]
+    assert aired_ids(conn) == story_order
+    logged = {
+        e.story_id: e.position for e in candidate_log.for_day(conn, PRIMARY, DAY) if e.position
+    }
+    positions = {r["story_id"]: r["position"] for r in segments(conn) if r["kind"] == "story"}
+    assert logged == positions
+    lead = conn.execute(
+        text("SELECT id FROM stories WHERE canonical_item_id = :i"), {"i": corroborated}
+    ).scalar_one()
+    assert story_order[0] == lead
+
+
+async def test_a_second_listeners_labels_and_lead_come_from_their_own_picks(
+    conn: Connection, items: Items
+) -> None:
+    from earbrief import preferences
+    from earbrief.listeners import PRIMARY, create
+    from earbrief.preferences import Rule
+
+    give_topics(conn)
+    ids = items.many(STORIES_AT_420 + 1)
+    cluster(conn, episode_date=DAY)
+    guest = create(conn, "guest").id
+    skipped = conn.execute(
+        text("SELECT topics[1] FROM items WHERE id = :id"), {"id": ids[0]}
+    ).scalar_one()
+    conn.execute(text("UPDATE items SET topics = ARRAY['topic_' || id]"))
+    skipped = f"topic_{ids[0]}"
+    preferences.store(
+        conn, "none of that", [Rule(scope=("topic", skipped), action="exclude")],
+        episode_id=None, listener_id=guest,
+    )  # fmt: skip
+    clients = {PRIMARY: FakeLLMClient([answer()]), guest: FakeLLMClient([answer()])}
+
+    for listener, client in clients.items():
+        await script(
+            conn, client, episode_date=DAY, config=CONFIG,
+            budget=TokenBudget(limit=10_000_000), listener_id=listener,
+        )  # fmt: skip
+
+    def stored(listener: int) -> list[str]:
+        return [
+            r[0]
+            for r in conn.execute(
+                text("""
+                    SELECT g.script_text FROM segments g JOIN episodes e ON e.id = g.episode_id
+                    WHERE e.listener_id = :l AND g.kind = 'story' ORDER BY g.position
+                """),
+                {"l": listener},
+            )
+        ]
+
+    for listener, client in clients.items():
+        payload = prompt_payload(client.requests[0])
+        texts = stored(listener)
+        assert [t.split(": ")[0] for t in texts] == [
+            f"In {s['section']}" for s in payload["stories"]
+        ]
+    primary_ids = [s["story_id"] for s in prompt_payload(clients[PRIMARY].requests[0])["stories"]]
+    guest_ids = [s["story_id"] for s in prompt_payload(clients[guest].requests[0])["stories"]]
+    skipped_story = conn.execute(
+        text("SELECT id FROM stories WHERE canonical_item_id = :i"), {"i": ids[0]}
+    ).scalar_one()
+    assert skipped_story not in guest_ids
+    assert len(guest_ids) == len(primary_ids)
+
+
+async def test_rescripting_the_same_date_gives_the_same_labels_open_and_order(
+    conn: Connection, items: Items
+) -> None:
+    give_topics(conn)
+    items.many(STORIES_AT_420 + 1)
+
+    first_report = await run(conn, FakeLLMClient([answer()]))
+    first = [(r["position"], r["kind"], r["story_id"], r["script_text"]) for r in segments(conn)]
+    second_report = await run(conn, FakeLLMClient([answer()]))
+    second = [(r["position"], r["kind"], r["story_id"], r["script_text"]) for r in segments(conn)]
+
+    assert second == first
+    assert first_report.open_template == second_report.open_template

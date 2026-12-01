@@ -32,7 +32,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-40 | Sign audio and chapter URLs so an episode cannot be fetched by guessing its id | EAR-37 | done |
 | EAR-41 | Push an alert when a source is auto-disabled | | done |
 | EAR-42 | Score follow-ups to stories you rated up (follow_up_bonus) | | done |
-| EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | todo |
+| EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | done |
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | todo |
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | todo |
 
