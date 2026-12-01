@@ -9,7 +9,7 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Now
 
-EAR-41: starting.
+EAR-42: starting.
 
 ## Log
 
@@ -18,3 +18,4 @@ EAR-41: starting.
 - EAR-39 done: candidate_outcomes table (0018), candidates.py, `admin why`. Fix round 1 folded in: whole log build under the savepoint, listener id in the warning, new outcome `dropped_script`, caps recorded when the loop skips (spec updated). Accepted label-only edges: topic_floor-then-cap logs the cap; grounding-fail-then-validation-drop logs dropped_grounding. TTS drops leave the row `picked`: decide in EAR-66's brief whether TTS updates rows. Migration 0018 was edited before commit; local loop DB needs FRESH_DB=1 once.
 - EAR-38 done: New York Post NFL/NBA/NHL and Pro Football Talk added at 0.80 (proposed). Tester found laundering holes (feeds of one publisher counted separately; credit "ESPN" ≠ "ESPN NFL"), fixed per decision 0001: `sources.publisher` (migration 0019) and credits mapped through a feed→publisher alias map, so counts only fall. Two fix rounds. Nits left: README lines ~183-186 don't say credits are also mapped (fold into the next README touch); `test_a_source_without_a_publisher_is_its_own_outlet` is weak (covered by a tester test). docs/v0-notes.md is not in this worktree.
 - EAR-40 done: MEDIA_SIGNING_KEY (unset = as today) signs /audio and /chapters per docs/specs/media-urls.md; feed enclosure, podcast:chapters and player emit ?s=; uvicorn access log redacts s. HEAD on /audio stays 405. Fix round 1: docs and test placement only. Needs Peter: SSM key (apps-infra/EAR-40.md), Caddy URI logging question.
+- EAR-41 done: ingest sends one ntfy alert per source it auto-disables, after all source rows are written, via `alert_best_effort`; any alert failure is logged, never raised. Passed first round. Nits for the next README/ingest touch: README ~826 test command `-k disable` should be `uv run pytest tests/test_ingest.py`; the alert text says "after 5 consecutive failures" (constant) rather than `outcome.fail_count`. Alerts go out before the caller commits (accepted).

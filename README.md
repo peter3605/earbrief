@@ -143,7 +143,9 @@ re-run inserts nothing rather than erroring.
 
 A failed fetch is a return value, not an exception — that is what keeps one dead
 source from taking the run down with it. Five consecutive failures disable the
-source (design section 11); a single success clears the streak.
+source (design section 11) and send a push notification naming it and its last
+error, once per disabled source, after the run's database writes; a failed or
+unconfigured alert is logged and changes nothing. A single success clears the streak.
 
 It never fetches anything but the feed URL. No article scraping, by design
 (section 7): a headline-only feed yields a thin item, and that is reflected in
@@ -817,6 +819,11 @@ and 2 when `NTFY_TOPIC` is unset.
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
 | `NTFY_SERVER` | `https://ntfy.sh` | The ntfy server |
+
+Ingest sends the same kind of notification when it auto-disables a source after
+five consecutive failures: the source's id and name and its last error, one per
+source, best effort (`NTFY_TOPIC` unset or ntfy down is logged and ingest carries
+on). Tests: `tests/test_ingest.py -k disable`.
 
 To receive alerts, install the ntfy app and subscribe to the topic.
 

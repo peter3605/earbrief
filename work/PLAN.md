@@ -30,7 +30,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-39 | Record why each candidate story was left out of an episode | | done |
 | EAR-38 | Let NFL, NBA and NHL stories pass the single-source rule with a second independent outlet | EAR-39 | done |
 | EAR-40 | Sign audio and chapter URLs so an episode cannot be fetched by guessing its id | EAR-37 | done |
-| EAR-41 | Push an alert when a source is auto-disabled | | todo |
+| EAR-41 | Push an alert when a source is auto-disabled | | done |
 | EAR-42 | Score follow-ups to stories you rated up (follow_up_bonus) | | todo |
 | EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | todo |
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | todo |

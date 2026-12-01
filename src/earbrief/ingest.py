@@ -441,9 +441,8 @@ def _record_failure(conn: Connection, source: Source, error: str) -> tuple[int, 
     ).one()
 
     if not enabled:
-        # Section 11 pairs auto-disable with a notification. Push alerting is
-        # its own story; until it lands this log line is the notification, and
-        # it names the source so the message needs no other context.
+        # Section 11 pairs auto-disable with a notification; ``ingest`` sends the
+        # push once every source's row is written (EAR-41).
         log.warning(
             "source %s (%s) disabled after %d consecutive failures; last error: %s",
             source.id,
@@ -565,4 +564,29 @@ async def ingest(
                     )
                 )
 
-    return IngestReport(outcomes=tuple(outcomes))
+    report = IngestReport(outcomes=tuple(outcomes))
+    await _alert_disabled(client, report.disabled)
+    return report
+
+
+async def _alert_disabled(client: httpx.AsyncClient, disabled: Sequence[SourceOutcome]) -> None:
+    """Push one notification per source this run disabled (design section 11, EAR-41).
+
+    Sent after the bookkeeping so no database write waits on, or is lost to, the
+    network. An alert is never allowed to raise out of ingest (EI-11), so anything
+    it throws is logged by type only: the message must not carry the topic (EI-8).
+    """
+    if not disabled:
+        return
+    # Imported here because guards imports this module (for ``new_client``).
+    from earbrief.guards import alert_best_effort
+
+    for outcome in disabled:
+        message = (
+            f"Source {outcome.source_id} ({outcome.name}) was disabled after "
+            f"{FAILURES_BEFORE_DISABLE} consecutive failures. Last error: {outcome.error}"
+        )
+        try:
+            await alert_best_effort(client, message, title="earbrief: source disabled")
+        except Exception as exc:  # an alert must never stop ingest
+            log.error("source-disabled alert not delivered (%s)", type(exc).__name__)
