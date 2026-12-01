@@ -624,6 +624,22 @@ uv run pytest tests/test_tts.py
   so publish can be checked with `ffprobe` and `ebur128` offline.
 - Audio stays on local disk. A timer on the box, outside the container, copies
   it to S3, so the app has no AWS code.
+- **Cleanup.** With `AUDIO_CLEANUP=1` (set in `box/docker-compose.box.yml`) the
+  morning run ends by removing audio nothing needs
+  (`src/earbrief/audio_cleanup.py`, `docs/specs/audio-cleanup.md`): the
+  `episodes/<id>.mp3` of a published episode outside its listener's latest 50
+  (the feed's own query, so every listed episode is kept), and the
+  `segments/<id>/` directory of any episode dated more than 7 days before the
+  run's date, except a `rendered` one (a resume from `scripted` rebuilds them
+  from `cache/` with no TTS call, but `rendered` resumes at publish, which needs
+  the files). A path that cannot be removed is skipped and counted as failed. It never
+  touches `cache/`, temp files, or a name that is not an episode id with a row.
+  It is best effort: a failure is one log line and the run's exit code is
+  unchanged. It logs one summary line (files, directories, bytes). The S3 copy
+  is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
+  `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
+  still renders, with its audio a 404. `cache/` is not pruned.
+  `uv run pytest tests/test_audio_cleanup.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -635,6 +651,7 @@ uv run pytest tests/test_tts.py
 | `TTS_SETTINGS` | `{}` | Provider voice settings, as JSON |
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
+| `AUDIO_CLEANUP` | *(unset: off)* | `1` or `true` removes old episode files and segment audio after the run (see Cleanup above) |
 
 ### The web service: feed, audio and admin
 

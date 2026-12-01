@@ -113,6 +113,10 @@ services:
     <<: *app
     profiles: ["jobs"]
     command: ["worker"]
+    environment:
+      <<: *settings
+      # Remove audio no feed or resume needs after each run (EAR-65).
+      AUDIO_CLEANUP: "1"
     volumes:
       - ./audio:/data/audio
     restart: "no"

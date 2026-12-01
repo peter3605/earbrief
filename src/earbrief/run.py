@@ -42,6 +42,7 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import anyio
 import httpx
@@ -73,6 +74,9 @@ ALERT_TITLES = {
 
 #: How long the run's sessionize step may wait on a lock, then on any one
 #: statement, before it gives up for the day (Postgres interval syntax).
+#: The same limits for the audio cleanup's queries (EAR-65).
+AUDIO_CLEANUP_LOCK_TIMEOUT = "5s"
+AUDIO_CLEANUP_STATEMENT_TIMEOUT = "60s"
 SESSIONIZE_LOCK_TIMEOUT = "5s"
 SESSIONIZE_STATEMENT_TIMEOUT = "60s"
 #: The same limits for the run's profile update.
@@ -242,6 +246,28 @@ def profile_update_best_effort(engine: Engine) -> None:
             log.warning("profile update skipped for %s: %s", listener.name, exc)
 
 
+def audio_cleanup_best_effort(engine: Engine, audio_dir: Path, day: dt.date) -> None:
+    """Remove audio no feed or resume needs, once every listener's episode is published.
+
+    Off unless ``AUDIO_CLEANUP`` is set. It runs last so it can never delay an
+    episode, and a failure is one logged line: the run's exit code is unchanged
+    (EAR-65, EI-11).
+    """
+    try:
+        # Imported here: it pulls in the web app for the feed's query, and an
+        # import error must be as harmless as any other failure of this step.
+        from earbrief import audio_cleanup
+
+        if not audio_cleanup.enabled():
+            return
+        with engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{AUDIO_CLEANUP_LOCK_TIMEOUT}'"))
+            conn.execute(text(f"SET LOCAL statement_timeout = '{AUDIO_CLEANUP_STATEMENT_TIMEOUT}'"))
+            audio_cleanup.log_summary(audio_cleanup.cleanup(conn, audio_dir, day))
+    except Exception as exc:  # no cleanup failure is worth the run's exit status
+        log.warning("audio cleanup skipped: %s", exc)
+
+
 def _elapsed_ms(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
@@ -305,6 +331,7 @@ async def _main(episode_date: dt.date) -> int:
                     shared_done = shared_done or "cluster" in result.stages_run
                     if stage is not None and failed is None:
                         failed = (stage, None if listener.id == PRIMARY else listener.name)
+        audio_cleanup_best_effort(engine, config.publish.audio_dir, episode_date)
     except OperationalError as exc:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         print(outcome("database"), file=sys.stderr)
