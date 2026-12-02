@@ -47,7 +47,12 @@ branch to take a prefix:
 
 ## Now
 
-Run finished. Nothing in progress. See the summary.
+2026-12-01, between runs: Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
+resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
+rules: reports quote the suite's last line, and the orchestrator may make doc-only review fixes
+itself. The loop's settings moved to `.claude/settings.local.json` (untracked) so they never reach
+`main`. EAR-50b, EAR-62a, EAR-39b and EAR-B33 are on the board. EAR-44 stays blocked until a
+snapshot is in `var/snapshots/`.
 
 ## Log
 

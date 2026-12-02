@@ -13,6 +13,32 @@ to the iOS app, in one run. Planned 2026-11-30. The story text (done-when, notes
 - Delivery stays 05:00 ET for every listener until EAR-B32.
 - Server-rendered Jinja with HTMX where it helps; no SPA.
 
+**Resuming after the first run (Peter's answers, 2026-12-01).** Every answer is in
+`work/BLOCKED.md`; do not reopen one. Order for the next run:
+
+1. **EAR-62a** first: the access-log redaction only, split out of the EAR-62 stash (production
+   logs hold raw client IPs and feed tokens today). Read that part of the change with
+   `git stash show -p f3dfa49` (or `git show f3dfa49:<path>`), brief the implementer to re-apply
+   only it, then test, review and commit. Leave the stash itself for step 6.
+2. **EAR-39b**: delete the test that cannot fail (Needs Peter entry, EAR-39).
+3. **EAR-45**: `git stash apply` the "EAR-45 blocked" stash, add decision 0002's §7 wording, then
+   tester and reviewer. Agents may run the suite on a DESIGN.md change.
+4. **EAR-46** after EAR-45 is committed: apply its stash, resolve the §2/§5.1 overlap keeping
+   both changes, make the review's four edits and three notes, then review.
+5. **EAR-48**: apply its stash, make the three doc fixes, then review.
+6. **EAR-62**: apply its stash after EAR-62a (drop what 62a already committed), `ruff format`,
+   split the one assertion, then test and review.
+7. Then Phase B in table order, and Phase C.
+
+**Doc-only fixes.** When a reviewer's remaining findings are documentation text only (as on
+EAR-45, EAR-46 and EAR-48), the orchestrator may make those text fixes itself instead of spending a
+fix round, then run the reviewer again; such a task gets three review rounds. Code, templates and
+tests are still the implementer's.
+
+**Reports must show the suite ran.** An implementer or tester report without the last line of its
+final `scripts/test.sh` run (`== all checks passed`, or the step that failed) is not DONE or PASS;
+send it back. In the first run one implementer reported a passing suite it had not run.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -33,29 +59,31 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-41 | Push an alert when a source is auto-disabled | | done |
 | EAR-42 | Score follow-ups to stories you rated up (follow_up_bonus) | | done |
 | EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | done |
+| EAR-62a | Keep client IPs and feed tokens out of the app's access log (split from EAR-62's stash) | | todo |
+| EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | todo |
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
-| EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | blocked |
+| EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | todo |
 
 ## Phase B: the public web launch
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | | blocked |
-| EAR-48 | Compile each allowlisted source's terms of use for its feed | | blocked |
+| EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | EAR-45 | todo |
+| EAR-48 | Compile each allowlisted source's terms of use for its feed | | todo |
 | EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | done |
 | EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
-| EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | blocked |
-| EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | blocked |
-| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | blocked |
-| EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | blocked |
-| EAR-57 | Build the web app's shared layout and design system | EAR-46 | blocked |
-| EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | blocked |
-| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | blocked |
-| EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | blocked |
-| EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | blocked |
-| EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43 | blocked |
+| EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | todo |
+| EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | todo |
+| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | todo |
+| EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | todo |
+| EAR-57 | Build the web app's shared layout and design system | EAR-46 | todo |
+| EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | todo |
+| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | todo |
+| EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | todo |
+| EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | todo |
+| EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | todo |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
-| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | blocked |
+| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | todo |
 
 ## Phase C: after the web launch work
 
@@ -63,12 +91,12 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B32 | Deliver each listener's episode by 06:00 in their own time zone | EAR-56 | blocked |
-| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60 | blocked |
-| EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | blocked |
-| EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | blocked |
-| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | blocked |
-| EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26, EAR-39 | blocked |
+| EAR-B32 | Deliver each listener's episode by 06:00 in their own time zone | EAR-56 | todo |
+| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60 | todo |
+| EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
+| EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
+| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |
+| EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26, EAR-39 | todo |
 
 ## Notes
 

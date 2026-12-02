@@ -9,3 +9,7 @@ __pycache__/
 .claude/lc-plan/
 .claude/_pre-plugin/
 var/
+
+# The agent loop's settings stay in its own worktree (they point at the loop database and
+# deny merges); keep them off main so normal sessions are unaffected.
+.claude/settings.local.json

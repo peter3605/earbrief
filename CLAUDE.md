@@ -78,9 +78,12 @@ own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
 9. Only the orchestrator touches Launch Control, and only the story it is working on.
 10. Keep reports under 40 lines, in the format your role's instructions give.
 11. If a permission check or any other guard refuses an action, stop. Do not retry it another way:
-    not with a different tool, a script or a shell command. Say what was refused in your report, and
+    not with a different tool (Edit and Write included), a script or a shell command. Say what was refused in your report, and
     the orchestrator logs it under "Needs Peter". One exception: if Docker or the database is still
     starting, wait a minute and run `scripts/test.sh` again.
+12. Every implementer and tester report quotes the last line of its final `scripts/test.sh` run
+    (`== all checks passed`, or the step that failed). A report that says the suite passed without
+    that line is not DONE or PASS. Never report a run you did not make.
 
 ### Needs Peter
 
