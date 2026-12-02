@@ -106,7 +106,7 @@ Board: https://www.notion.so/429074d920fe81b3860cdf30c3c54f06 · Estimate L · S
 
 **Done when:** config/topics.yaml lists 15-25 topics (name, a one-line description used as the seed statement, and its sources), each covered by at least 2 independent enabled outlets whose feeds resolve with recent entries, or marked beta with one primary source; the sync command loads them; a test fails if a non-beta topic has fewer than 2 outlets; region-specific topics (DC local news, DC traffic and weather) are marked as such; new sources pass EAR-48's terms check.
 
-**Notes and traps:** Today's 32 sources cover about 10 topics, tuned to Peter (Ravens, Orioles, WTOP/WAMU, DC traffic, AWS/GitHub/Cloudflare blogs). A user can only hear what the catalog covers, so this is what 'customize your topics' really means. A topic with one outlet can never pass the single-source rule (see EAR-38). Propose trust scores for each new source; Peter approves them in EAR-52. Candidates: world, US politics, business and markets, tech, AI, science, health, climate, each major US league, soccer, F1, tennis, entertainment.
+**Notes and traps:** Today's 32 sources cover about 10 topics, tuned to Peter (Ravens, Orioles, WTOP/WAMU, DC traffic, AWS/GitHub/Cloudflare blogs). A user can only hear what the catalog covers, so this is what 'customize your topics' really means. CORRECTED 2026-12-01: a topic whose only outlets are below trust 0.85 can never pass the single-source rule (see EAR-38), but a single primary source at 0.85 or higher can carry a story with attribution (design section 3, rule 3); such topics are `beta` (DESIGN §18.4, EAR-46). Candidates must be publishers' own feeds, never aggregators. Propose trust scores for each new source; Peter approves them in EAR-52. Candidates: world, US politics, business and markets, tech, AI, science, health, climate, each major US league, soccer, F1, tennis, entertainment.
 
 ## EAR-54: Add accounts with email magic-link sign-in and a session cookie
 
@@ -243,3 +243,19 @@ Board: https://www.notion.so/429074d920fe81d29e21dc025c8bc398 · Estimate M · S
 **Done when:** Tapping a segment shows its outlets with links, how many independent sources backed it, whether it was an exploration pick, and the main reasons it scored well (topic match, importance, recency, corroboration) in plain words; the same view exists on the web episode page; data comes from EAR-39's rows.
 
 **Notes and traps:** This is Earbrief's difference in a crowded market: you can check where every story came from and why it was chosen. Plain language, no raw scores.
+
+## EAR-62a: Keep client IPs and feed tokens out of the app's access log
+
+Board: https://www.notion.so/42a074d920fe812e83b3da50c0957f06 · Estimate XS · Seq 56.5 (added 2026-12-01)
+
+**Done when:** uvicorn's access log on the box shows the client address as '-' and the values of t= and s= as REDACTED (matched by decoded parameter name); a test drives requests with a feed token, an admin token and a media signature through the app's log setup and finds none of the three values or the client IP in the output; scripts/test.sh passes.
+
+**Notes and traps:** The fix already exists in the 'EAR-62 blocked' stash (f3dfa49); take only that part, ahead of the legal pages. The Caddy side is an apps-infra change Peter applies from docs/checklists/apps-infra/EAR-62.md.
+
+## EAR-39b: Remove the test that cannot fail from EAR-39's candidate log tests
+
+Board: https://www.notion.so/42a074d920fe8121879ff31923ffb2a2 · Estimate XS · Seq 59.5 (added 2026-12-01)
+
+**Done when:** tests/test_candidates.py no longer has test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap; test_a_capped_source_pick_displaced_by_exploration_is_not_selected_not_source_cap still covers the case; scripts/test.sh passes.
+
+**Notes and traps:** Peter approved deleting it on 2026-12-01.
