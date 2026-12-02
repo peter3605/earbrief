@@ -702,3 +702,48 @@ def test_a_token_with_percent_and_non_ascii_characters_round_trips(
         assert not urlsplit(feedback).fragment and not urlsplit(player).fragment
         assert http.get(feedback.removeprefix(BASE)).status_code == 200
         assert http.get(player.removeprefix(BASE)).status_code == 200
+
+
+def test_the_demo_page_says_thumbs_are_the_signal_not_byte_ranges(client: TestClient) -> None:
+    # EAR-25: podcast apps fetch the whole file, so ranges cannot show what was played.
+    page = client.get("/").text.lower()
+
+    assert "thumbs" in page
+    assert "per episode" in page
+    assert "which shows what was played" not in page
+    assert "against the segments it covers" not in page
+    assert "listening is the signal" not in page
+
+
+def test_the_demo_pages_signal_step_names_thumbs_listen_and_episode_fetches_only(
+    client: TestClient,
+) -> None:
+    # EAR-45: step 8 itself, not just somewhere on the page, says the signal is thumbs in /listen
+    # and typed rules, and that fetches count per episode. Any wording that has byte ranges
+    # showing playback again fails here.
+    page = client.get("/").text
+    start = page.lower().index("the signal.</strong>")
+    step = page[page.rindex("<li>", 0, start) : page.index("</li>", start)].lower()
+
+    assert "thumbs" in step
+    assert "/listen" in step
+    assert "per episode" in step
+    assert "rules" in step
+    assert "keyed hashes" in step
+    for claim in ("byte range", "against the segments", "shows what was played", "completion"):
+        assert claim not in step, claim
+
+
+def test_the_demo_pages_signal_step_does_not_say_less_is_recorded_than_is(
+    client: TestClient,
+) -> None:
+    # EAR-45 review: listens.py writes a row for every audio request, so step 8 must say each
+    # request is recorded, and must not claim it logs per-episode fetches "and nothing more".
+    page = client.get("/").text
+    start = page.lower().index("the signal.</strong>")
+    raw = page[page.rindex("<li>", 0, start) : page.index("</li>", start)]
+    step = " ".join(raw.lower().split())
+
+    assert "records each audio request" in step
+    assert "nothing more" not in step
+    assert "logs those fetches per episode" not in step

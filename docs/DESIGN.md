@@ -1,7 +1,7 @@
 # Earbrief — Design Document
 
-**Status:** Draft v0.2
-**Last updated:** 2026-09-20
+**Status:** Draft v0.3
+**Last updated:** 2026-12-01
 **Author:** Peter
 
 ---
@@ -10,7 +10,7 @@
 
 A personal, automatically generated podcast. Every morning a scheduled job reads a curated set of credible news sources, selects the stories most relevant to me, writes a script, converts it to audio, and publishes it to a private RSS feed I subscribe to in a normal podcast app.
 
-The system learns what I want to hear from two signals: what I actually listen to versus skip (measured from HTTP range requests against chapter offsets), and preferences I type in plain English.
+The system learns what I want to hear from two signals: a thumbs up or down on each story segment (given in the app's own `/listen` player or on the feedback page), and preferences I type in plain English. Podcast apps fetch a whole episode at once (EAR-25 measured this in Apple Podcasts), so what they request cannot say which segments were played.
 
 **Why it's worth building:** it is a real production pipeline with scheduling, cost control, a recommendation loop, and the hard problem of evaluating non-deterministic output — but the user is me, so scope stays small and the demo is a link someone can subscribe to.
 
@@ -23,7 +23,7 @@ The system learns what I want to hear from two signals: what I actually listen t
 | # | Goal | How it's measured |
 |---|------|-------------------|
 | G1 | A 5–8 minute episode published by 6:00am local, every day | Publish success rate ≥ 99% over 30 days |
-| G2 | Content I actually want | Segment completion rate ≥ 70% after v1 |
+| G2 | Content I actually want | Thumbs-up share of rated story segments ≥ 70% after v1 |
 | G3 | Every factual claim traces to a source | Grounding validation pass rate ≥ 95%, zero unsourced entities in published scripts |
 | G4 | Credible sources only | 100% of items come from the allowlist; no story runs on a single low-trust source |
 | G5 | Cheap and unattended | < $10/month all-in, no manual steps on a normal day |
@@ -73,40 +73,43 @@ We are slightly later on breaking stories and lose the "what are people talking 
 ### Episode structure
 
 ```
-[00:00] Open              ~15s   date, what's coming
-[00:15] Segment 1         45–90s  highest-ranked story
+[00:00] Open              ~15s   date, the sections coming, hand-off to segment 1
+[00:15] Segment 1         45–90s  the lead
 [01:20] Segment 2         45–90s
   ...
 [06:10] Segment 6         45–90s  (one slot is an exploration pick)
 [07:05] Sign-off          ~10s
 ```
 
+- Every story segment starts with a **section label**, `In <section>: `, spoken by code from a fixed map of the story's source topic to a section name (world news, politics, sports, tech ...), never by the model. Grounding and the judge never see the label.
+- **The open** is written by the model and checked by code. It must give the date the way a person says it, name each section coming, in running order, and end by handing off to the first story's section. If the check fails, a code template replaces it ("Good morning. It's Tuesday, December 1, and this is your briefing. Today: ... We start in politics.").
+- **Segment 1 is the lead**: the most important pick that has two or more independent sources, not simply the highest-ranked one. If no pick has two sources, it is the first pick. Only the order changes, never what is picked; exploration picks keep their slots.
 - Each segment is a **separate audio file**, concatenated at publish time with a short silence bed.
 - ID3 chapter markers at known offsets, one per segment.
 - Episode notes list source links per segment, plus a feedback link.
 
-**Why separate files per segment:** exact per-segment listening data, per-segment TTS caching, and the ability to regenerate one segment without redoing the episode. This single decision is what makes the learning loop possible.
+**Why separate files per segment:** chapters at exact offsets, per-segment TTS caching, per-segment thumbs, and the ability to regenerate one segment without redoing the episode. *As built:* it was meant to give exact per-segment listening data too, but Apple Podcasts fetches the whole file at once (EAR-25), and other podcast apps are assumed to as well, so the learning loop runs on per-segment thumbs instead.
 
 ---
 
 ## 5. Architecture
 
 ```
-  SOURCES (allowlist)        PIPELINE  (cron, 05:00 local)            DELIVERY
+  SOURCES (allowlist)        PIPELINE  (timer, 05:00 ET)              DELIVERY
  ┌────────────────────┐   ┌────────────────────────────────┐   ┌──────────────────┐
  │ RSS (wires,        │   │ 1 Ingest      → raw_items      │   │ GET /feed.xml    │
  │     outlets)       │──►│ 2 Normalize   → items      (AI)│──►│   ?t=<token>     │
  │ Official/primary   │   │ 3 Cluster     → stories        │   │                  │
  │     feeds & APIs   │   │ 4 Rank        → selection      │   │ GET /audio/{id}  │
  │ Email-in           │   │ 5 Script      → segments   (AI)│   │   (range-served, │
- │     (newsletters)  │   │ 6 TTS         → audio          │   │    logged)       │
+ │     (newsletters)  │   │ 6 TTS         → audio          │   │ fetches logged)  │
  └────────────────────┘   │ 7 Publish     → episode + RSS  │   └────────┬─────────┘
                           └────────────────────────────────┘            │
                                         ▲                               ▼
                           ┌─────────────┴──────────────┐         Podcast app
                           │  LEARNING                  │               │
                           │  profile, preferences,     │◄──────────────┘
-                          │  listen_events, bandit     │  range requests, feedback
+                          │  segment_ratings, bandit   │  thumbs, feedback
                           └────────────────────────────┘
 ```
 
@@ -114,29 +117,31 @@ We are slightly later on breaking stories and lose the "what are people talking 
 
 | Component | Responsibility | Runtime |
 |-----------|----------------|---------|
-| `worker` | The 7-stage pipeline; nightly profile update | Scheduled container (Railway cron / GH Actions) |
-| `web` | RSS feed, range-served audio + tracking, feedback page, admin | Always-on container (FastAPI) |
-| `db` | Postgres + pgvector | Managed (Supabase / Neon) |
-| `storage` | Segment and episode audio | Cloudflare R2 (S3-compatible) |
+| `worker` | The 7-stage pipeline; nightly profile update; a 06:00 check that alerts if no episode is out | `docker compose run` of the worker image, started by systemd timers on the shared box (05:00 and 06:00 America/New_York) |
+| `web` | RSS feed, range-served audio, `/listen` player, feedback page, admin | Always-on `earbrief-api` container (FastAPI), behind the shared Caddy that terminates TLS |
+| `db` | Postgres + pgvector | The `earbrief` database on the shared RDS Postgres 18 instance |
+| `storage` | Segment and episode audio | Files under `/opt/earbrief/audio` on the box; episode MP3s are copied to S3 by an hourly host timer; the containers get no AWS credentials |
+
+**Where it runs.** One shared AWS box (an EC2 t4g.small, arm64, 2 GB RAM, running Docker) that also hosts other apps. Secrets live in SSM Parameter Store (`/earbrief/<NAME>`) and are rendered into the box's `.env` on every deploy; non-secret settings (model ids, rates, `PUBLIC_BASE_URL`) are versioned in `box/docker-compose.box.yml`. A merge to `main` builds the arm64 image, pushes it to ECR and runs the deploy over SSM from GitHub Actions (OIDC, no stored AWS keys). Alerts (a missed publish, a source auto-disabled, a spend cap hit) are pushed with ntfy. SES in the same AWS account is available for email. `docs/shared-box.md` is the runbook.
 
 ### 5.1 Platform and surfaces
 
-**There is no app to build for listening.** The product is a private RSS feed; the client is whatever podcast app I already use (Apple Podcasts, Overcast, Pocket Casts). That is the whole point of choosing podcast as the medium — playback, offline download, car integration, lock-screen controls and chapter navigation all come free, and the range-request tracking works because the client is a dumb HTTP consumer.
+**There is no app to build for listening.** The product is a private RSS feed; the client is whatever podcast app I already use (Apple Podcasts, Overcast, Pocket Casts). That is the whole point of choosing podcast as the medium — playback, offline download, car integration, lock-screen controls and chapter navigation all come free.
 
 What actually gets built:
 
 | Surface | What it is | Who uses it | Notes |
 |---|---|---|---|
 | **RSS feed** | `GET /feed.xml?t=<token>` | My podcast app | The delivery mechanism. No UI. |
-| **Audio endpoint** | `GET /audio/{id}.mp3` | My podcast app | Range-served through our service so listening can be observed |
-| **Companion web app** | ~4 pages, mobile-friendly | Me | Setup conversation, preference rules, per-segment feedback, source management |
-| **Metrics dashboard** | One page | Me | Completion rates, costs, pipeline health, bandit arm state |
+| **Audio endpoint** | `GET /audio/{id}.mp3` | My podcast app | Range-served through our service, signed; each request is logged, and it counts only as a per-episode fetch |
+| **Companion web app** | ~4 pages, mobile-friendly | Me | Setup conversation, preference rules, per-segment feedback, source management, and the `/listen` player with per-segment thumbs |
+| **Metrics dashboard** | One page | Me | Rating rate, thumbs-up share, costs, pipeline health, bandit arm state |
 | **Public demo page** | One static page | Interviewers, friends | Sample episode with an inline player, architecture diagram, "how it works" |
 | **Worker** | Headless container on a schedule | Nobody | The pipeline |
 
 **Stack for the web surfaces:** server-rendered pages from the same FastAPI service (Jinja + a little HTMX) — no separate frontend build, no SPA. These pages are low-traffic and single-user; a React app would be more machinery than the job needs. The public demo page is static HTML served from the same origin.
 
-**Explicitly not building:** a native mobile app, a login system (token in the URL is sufficient for one listener), or a web player for daily listening. If multi-listener ever happens (v3), the companion app grows a real auth flow and the demo page becomes the signup surface.
+**Explicitly not building:** a native mobile app or a login system (token in the URL is sufficient for one listener). The `/listen` web player exists to give per-segment thumbs a place to be pressed, not to replace the podcast app for daily listening. If multi-listener ever happens (v3), the companion app grows a real auth flow and the demo page becomes the signup surface.
 
 ---
 
@@ -239,11 +244,17 @@ CREATE TABLE listen_events (
   id            bigserial PRIMARY KEY,
   segment_id    bigint REFERENCES segments(id),
   episode_id    bigint NOT NULL REFERENCES episodes(id),
-  event         text NOT NULL,             -- start|progress|complete|skip
+  event         text NOT NULL,             -- range|fetch (start|progress|complete|skip are unused: EAR-25)
   position_ms   int,
   ua_hash       text,
   ip_hash       text,
   created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE segment_ratings (              -- the learning signal
+  segment_id  bigint PRIMARY KEY REFERENCES segments(id) ON DELETE CASCADE,
+  rating      smallint NOT NULL CHECK (rating IN (-1, 1)),   -- latest thumb only
+  updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE preferences (
@@ -289,7 +300,7 @@ Fetch every enabled source concurrently (bounded pool, ~10). Send `If-None-Match
 
 - Per-source timeout 10s, 2 retries with backoff.
 - On failure, increment `fail_count`; at 5 consecutive failures auto-disable the source and notify.
-- Email-in: newsletters forwarded to a dedicated address, parsed by a webhook (Postmark / Cloudflare Email Workers) into `raw_items` under an `email` source.
+- Email-in: newsletters forwarded to a dedicated address, passed through Cloudflare Email Routing to a Worker, which posts them to the web service's `/email-in` webhook; they land in `raw_items` under an `email` source.
 - **Never fetch beyond the feed content** — no full-article scraping. If a feed gives only a headline, that item's summary quality is lower; that is reflected in ranking, not compensated for by scraping.
 
 ### Stage 2 — Normalize (AI; ~150 items → ~15 calls)
@@ -347,9 +358,11 @@ score = 0.30 · cosine(story.embedding, profile.embedding)
       + 0.15 · recency_decay(published_at, half_life=12h)
       + 0.15 · max_trust
       + 0.10 · log1p(independent_source_count) / log(5)
-      + 0.10 · follow_up_bonus          -- parent story I completed before
+      + 0.10 · follow_up_bonus          -- 1 when I thumbed up the parent story (completions once the app player reports them)
       +        preference_adjustments   -- from parsed_rules, additive/multiplicative
 ```
+
+Until the app's own player reports completions (EAR-B28), `follow_up_bonus` is earned by the listener's latest rating on the parent story's segment being a thumbs-up.
 
 **Select** with maximal marginal relevance to avoid five angles on one story:
 
@@ -397,7 +410,7 @@ Structured output:
 
 1. Concatenate with `ffmpeg` (0.6s silence between segments), normalize loudness (EBU R128, −16 LUFS for spoken word).
 2. Write ID3v2 chapter frames (`CTOC`/`CHAP`) at the measured offsets.
-3. Upload to R2; set a long cache TTL.
+3. Write the file to the audio directory on the box, where the host timer copies it to S3.
 4. Insert/update `episodes`, set `status = published`, record `cost_cents`.
 5. Regenerate `feed.xml` (last 50 episodes).
 
@@ -427,31 +440,21 @@ Structured output:
 
 Token is a random 32-byte secret, rotatable. Audio URLs carry an independent long-lived signature.
 
-### Range-served audio + tracking
+### Range-served audio + fetch logging
 
-The web service proxies the object store so it can observe requests:
+The web service serves the audio itself, with range support, because podcast apps need it:
 
 ```
-GET /audio/412.mp3   Range: bytes=1048576-2097151
+GET /audio/412.mp3?s=<sig>   Range: bytes=1048576-2097151
 ```
 
-1. Look up `episodes.duration_ms` and each segment's byte offsets (byte ≈ offset via CBR encoding — **encode CBR specifically so byte offsets map linearly to time**).
-2. Convert the requested range to a time range.
-3. Write a `listen_events` row.
-4. Stream the bytes from R2.
+Each served request is logged as a `listen_events` row with hashed IP and user agent. The raw rows keep the segment and byte range each request overlapped; these are not used to infer what was played. A nightly job (`sessionize.py`) groups them into `fetch` events, one per device burst per episode (a gap of more than 30 minutes, `sessionize.SILENCE`, starts a new burst): "this device fetched this episode, at this time". Nothing more is inferred.
 
-**Deriving events from raw ranges** (nightly job, `sessionize.py`):
+**Why not more.** The original design mapped byte ranges to segments to derive `complete` and `skip`, and encoded CBR so byte offsets map linearly to time (the CBR encoding stays; it keeps chapter offsets exact). A scripted listening session (EAR-25, `docs/listening-test.md`) disproved the inference: Apple Podcasts fetched the whole episode within two seconds of pressing play and played from its buffer, so a complete, a skip and an abandoned episode all produce the same requests. Per-segment listening cannot be read from a client we do not control, so ranges are not used to infer what was played, and the prefetch heuristics were never built.
 
-- Group requests by `(episode_id, ip_hash, ua_hash)` within a 3-hour window.
-- Order by request time; map each to segment positions.
-- `complete` — the session requested bytes through ≥ 95% of the segment.
-- `skip` — the session jumped from < 60% of segment *n* to the start of segment *n+1* within a short wall-clock gap.
-- `start` — any bytes in the segment.
-- Discard sessions whose request pattern is a straight sequential prefetch of the whole file with no gaps (that is a download, not a listen).
+### The `/listen` page and the feedback page
 
-**Known caveat:** some apps pre-download whole episodes. The prefetch heuristic above filters most of it; a small number of sessions will be ambiguous and are dropped rather than guessed. Document this honestly — it is a good interview conversation about noisy signals.
-
-### Feedback page
+`GET /listen/<episode>` is a small web player with the episode's chapters and a thumbs up/down on each story segment. This is the learning signal. It records the listener's latest thumb per segment in `segment_ratings`.
 
 `GET /feedback?e=<episode_id>` — a textarea, plus thumbs up/down per segment. Free text goes to `preferences.text_raw`; an AI step parses it into `parsed_rules` which are shown back for confirmation and can be toggled off individually.
 
@@ -461,7 +464,7 @@ GET /audio/412.mp3   Range: bytes=1048576-2097151
 
 ### 9.0 Cold start — the first run
 
-On day one there is no listening data: `profile.embedding` is null and `topic_weights` is empty. The system must produce a good episode anyway, and must start gathering signal immediately.
+On day one there is no rating data: `profile.embedding` is null and `topic_weights` is empty. The system must produce a good episode anyway, and must start gathering signal immediately.
 
 **1. A one-time setup conversation.** Rather than a checkbox form, the companion app asks two open questions: what I want to hear most mornings, and what I specifically don't want. My free-text answer goes through the **same preference-parsing step used for ongoing feedback** — one code path, not two — producing `parsed_rules` plus a list of interest statements.
 
@@ -481,7 +484,7 @@ Statements are stored as natural-language phrases, not keywords — embeddings c
 
 ```
 profile.embedding = normalize( seed_weight · seed_vec + (1 − seed_weight) · learned_vec )
-seed_weight = max(0, 1 − completed_segment_count / 60)
+seed_weight = max(0, 1 − rated_segment_count / 60)
 ```
 
 **3. Source choice is itself a topic signal.** `sources.topics` is populated when a source is added, and those hints contribute to the initial `topic_weights` before any episode exists.
@@ -499,34 +502,35 @@ seed_weight = max(0, 1 − completed_segment_count / 60)
 | Explicitly excluded | disabled | Never sampled |
 | Everything else | `Beta(1, 3)` | Rarely sampled |
 
-**6. Front-load exploration.** 3 exploration slots per episode on days 1–3, 2 on days 4–7, decaying to the steady-state 1 by day 14. The first week's job is to collect signal, not to be perfect — an episode that is slightly too broad teaches more than a narrow one that happens to be right, because **skips are the fastest teacher**.
+**6. Front-load exploration.** 3 exploration slots per episode on days 1–3, 2 on days 4–7, decaying to the steady-state 1 by day 14. The first week's job is to collect signal, not to be perfect — an episode that is slightly too broad teaches more than a narrow one that happens to be right, because **a thumbs-down is the fastest teacher**.
 
 **7. Graceful degradation with no profile at all.** If setup was skipped or the profile job failed, renormalize the ranking weights so the 0.30 similarity term redistributes proportionally across importance, trust, recency and corroboration. The output is then a competent general news brief rather than a broken episode. This path is also the fallback whenever the profile is unavailable, so it is exercised, not theoretical.
 
-**Expected state after one week:** ~40–50 segment outcomes — enough for topic weights to beat the seed and for the first bandit arms to move measurably. That crossover is worth charting on the metrics page; it is the clearest evidence the learning loop works.
+**Expected state after one week:** some tens of rated segments (thumbs are sparse; most segments are never rated) — enough for topic weights to beat the seed and for the first bandit arms to move measurably. That crossover is worth charting on the metrics page; it is the clearest evidence the learning loop works.
 
 ### Signal strength
 
 | Signal | Source | Weight |
 |---|---|---|
 | Typed preference | Feedback page | Highest — becomes a rule, not a weight |
-| Segment skipped | Derived from ranges | Strong negative |
-| Segment completed | Derived from ranges | Strong positive |
-| Segment started only | Derived from ranges | Weak positive |
-| Episode downloaded | Enclosure fetch | Ignored (apps auto-download) |
+| Thumbs down on a segment | `/listen` or feedback page | Strong negative |
+| Thumbs up on a segment | `/listen` or feedback page | Strong positive |
+| Segment not rated | — | Neutral: no signal, never a negative |
+| Episode fetched | Audio request, logged per episode | Ignored (apps auto-download) |
+
+Completions and skips are not signals today. They wait on the app's own player reporting them (EAR-B28).
 
 ### Nightly profile update
 
 ```
-completed = embeddings of segments completed in last 60d, time-decayed (half-life 21d)
-skipped   = embeddings of segments skipped   in last 60d, same decay
-profile.embedding = normalize( mean(completed) − 0.5 · mean(skipped) )
+up    = embeddings of segments thumbed up   in last 60d, time-decayed (half-life 21d)
+down  = embeddings of segments thumbed down in last 60d, same decay
+learned = normalize( mean(up) − 0.5 · mean(down) )          -- then blended with the seed (9.0)
 
-topic_weights[t] = smoothed completion rate for topic t   (Beta(1,1) prior)
-length_budget_s  = median duration at which drop-off exceeds 50%, clamped [45, 95]
+topic_weights[t] = smoothed thumbs-up rate for topic t   (Beta(1,1) prior)
 ```
 
-Topic weights are stored as plain readable JSON so the profile can be inspected — "tactical_analysis: 0.81, transfer_rumors: 0.12" — and hand-corrected.
+`length_budget_s` is a fixed setting (`SCRIPT_LENGTH_S`); adapting it needs drop-off data, which waits on EAR-B28. Topic weights are stored as plain readable JSON so the profile can be inspected — "tactical_analysis: 0.81, transfer_rumors: 0.12" — and hand-corrected.
 
 ### Preferences as rules
 
@@ -545,8 +549,8 @@ Typed text → structured rules, stored alongside the original wording:
 
 - One slot per episode in steady state (front-loaded per 9.0), arm = topic. Slots sit at story position 4 up to the one before last, so a six-story episode has room for two.
 - Thompson sampling over `Beta(alpha, beta)` per arm.
-- Reward = a thumb on an exploration segment: up (1) or down (0); `alpha`/`beta` updated nightly. *As built (EAR-25, EAR-B1):* podcast apps fetch the whole episode, so completes and skips are invisible to the server; an unrated segment is no trial, not a failure.
-- **Graduation:** when an arm's posterior mean exceeds the median of profile topics over ≥ 8 trials, add it to `topic_weights` and it becomes eligible for normal slots. *As built:* recorded as `bandit_arms.graduated_at`, after which the arm is never explored again.
+- Reward = a thumb on an exploration segment: up (1) or down (0); `alpha`/`beta` updated nightly. *As built (EAR-25, EAR-B1):* Apple Podcasts (EAR-25) fetches the whole episode, and other podcast apps are assumed to, so completes and skips are invisible to the server; an unrated segment is no trial, not a failure.
+- **Graduation:** when an arm's posterior mean exceeds the median of profile topics over ≥ 8 rated trials, add it to `topic_weights` and it becomes eligible for normal slots. *As built:* recorded as `bandit_arms.graduated_at`, after which the arm is never explored again.
 - Prevents the feed collapsing into three topics — the classic failure of naive recommendation loops.
 
 ---
@@ -555,20 +559,20 @@ Typed text → structured rules, stored alongside the original wording:
 
 ### Live metrics (per episode, dashboarded)
 
-`completion_rate`, `skip_rate_by_position`, `mean_listen_through`, `exploration_completion_rate` vs baseline, `grounding_pass_rate`, `judge_score`, `cost_cents`, `runtime_s`, `publish_on_time`.
+`rating_rate`, `thumbs_up_share` (overall and by position), `exploration_thumbs_up_share` vs baseline, `devices_fetched`, `grounding_pass_rate`, `judge_score`, `cost_cents`, `runtime_s`, `publish_on_time`.
 
-*As built (EAR-B6):* podcast apps fetch whole episodes (EAR-25), so completion, skips and listen-through are invisible to the server. `/admin/metrics` charts the last 30 days from what it does see: devices that fetched each episode, rating rate (rated story segments / story segments), thumbs-up share by story position, exploration versus baseline thumbs-up share, grounding pass rate, cost against the daily cap, on-time publishing (by 06:00 America/New_York), and the seed fading into the learned profile. Runtime and per-stage timings come from `pipeline_runs`, one row per run (section 11).
+*As built (EAR-B6):* Apple Podcasts fetches whole episodes (EAR-25), and other podcast apps are assumed to, so completion, skips and listen-through are invisible to the server. `/admin/metrics` charts the last 30 days from what it does see: devices that fetched each episode, rating rate (rated story segments / story segments), thumbs-up share by story position, exploration versus baseline thumbs-up share, grounding pass rate, cost against the daily cap, on-time publishing (by 06:00 America/New_York), and the seed fading into the learned profile. Runtime and per-stage timings come from `pipeline_runs`, one row per run (section 11).
 
 ### Offline replay — the important one
 
-Because `raw_items` is immutable, any past day can be re-ranked with new weights and compared to what I actually listened to.
+Because `raw_items` is immutable, any past day can be re-ranked with new weights and compared to what I thumbed up and down.
 
 ```
 python -m eval.replay --from 2026-08-01 --to 2026-09-15 \
                       --weights configs/candidate.yaml
 ```
 
-Reports: nDCG against observed completions, overlap with the shipped selection, and topic diversity. Baselines to beat: pure recency, pure importance, random-from-eligible.
+Reports: nDCG against thumbs, overlap with the shipped selection, and topic diversity. Baselines to beat: pure recency, pure importance, random-from-eligible.
 
 ### Script regression tests
 
@@ -593,7 +597,7 @@ This is how you test a non-deterministic component; assertions are on invariants
 | Dead source | 5 consecutive failures → auto-disable + notify |
 | Model outage | Retry with backoff, then fall back to the secondary provider; if scripting fails entirely, publish nothing and alert (no garbage episodes) |
 | Cost runaway | Daily spend cap checked before each paid stage; exceeded → halt and alert |
-| Missed publish | Push notification if `status != published` by 06:00 |
+| Missed publish | ntfy push if `status != published` by 06:00 (a `check` timer on the box) |
 | Observability | Structured logs per stage with `episode_date` correlation; one row per run in a `pipeline_runs` table with per-stage timings and token counts |
 
 ---
@@ -601,8 +605,8 @@ This is how you test a non-deterministic component; assertions are on invariants
 ## 12. Security and privacy
 
 - Feed token and audio signatures are the only access control — treat the feed URL as a secret, support rotation (old token valid 7 days).
-- Hash IP and user agent in `listen_events` with a per-install salt; never store raw IPs.
-- API keys in the platform secret store, never in the repo; separate keys for dev and prod with independent spend caps.
+- Hash IP and user agent in `listen_events` (HMAC, keyed by `LISTEN_SALT`) with a per-install salt; never store raw IPs.
+- API keys in SSM Parameter Store (rendered into the box's `.env` at deploy), never in the repo; separate keys for dev and prod with independent spend caps.
 - Admin endpoints behind a separate token.
 - Feed served over HTTPS only; audio URLs expire only on rotation.
 
@@ -617,10 +621,10 @@ This is how you test a non-deterministic component; assertions are on invariants
 | Script | 1–2 calls, larger model | Small output, quality matters here |
 | Judge | 1 call, small model | Negligible |
 | TTS | ~7 min of audio | **Largest line item** — cache by text hash |
-| Hosting | 1 small always-on service + cron | Free tier or a few dollars |
-| Storage/egress | ~5MB/day + one listener | Negligible on R2 |
+| Hosting | A share of one t4g.small box and one RDS instance, which other apps also use | Estimate: not measured per app; the shared box and database are the largest fixed cost |
+| Storage/egress | ~6MB/day + one listener | Negligible on S3 (estimate) |
 
-Target: under $10/month. The spend cap enforces it.
+Target: under $10/month for the model and TTS calls. The spend cap enforces it (default 33¢ a day; measured episodes cost 17–34¢, mean 22.6¢ over 23–29 Nov). The $10 target does not include the shared hosting, which is not tracked per app.
 
 ---
 
@@ -630,13 +634,16 @@ Target: under $10/month. The spend cap enforces it.
 |---|---|---|
 | Language | Python 3.12 | Best ecosystem for feeds, audio, ML glue |
 | Web | FastAPI + uvicorn | Async, streams range responses cleanly |
-| DB | Postgres 16 + pgvector (Supabase/Neon) | One store for relational + vector |
-| Queue/schedule | Railway cron (or GitHub Actions) | No infra to run |
-| Storage | Cloudflare R2 | S3 API, no egress fees |
+| DB | Postgres 18 + pgvector (shared RDS) | One store for relational + vector |
+| Schedule | systemd timers on the shared box | Start the worker with `docker compose run` |
+| Storage | Local disk on the box, synced to S3 | The containers need no AWS credentials |
 | Audio | ffmpeg / ffprobe, mutagen for ID3 chapters | Standard |
 | LLM | Small model for normalize/judge, larger for script | Cost/quality split |
-| TTS | ElevenLabs (quality) or OpenAI (cost) | Behind an interface so it's swappable |
-| Deploy | Docker, two services from one image | Simple |
+| TTS | OpenAI (`tts-1`) | Behind an interface so it's swappable |
+| Deploy | Docker, one arm64 image for web and worker; ECR, GitHub Actions (OIDC) and an SSM deploy document | A merge to `main` deploys |
+| Secrets | SSM Parameter Store | Rendered into `.env` at deploy |
+| Alerts | ntfy | One topic, set in SSM |
+| Email | SES (apps account) | Available if needed |
 
 Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a swap is a config change — also makes the regression tests runnable against a cheap model.
 
@@ -656,45 +663,44 @@ Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a 
 
 ### v1 — "It learns" (2–3 weekends)
 
-- Per-segment audio, chapters, range-served tracking, sessionization
+- Per-segment audio, chapters, range-served audio with per-episode fetch logging
 - Clustering with `independent_source_count`, credibility rules from §3
 - Ranking function + MMR selection
-- Profile update job; feedback page; preference parsing
+- Profile update job; feedback page with per-segment thumbs; preference parsing
 - Grounding validation
 
-**Done when:** completion rate is measurable and the profile visibly reflects real listening.
+**Done when:** thumbs are being recorded and the profile visibly reflects them: the rating rate and thumbs-up share show on the metrics page, and the seed is fading into the learned profile.
 
 ### v2 — "It's a real system" (2–3 weekends)
 
 - Thompson-sampling exploration with graduation
-- Adaptive `length_budget_s`
 - Offline replay harness + baselines
 - Automated judge, script regression tests (live locally, replayed in CI)
 - Metrics dashboard, spend cap, alerting
 
-**Done when:** replay shows the ranking beating recency and importance baselines.
+**Done when:** replay shows the ranking beating recency and importance baselines on nDCG against thumbs, with a grounding rejection rate and a thumbs-up share on the metrics page to quote.
 
 ### v3 — optional
 
 - Second listener (proves the `listener_id` design)
-- Web player with per-segment thumbs up/down
+- The app's own player reporting completions and skips (EAR-B28), which would bring back adaptive `length_budget_s` and completion-based learning
 - Cross-link to the highlight-feed project ("two clips worth watching, linked in the notes")
 
 ---
 
 ## 16. Open questions
 
-1. **Byte-offset precision.** CBR encoding makes byte→time linear, at some file-size cost. Is VBR + a byte/time index table worth it instead?
+1. **Byte-offset precision.** *Answered:* it does not matter. Byte ranges cannot show what was played (EAR-25), so per-segment thumbs replaced them and nothing depends on byte→time precision.
 2. **Clustering threshold.** 0.82 is a guess; tune on two weeks of real data before trusting `independent_source_count`.
-3. **Prefetch filtering.** How much of the listening data does a "download whole file" pattern actually destroy? Measure before building anything sophisticated.
+3. **Prefetch filtering.** *Answered:* all of it, in Apple Podcasts (EAR-25: the whole file within two seconds of play). Per-segment thumbs replaced range-derived listening data.
 4. **Trust score maintenance.** Hand-set scores drift. Worth a quarterly review, or just leave them?
-5. **Follow-up fatigue.** A developing story can dominate for days. Does `seen_penalty` handle it, or is an explicit per-storyline cap needed?
+5. **Follow-up fatigue.** A developing story can dominate for days. Does the 7-day re-air rule handle it, or is an explicit per-storyline cap needed? The follow-up bonus (decision 0002) can make it worse: one thumbs-up on a parent adds up to 0.10 to every follow-up, on every later day, until it is rated down.
 
 ---
 
 ## 17. Why this is good interview material
 
-- **Extracting behavioral signal from a client you don't control.** The range-request trick is non-obvious and shows systems thinking.
+- **Learning from a client you don't control.** The range-request inference looked clever and was disproved by a scripted listening test; the design moved to explicit per-segment thumbs. Knowing when a signal is not there is the point.
 - **Deterministic where it counts.** Ranking, scoring, credibility rules and scheduling are plain code; the model handles unstructured text and language generation. Being able to explain that boundary is the whole point.
 - **Testing non-deterministic output.** Grounding validation, an automated judge, and structural regression tests — with pass rates to quote.
 - **Avoiding recommendation collapse.** Exploration with measured graduation, and the numbers to show it works.

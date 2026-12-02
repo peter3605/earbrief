@@ -62,7 +62,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-62a | Keep client IPs and feed tokens out of the app's access log (split from EAR-62's stash) | | done |
 | EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | done |
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
-| EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | todo |
+| EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
 
 ## Phase B: the public web launch
 

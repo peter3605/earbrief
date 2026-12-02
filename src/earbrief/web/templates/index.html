@@ -230,10 +230,13 @@
           <li><strong>Voice and publish.</strong> Each segment is voiced separately and cached by its text, then
             the segments are joined, loudness-normalized to &minus;16 LUFS and encoded at a constant 128 kbps,
             so a byte offset maps straight to a moment in the episode. Chapter markers mark every segment.</li>
-          <li><strong>Listening is the signal.</strong> Podcast apps fetch audio in byte ranges. The web service
-            logs each range against the segments it covers, which shows what was played from an app it does not
-            control. IP addresses are stored only as keyed hashes. Typed feedback becomes plain rules (&ldquo;less
-            transfer gossip&rdquo;) that are shown back and can be switched off one by one.</li>
+          <li><strong>Thumbs are the signal.</strong> Podcast apps such as Apple Podcasts download a whole
+            episode at once, so a fetch says only that a device got the episode, never which segments were played.
+            The web service records each audio request, with hashed IP and user agent, but counts it only
+            per episode, as one device fetching the episode, never as segments played. What it learns from is a thumbs up or down on each
+            segment in the <code>/listen</code> player, and preferences typed in plain English. IP addresses are
+            stored only as keyed hashes. Typed feedback becomes plain rules (&ldquo;less transfer gossip&rdquo;)
+            that are shown back and can be switched off one by one.</li>
         </ol>
 
         <h3>Built to run unattended</h3>
