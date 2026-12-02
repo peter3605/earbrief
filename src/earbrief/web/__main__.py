@@ -6,8 +6,11 @@ import os
 
 import uvicorn
 
+from earbrief.web import media
+
 
 def main() -> None:
+    media.install_log_redaction()  # EI-8; create_app also installs it
     # Binding all interfaces is what a container needs; the service is not
     # exposed directly, it sits behind the platform's router.
     uvicorn.run(

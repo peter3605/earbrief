@@ -47,7 +47,11 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-01, between runs: Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
+2026-12-01 (second run): pushed 314b69e and cfb54b2; CI on PR #60 running for cfb54b2. origin/main
+has nothing loop/public lacks. `var/snapshots/` still absent, so EAR-44 stays blocked.
+`.claude/settings.json` is untracked (settings are in `settings.local.json`). EAR-62a done; next EAR-39b.
+
+Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
 resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
 rules: reports quote the suite's last line, and the orchestrator may make doc-only review fixes
 itself. The loop's settings moved to `.claude/settings.local.json` (untracked) so they never reach
@@ -73,3 +77,6 @@ snapshot is in `var/snapshots/`.
 - EAR-62 blocked after two fix rounds (stash f3dfa49): pages, footer, AI disclosure after the judge (plan change: no re-recording needed), access-log redaction. Remaining: a ruff format line and one claim assertion. Found an EI-8 breach live in production logs (Needs Peter). The implementer claimed a suite pass in round 2 that had not run; the tester caught it.
 - EAR-65 done: the morning run cleans up old episode files and segment directories on the box (`AUDIO_CLEANUP`, off when unset and on in the box compose file). Rendered episodes are kept, so a failed publish can resume. The S3 expiry is in the apps-infra checklist. One fix round. Nits: the constants in run.py sit under the sessionize comment, and the unused `other_size` test helper takes two paths it never uses.
 - Marked blocked, without starting them: EAR-51 (needs EAR-48); EAR-54 to 61 and 66 (need EAR-46); Phase C. One BLOCKED entry covers them all, and the board is unchanged.
+- Second run (2026-12-01): pushed 314b69e, cfb54b2; CI green. EAR-44 stays blocked (no snapshot).
+- EAR-62a done: uvicorn access log writes the client as `-` and `t=`/`s=` values as REDACTED (by decoded name); `web` entry point installs the filter before uvicorn.run; spec docs/specs/access-logs.md. Passed first round (1302 passed). Tester added a test through real uvicorn (in memory). Reviewer should-fixes carried into EAR-62's brief: assert 200 in `test_real_requests_leave_no_credential_or_client_address_in_the_access_log`; media.py docstring should mention the log filter. Note: the address is replaced only for 5-arg records (holds for uvicorn 0.53). The tester ran `pytest` directly once (dev DB, rolled back) against the scripts/test.sh-only rule.
+

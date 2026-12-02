@@ -16,6 +16,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
 - [ ] EAR-43: the first morning after deploy, listen: the open says the date and the sections coming and hands off ("We start in ..."); every story starts "In <section>:"; the lead is a multi-source story and says why it matters. If the open sounds templated ("Good morning. It's ..., and this is your briefing."), the model's open failed the check: `docker compose logs` on the run shows the reason.
+- [ ] EAR-62a: `docker logs --since 1h earbrief-api` (on the box) shows access lines starting `- - "GET ...`, with `t=REDACTED` on feed requests and `s=REDACTED` on audio, and no client IP or token anywhere.
 - [ ] EAR-65: if you agree, apply `docs/checklists/apps-infra/EAR-65.md` (an S3 rule that expires `episodes/` after 90 days; it reverses the "archive is the point" comment in `earbrief.tf`). The morning after deploy, the worker log has the audio cleanup summary line, and after a week `du -sh /opt/earbrief/audio/segments` has stopped growing.
 
 ## Later (needs days of data)

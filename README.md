@@ -726,7 +726,9 @@ uv run pytest tests/test_web.py
   indefinitely, and one listener's signature never opens another's episode.
   Rotating the key changes every URL: that is the revocation lever. Unset,
   nothing is signed and `s` is ignored. The signature is never logged, and
-  uvicorn's access log has it redacted. The demo sample under `/static` is
+  uvicorn's access log has it redacted: it writes the client address as `-`
+  and the value of every `t=` and `s=` as `REDACTED` (spec
+  `docs/specs/access-logs.md`; `uv run pytest tests/test_access_log.py`). The demo sample under `/static` is
   unaffected. Code in `src/earbrief/web/media.py`.
   `uv run pytest tests/test_media_urls.py`
 - **`python -m earbrief.sessionize [--episode ID]`** collapses those rows into
@@ -847,7 +849,7 @@ uv run pytest tests/test_web.py
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
 | `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP. The address is used only for hashing in `listen_events`; the access log never writes it |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
