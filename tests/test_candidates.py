@@ -230,17 +230,6 @@ def test_a_source_cap_is_recorded_when_the_story_outranked_the_pick() -> None:
     assert result.left_out[5].outcome == SOURCE_CAP
 
 
-def test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap() -> None:
-    normal = [story(i, source="Formula 1", topic=f"t{i}", importance=3) for i in range(1, 3)]
-    normal += [story(i, topic=f"t{i}", importance=3) for i in range(3, 8)]
-    late = story(30, source="Formula 1", topic="late", importance=1)
-    weak = story(21, topic="octopus", importance=1)
-
-    result = decide([*normal, late, weak], explore=["octopus"], explore_slots=1)
-
-    assert result.left_out[30].outcome == NOT_SELECTED
-
-
 def test_an_exploration_pick_is_marked_and_the_displaced_pick_is_not_selected() -> None:
     normal = [story(i, topic=f"t{i}") for i in range(1, 8)]
     weak = story(21, topic="octopus", importance=1)

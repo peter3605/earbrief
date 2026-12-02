@@ -49,7 +49,7 @@ branch to take a prefix:
 
 2026-12-01 (second run): pushed 314b69e and cfb54b2; CI on PR #60 running for cfb54b2. origin/main
 has nothing loop/public lacks. `var/snapshots/` still absent, so EAR-44 stays blocked.
-`.claude/settings.json` is untracked (settings are in `settings.local.json`). EAR-62a done; next EAR-39b.
+`.claude/settings.json` is untracked (settings are in `settings.local.json`). EAR-62a and EAR-39b done; next EAR-45.
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
 resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
@@ -80,3 +80,4 @@ snapshot is in `var/snapshots/`.
 - Second run (2026-12-01): pushed 314b69e, cfb54b2; CI green. EAR-44 stays blocked (no snapshot).
 - EAR-62a done: uvicorn access log writes the client as `-` and `t=`/`s=` values as REDACTED (by decoded name); `web` entry point installs the filter before uvicorn.run; spec docs/specs/access-logs.md. Passed first round (1302 passed). Tester added a test through real uvicorn (in memory). Reviewer should-fixes carried into EAR-62's brief: assert 200 in `test_real_requests_leave_no_credential_or_client_address_in_the_access_log`; media.py docstring should mention the log filter. Note: the address is replaced only for 5-arg records (holds for uvicorn 0.53). The tester ran `pytest` directly once (dev DB, rolled back) against the scripts/test.sh-only rule.
 
+- EAR-39b done: deleted `test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap` (Peter approved); the stronger `..._is_not_selected_not_source_cap` test still covers the case. Passed first round (1301 passed).
