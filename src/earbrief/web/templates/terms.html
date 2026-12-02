@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>earbrief terms</title>
+  <style>
+    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.3rem; margin-bottom: 0; }
+    h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+    .muted { color: var(--muted); }
+    .notice { padding: .5rem .75rem; border: 1px solid var(--rule); border-radius: .4rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Terms</h1>
+  <p class="notice" role="note">Draft: under review, not yet in effect.</p>
+  <p class="muted">Last updated: 2 December 2026</p>
+
+  <p>earbrief is free and invite-only.</p>
+
+  <h2>The service</h2>
+  <p>Places are capped, and the service may change or stop at any time.</p>
+
+  <h2>What episodes are</h2>
+  <p>Episodes are AI-written summaries of other outlets' reporting. They can be wrong and are not
+    advice. They link to the sources, which belong to their publishers.</p>
+
+  <h2>Your feed link</h2>
+  <p>Your feed link is personal. Don't share it or republish it.</p>
+
+  <h2>Closing an account</h2>
+  <p>An account may be closed for abuse.</p>
+
+  <h2>No warranty</h2>
+  <p>The service is provided as it is, with no warranty.</p>
+
+  <h2>Contact</h2>
+  <p>{% if contact_email %}Write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.{% else %}A contact address will be added here before launch.{% endif %}</p>
+
+  {% include "_footer.html" %}
+</body>
+</html>

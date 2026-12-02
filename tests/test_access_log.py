@@ -132,6 +132,7 @@ def test_real_requests_leave_no_credential_or_client_address_in_the_access_log(
         try:
             for url, path in urls:
                 status = http.get(url, headers={"X-Forwarded-For": CLIENT_IP}).status_code
+                assert status == 200
                 # TestClient bypasses uvicorn: emit the record it would write for this request.
                 access.info(FORMAT, f"{CLIENT_IP}:5000", "GET", url, "1.1", status)
                 line = seen[-1]

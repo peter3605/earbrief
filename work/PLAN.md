@@ -81,7 +81,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | todo |
 | EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | todo |
 | EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | todo |
-| EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | todo |
+| EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | todo |
 

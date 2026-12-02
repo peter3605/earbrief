@@ -10,6 +10,9 @@ indefinitely, and rotating the key is the revocation lever. Unset, everything
 is as before (EI-11). Design section 8 and 12; contract in
 ``docs/specs/media-urls.md`` (EAR-40). Shared by the feed, ``/listen`` and
 later the JSON API (EAR-B26).
+
+It also holds the ``uvicorn.access`` log filter (``RedactSignature``) that keeps client
+addresses and credentials out of the access log (EI-8; ``docs/specs/access-logs.md``).
 """
 
 from __future__ import annotations

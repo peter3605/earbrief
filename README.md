@@ -438,6 +438,10 @@ uv run pytest tests/test_script.py
     unchanged. Only the order changes, never the set of picks, and exploration
     picks keep their positions. The model is told the first story is the lead and
     says why it matters. Specs: `docs/specs/episode-structure.md`.
+  - **The AI disclosure (EAR-62).** Every open is stored and voiced as
+    `opening.AI_DISCLOSURE` ("This briefing is written and read by AI.") followed by
+    the open. `_write` adds it after the check and the judge, so no model or check
+    sees it, and it is never added twice. Tested in `tests/test_legal_pages.py`.
 
   ```sh
   uv run pytest tests/test_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
@@ -817,6 +821,12 @@ uv run pytest tests/test_web.py
   never drawn. A topic in the window without an arm gets one at `Beta(1, 3)`
   first. Those segments are written with `was_exploration`.
   `uv run pytest tests/test_bandit.py`
+- **`GET /privacy` and `GET /terms`** are the draft legal pages (EAR-62): public,
+  no credential, rendered from templates and `LEGAL_CONTACT_EMAIL` only, so they
+  read no listener data. Each opens with "Draft: under review, not yet in effect."
+  and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
+  links both. Specs: `docs/specs/legal-pages.md`.
+  `uv run pytest tests/test_legal_pages.py`
 - **`GET /`** is the public demo page. It has the sample episode with an inline
   player and its chapters, the architecture diagram, and how it works. No token
   is needed, and it is indexable. It renders from the checked-in sample alone,
@@ -848,6 +858,7 @@ uv run pytest tests/test_web.py
 | `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
+| `LEGAL_CONTACT_EMAIL` | *(none: pages say a contact address will be added)* | Address shown on `/privacy` and `/terms` for questions and deletion requests. Not secret |
 | `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP. The address is used only for hashing in `listen_events`; the access log never writes it |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |

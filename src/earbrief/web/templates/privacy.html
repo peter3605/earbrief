@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>earbrief privacy</title>
+  <style>
+    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.3rem; margin-bottom: 0; }
+    h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+    .muted { color: var(--muted); }
+    .notice { padding: .5rem .75rem; border: 1px solid var(--rule); border-radius: .4rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Privacy</h1>
+  <p class="notice" role="note">Draft: under review, not yet in effect.</p>
+  <p class="muted">Last updated: 2 December 2026</p>
+
+  <p>earbrief is a private daily news podcast. This is what it keeps about you and who it goes to.</p>
+
+  <h2>What we keep</h2>
+  <ul>
+    <li>When you sign up: your email address, to sign you in and to send you sign-in links.</li>
+    <li>The topics and interests you choose, and the preferences you type, stored as you typed them.</li>
+    <li>Your thumbs up or down on stories, and which stories each episode had.</li>
+    <li>Listening: which part of the audio was fetched, and keyed hashes of your IP address and
+      user agent. We never store the raw values.</li>
+    <li>Your private feed link: we store only a hash of its token.</li>
+    <li>Newsletters you forward are used only for your own episodes.</li>
+  </ul>
+
+  <h2>Who it goes to</h2>
+  <ul>
+    <li>OpenAI receives your typed preferences, interests and style notes (to understand them and
+      write your episode) and the episode script (to voice it). It does not receive your email
+      address (except where it appears in a newsletter you forward) or your ratings.</li>
+    <li>AWS hosts the app, the database and the audio (us-east-1), and sends sign-in email when you
+      sign up.</li>
+    <li>Newsletters you forward are sent to OpenAI to summarize them, including anything in their
+      text (such as your address in a footer).</li>
+    <li>Cloudflare provides DNS, and receives newsletters you forward by email.</li>
+    <li>No ads, no analytics, and we do not sell or share your data with anyone else.</li>
+  </ul>
+
+  <h2>How long we keep it</h2>
+  <p>Your data is kept while your account exists. Database backups are kept for a limited time
+    and then deleted. Episode audio is kept until it is cleaned up.</p>
+
+  <h2>Deleting your data</h2>
+  <p>To delete everything, {% if contact_email %}write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}write to the contact address. A contact address will be added here before launch.{% endif %}
+    Self-serve deletion will come with the account pages.</p>
+
+  <h2>AI</h2>
+  <p>Episodes are written and read by AI. Every new episode says so at the start.</p>
+
+  <h2>Questions</h2>
+  <p>{% if contact_email %}Write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.{% else %}A contact address will be added here before launch.{% endif %}</p>
+
+  {% include "_footer.html" %}
+</body>
+</html>

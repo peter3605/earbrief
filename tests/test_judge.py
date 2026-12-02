@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from earbrief.cluster import cluster
 from earbrief.judge import CRITERIA, SYSTEM, JudgeConfig, Verdict, parse_verdict, prompt_payload
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
+from earbrief.opening import AI_DISCLOSURE
 from earbrief.script import RESPONDERS, ScriptReport, script
 from test_script import (
     CONFIG,
@@ -80,7 +81,10 @@ def judged(conn: Connection, date: dt.date = DAY) -> tuple[Decimal | None, dict 
 
 
 def opening(conn: Connection) -> str:
-    return next(s["script_text"] for s in segments(conn) if s["kind"] == "open")
+    """The stored open without the AI disclosure code adds after the judge (EAR-62)."""
+    stored = next(s["script_text"] for s in segments(conn) if s["kind"] == "open")
+    assert stored.startswith(f"{AI_DISCLOSURE} ")
+    return stored.removeprefix(f"{AI_DISCLOSURE} ")
 
 
 def story_texts(conn: Connection) -> list[str]:

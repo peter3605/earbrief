@@ -6,6 +6,8 @@
   the request, so neither a token nor any listening data can reach it. The
   sample and its JSON are served from ``/static``, outside listen logging: a
   demo visitor is not the listener. :mod:`earbrief.web.sample` installs one.
+- ``GET /privacy`` and ``GET /terms`` — the draft legal pages (EAR-62), public,
+  rendered from templates and ``LEGAL_CONTACT_EMAIL`` only (EI-5).
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -204,6 +206,9 @@ class WebConfig:
     #: Signs audio and chapters URLs (EAR-40, ``web/media.py``). ``None`` means
     #: they are served and emitted unsigned, as before.
     media_signing_key: str | None = None
+    #: Shown on /privacy and /terms as the address for questions and deletion
+    #: requests (EAR-62). ``None`` shows a placeholder sentence; nothing else uses it.
+    legal_contact_email: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -219,6 +224,7 @@ class WebConfig:
             email_in_secret=os.environ.get("EMAIL_IN_SECRET") or None,
             email_in_source=os.environ.get("EMAIL_IN_SOURCE") or email_in.DEFAULT_SOURCE,
             media_signing_key=os.environ.get("MEDIA_SIGNING_KEY") or None,
+            legal_contact_email=os.environ.get("LEGAL_CONTACT_EMAIL") or None,
         )
 
     @property
@@ -886,6 +892,26 @@ def create_app(
             request,
             "index.html",
             {"sample": sample},
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    # Public and credential-free (EI-5): the context is the contact setting and nothing else.
+    # Jinja autoescapes the address.
+    @app.get("/privacy", include_in_schema=False)
+    def privacy(request: Request) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request,
+            "privacy.html",
+            {"contact_email": config.legal_contact_email},
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    @app.get("/terms", include_in_schema=False)
+    def terms(request: Request) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request,
+            "terms.html",
+            {"contact_email": config.legal_contact_email},
             headers={"Cache-Control": "public, max-age=3600"},
         )
 

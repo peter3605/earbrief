@@ -189,6 +189,8 @@ def good_open(payload: dict[str, Any]) -> str:
 #: What :func:`good_open` says for DAY's stories, whose source has no topic (section "the news").
 DAY_OPEN = "Good morning. Here is the news for Sunday, November 8, covering the news. "
 DAY_OPEN += "We begin in the news."
+#: Every stored open starts with this (EAR-62); the model's open and the template follow it.
+SPOKEN = f"{opening.AI_DISCLOSURE} "
 #: The template's text for DAY's stories.
 DAY_TEMPLATE = FALLBACK_OPEN.format(
     date_spoken="Sunday, November 8", sections="the news", first="the news"
@@ -718,7 +720,7 @@ async def test_no_backfill_or_reframe_past_the_spend_cap(conn: Connection, items
     assert report.completions == 2
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
     # The draft's open previewed the dropped story, so a fixed one airs instead.
-    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
+    assert segments(conn)[0]["script_text"] == SPOKEN + DAY_TEMPLATE
 
 
 async def test_the_token_cap_ends_backfill_without_failing_the_episode(
@@ -735,7 +737,7 @@ async def test_the_token_cap_ends_backfill_without_failing_the_episode(
     assert report.completions == 2
     assert report.backfill_calls == 0
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
-    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
+    assert segments(conn)[0]["script_text"] == SPOKEN + DAY_TEMPLATE
     assert episode_status(conn) == "scripted"
 
 
@@ -745,7 +747,7 @@ async def test_an_unusable_reframe_airs_the_fixed_open(conn: Connection, items: 
     await run(conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), "not json"]))
 
     rows = segments(conn)
-    assert rows[0]["script_text"] == DAY_TEMPLATE
+    assert rows[0]["script_text"] == SPOKEN + DAY_TEMPLATE
     assert len(aired_ids(conn)) == STORIES_AT_420 - 1
 
 
@@ -762,7 +764,7 @@ async def test_a_reframed_segment_that_fails_grounding_keeps_the_written_one(
     await run(conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), spoiling_reframe]))
 
     assert not any("987654" in r["script_text"] for r in segments(conn))
-    assert segments(conn)[0]["script_text"].startswith("Today: ")
+    assert segments(conn)[0]["script_text"].startswith(SPOKEN + "Today: ")
 
 
 # ── Schema ─────────────────────────────────────────────────────────────────
@@ -995,7 +997,7 @@ async def test_the_fallback_is_logged_with_the_date_and_reason_only(
     with caplog.at_level("INFO", logger="earbrief.script"):
         report = await run(conn, FakeLLMClient([answer(open=bad_open)]))
 
-    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE and report.open_template
+    assert segments(conn)[0]["script_text"] == SPOKEN + DAY_TEMPLATE and report.open_template
     assert "2026-11-08" in caplog.text and "(no date)" in caplog.text
     assert bad_open not in caplog.text
 
@@ -1033,7 +1035,7 @@ async def test_each_failing_open_is_replaced_by_the_template_and_never_retried(
 
         payload = prompt_payload(client.requests[0])
         expected = opening.template(DAY, payload["sections"])
-        assert segments_by_kind(conn, "open") == [expected], reason
+        assert segments_by_kind(conn, "open") == [SPOKEN + expected], reason
         assert opening.check(expected, DAY, payload["sections"]) is None
         assert report.open_template and len(client.requests) == 1, reason
         assert sections_of(client.requests[0]) == payload["sections"]
@@ -1050,7 +1052,7 @@ async def test_a_compliant_open_airs_as_written_without_the_template(
 
     report = await run(conn, FakeLLMClient([answer()]))
 
-    assert segments(conn)[0]["script_text"] == DAY_OPEN
+    assert segments(conn)[0]["script_text"] == SPOKEN + DAY_OPEN
     assert not report.open_template
 
 
@@ -1068,7 +1070,7 @@ async def test_a_reframed_open_is_checked_against_the_stories_that_air(
 
     report = await run(conn, client)
 
-    assert segments(conn)[0]["script_text"] == DAY_TEMPLATE
+    assert segments(conn)[0]["script_text"] == SPOKEN + DAY_TEMPLATE
     assert report.open_template and report.reframed
 
 
@@ -1079,7 +1081,7 @@ async def test_a_good_reframed_open_airs(conn: Connection, items: Items) -> None
         conn, FakeLLMClient([answer(spoil(0)), answer(spoil(0)), answer(), reframed])
     )
 
-    assert segments(conn)[0]["script_text"].startswith("Today: ")
+    assert segments(conn)[0]["script_text"].startswith(SPOKEN + "Today: ")
     assert report.reframed and not report.open_template
 
 
@@ -1094,7 +1096,7 @@ async def test_the_template_stored_on_failure_names_the_sections_of_what_airs(
 
     sections = prompt_payload(client.requests[0])["sections"]
     stored = segments(conn)[0]["script_text"]
-    assert stored == opening.template(DAY, sections)
+    assert stored == SPOKEN + opening.template(DAY, sections)
     assert all(section in stored for section in sections)
     assert stored.endswith(f"We start in {sections[0]}.")
 

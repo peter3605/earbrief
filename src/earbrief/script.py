@@ -768,9 +768,11 @@ def _write(
     """
     sections = sections or {}
     items = items or {}
+    # After the check and the judge, so neither sees it (EAR-62).
+    spoken_open = opening.disclosed(draft.open)
     rows: list[dict[str, Any]] = [
-        {"story_id": None, "kind": "open", "script_text": draft.open,
-         "est_seconds": spoken_seconds(draft.open), "predicted_score": None,
+        {"story_id": None, "kind": "open", "script_text": spoken_open,
+         "est_seconds": spoken_seconds(spoken_open), "predicted_score": None,
          "was_exploration": False},
         *(
             [{"story_id": None, "kind": "local", "script_text": local.text,

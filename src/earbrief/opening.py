@@ -19,6 +19,10 @@ import datetime as dt
 import re
 from collections.abc import Iterable, Sequence
 
+#: Said at the start of every episode (EAR-62). Added in code where the open row is
+#: written, after the check and the judge, so no model sees it and no reply changes.
+AI_DISCLOSURE = "This briefing is written and read by AI."
+
 #: The open's fallback. Everything the check asks for, in the plainest words.
 TEMPLATE = (
     "Good morning. It's {date_spoken}, and this is your briefing. "
@@ -127,6 +131,13 @@ def check(text: str, episode_date: dt.date, sections: Sequence[str]) -> str | No
     if sections and not _names(_last_sentence(text), sections[0]):
         return "no handoff"
     return None
+
+
+def disclosed(text: str) -> str:
+    """``text`` with the AI disclosure in front, once: a text that has it is returned as is."""
+    if text.startswith(AI_DISCLOSURE):
+        return text
+    return f"{AI_DISCLOSURE} {text}"
 
 
 def join(items: Sequence[str]) -> str:

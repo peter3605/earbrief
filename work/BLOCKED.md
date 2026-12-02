@@ -122,6 +122,8 @@ brief and reports.
 
 Answer (2026-12-01): unblock as described, after EAR-62a. `LEGAL_CONTACT_EMAIL`: leave unset in code and make the pages work without it (no contact line, or a generic one); Peter sets it on the box, so add that to `after-merge.md`. Backups: state no retention period until Peter confirms what RDS keeps; add that check to `after-merge.md`.
 
+Resolved (2026-12-02): done as answered and committed as EAR-62. The Caddy checklist also deletes the redirect `Location` header (it carries the raw token), found in review.
+
 ### EAR-48: Source terms of use (2026-12-01)
 
 Blocked after two fix rounds; the review still asked for changes. Stash `EAR-48 blocked`

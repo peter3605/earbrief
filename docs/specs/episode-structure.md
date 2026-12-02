@@ -60,6 +60,8 @@ The model writes it; code checks it.
 - When the set of airing stories changes and the open is reframed, the same check and fallback
   apply to the reframed open, against the stories that actually air.
 - `FALLBACK_OPEN` (used when a reframe fails) becomes this template.
+- Every open, as written and voiced, then begins with the AI disclosure (EAR-62,
+  `docs/specs/legal-pages.md`); it is added after the check and the judge, so it is not part of either.
 
 ## The lead
 
