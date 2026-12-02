@@ -21,6 +21,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-45: read the DESIGN.md v0.3 diff (your document; the loop edits it only in EAR-45 and EAR-46). Note G2: the 70% target now applies to the thumbs-up share of rated segments (the old measure could not be counted); confirm or change the target. After deploy, the demo page at https://earbrief.peterho.dev shows step 8 as thumbs and episode-level fetches.
 
+- [ ] EAR-46: read DESIGN.md §18 (the public product, v0.4) and the §2 non-goals: it is your document and the design EAR-54 to EAR-66 and Phase C build against.
+
 ## Later (needs days of data)
 
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).

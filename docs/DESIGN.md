@@ -1,7 +1,7 @@
 # Earbrief — Design Document
 
-**Status:** Draft v0.3
-**Last updated:** 2026-12-01
+**Status:** Draft v0.4
+**Last updated:** 2026-12-02
 **Author:** Peter
 
 ---
@@ -31,8 +31,9 @@ The system learns what I want to hear from two signals: a thumbs up or down on e
 
 ### Non-goals
 
-- Multi-tenant scale. The data model allows a second listener, but nothing is optimized for it.
-- A mobile app. Podcast apps are the client.
+- Scale. The public product (§18) is free, waitlisted and capped at a handful of active listeners on one shared box; nothing is built for thousands.
+- A paid product. No billing, plans or ads.
+- A mobile app before the web product works. Podcast apps stay the client; the iOS app (§18.11) follows the web launch.
 - Breaking news. This is a 24-hour recap, published once daily.
 - Hosting or reproducing full article text. We summarize and link.
 
@@ -141,7 +142,7 @@ What actually gets built:
 
 **Stack for the web surfaces:** server-rendered pages from the same FastAPI service (Jinja + a little HTMX) — no separate frontend build, no SPA. These pages are low-traffic and single-user; a React app would be more machinery than the job needs. The public demo page is static HTML served from the same origin.
 
-**Explicitly not building:** a native mobile app or a login system (token in the URL is sufficient for one listener). The `/listen` web player exists to give per-segment thumbs a place to be pressed, not to replace the podcast app for daily listening. If multi-listener ever happens (v3), the companion app grows a real auth flow and the demo page becomes the signup surface.
+**Explicitly not building (v0-v2):** a native mobile app or a login system (token in the URL is sufficient for one listener). The `/listen` web player exists to give per-segment thumbs a place to be pressed, not to replace the podcast app for daily listening. The public product (§18) replaces this: emailed sign-in links, account pages, and the demo page becoming the product page and waitlist.
 
 ---
 
@@ -705,3 +706,216 @@ Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a 
 - **Testing non-deterministic output.** Grounding validation, an automated judge, and structural regression tests — with pass rates to quote.
 - **Avoiding recommendation collapse.** Exploration with measured graduation, and the numbers to show it works.
 - **Editorial constraints as engineering.** The single-source rule, citation-chain collapsing and claim typing are product requirements enforced in code, not hoped for from a prompt.
+
+---
+
+## 18. Public product
+
+Added 2026-12-01 (EAR-46). The decisions in the first list were made by Peter on 2026-11-30; the
+rest of this section fills in the detail and can be changed by him like any other part of this
+document. Stories that build it: EAR-50, 51, 54-62, 65, 66, B26-B30, B32.
+
+### 18.1 What it is and who it is for
+
+Earbrief becomes something other people can sign up for: pick topics, get your own private daily
+episode in your own podcast app. It is still mainly a portfolio piece, so:
+
+- **Free, behind a waitlist, capped.** Anyone can join the waitlist; Peter invites people in
+  batches; the number of active listeners is capped (`MAX_ACTIVE_LISTENERS`, default 10). No
+  billing.
+- **Web first.** Server-rendered Jinja with HTMX where it helps; no SPA. The iOS app follows
+  (§18.11).
+- **Sign-in by emailed link.** Sign in with Apple arrives with the iOS app.
+- **One delivery time.** Every listener's episode is built from 05:00 ET until EAR-B32 adds time
+  zones.
+
+Who it is for: friends, people who saw the case study, and anyone curious about a news podcast built
+on credibility rules. Nothing about the editorial rules changes for them: the same allowlist,
+single-source rule, grounding and judge (§3, §7) apply to every listener.
+
+### 18.2 Accounts and listeners
+
+A **user** is a person who can sign in; a **listener** is what the pipeline builds episodes for (the
+`listeners` table, EAR-B11). They stay separate so the pipeline never learns about sign-in.
+
+```sql
+users (
+  id            bigserial PRIMARY KEY,
+  email         text NOT NULL UNIQUE,     -- stored lowercased and trimmed
+  status        text NOT NULL,            -- waitlisted | invited | active | deleted
+  listener_id   bigint UNIQUE REFERENCES listeners(id),  -- set when the user becomes active
+  is_admin      boolean NOT NULL DEFAULT false,
+  requested_topics text[] NOT NULL DEFAULT '{}',          -- from the waitlist form (demand data)
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  invited_at    timestamptz,
+  activated_at  timestamptz
+)
+signin_links (token_hash bytea PRIMARY KEY, user_id bigint NOT NULL REFERENCES users(id),
+              purpose text NOT NULL,  -- signin | invite
+              expires_at timestamptz NOT NULL, used_at timestamptz)
+sessions     (token_hash bytea PRIMARY KEY, user_id bigint NOT NULL REFERENCES users(id),
+              kind text NOT NULL,     -- web | api
+              created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL,
+              last_seen_at timestamptz NOT NULL)
+```
+
+- Peter's existing listener (id 1) gets a user row with `is_admin = true` through an admin command
+  (`python -m earbrief.admin add-user --admin --listener primary`, which reads the email from a prompt so it
+  never lands in shell history), not a migration, so no email is in the repo. Until then, and alongside it, admin access stays as today (the `ADMIN_TOKEN` URL).
+- A user becomes **active** by following an invite link: a listener row is created with a name that
+  carries nothing personal (`listener-<id>`; listener names appear in logs and alerts),
+  `listener_id` is set, and onboarding starts (§18.5).
+- Tokens (sign-in links, sessions, later API bearer tokens) are 32 random bytes; only their SHA-256
+  is stored, and neither form is ever logged.
+- The feed keeps its own token (`feed_tokens`) and audio keeps its signature (EAR-40): podcast apps
+  cannot sign in. Pages a listener reads in a browser (feedback, `/listen`, account) use the session,
+  and the existing token links keep working for a transition period so old show notes don't break
+  (EAR-60).
+
+### 18.3 Sign-in
+
+- `POST /signin` with an email: if the user is active (or invited), email a single-use link valid
+  for 15 minutes; otherwise show the same "check your email" page, so the form does not reveal who
+  has an account. Rate-limited per email and per IP (keyed hash, as elsewhere).
+- Following the link sets a session cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed
+  on use. `POST /signout` deletes the session row.
+- **Mail** goes through a small mailer interface with two implementations: SMTP with the standard
+  library's `smtplib` (SES SMTP credentials `SMTP_USERNAME` and `SMTP_PASSWORD` from SSM; the
+  non-secret `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM` in `box/docker-compose.box.yml`; `SMTP_PORT`
+  defaults to 587 with STARTTLS), and a fake that records
+  messages for tests. The containers get no AWS credentials, so the SES API is not used. Mail is on
+  only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `MAIL_FROM` are all set; otherwise no
+  mail is sent, sign-in and invites are off and the pages say so, and the feed and the morning run
+  are unaffected (EI-11).
+
+### 18.4 Topic catalog
+
+- A listener can only hear what the allowlist covers, so "customize your topics" means choosing from
+  a catalog: `config/topics.yaml`, 15-25 topics, each with a name, a one-line description (used as a
+  profile seed statement) and its sources (EAR-51).
+- **A topic needs at least two independent enabled outlets**, because a story carried only by
+  outlets below trust 0.85 can never pass the single-source rule (§3). The one exception is `beta`:
+  a topic whose only source is a primary source (trust 0.85 or higher, `SINGLE_SOURCE_MIN_TRUST`,
+  which may run alone with attribution under §3 rule 3) can ship marked `beta`, and says so on the
+  page. A test enforces both.
+- Region-specific topics (DC local news, DC traffic and weather) are marked as such and are opt-in.
+- A listener's topics are stored per listener (`listener_topics`). Every listener ranks from the same
+  shared story pool; their topics, typed rules and profile decide what reaches them. New sources and
+  their trust scores are Peter's to approve (EAR-52).
+
+### 18.5 Onboarding
+
+After the first sign-in from an invite:
+
+1. Pick topics from the catalog (at least one).
+2. Optionally type what you want and don't want, in your own words; this becomes rules and seeds the
+   profile, through the same path `/setup` uses today (`preferences.setup_text`, EAR-29).
+3. Optionally upload an OPML file of podcasts you follow (EAR-B9's import).
+4. Subscribe: your private feed URL with a copy button and one-tap links for Apple Podcasts,
+   Overcast and Pocket Casts, with one line explaining that the URL is private.
+
+The profile and the topic bandit's priors are seeded from the chosen topics' descriptions plus the
+typed text. Finishing onboarding queues the first episode (§18.6).
+
+### 18.6 First episode right after sign-up
+
+- Finishing onboarding queues a one-off job for that listener: a script, voice and publish run
+  against the day's shared stories, with no new ingest (`run_pipeline(shared=False)`); which day's
+  stories it uses is below.
+- The worker is not long-running, so the web app cannot start it: it writes a `jobs` row, and a
+  once-a-minute timer (an apps-infra change) runs queued jobs one at a time. Jobs and the morning
+  run take one Postgres advisory lock, so a job never runs while the 05:00 run is building episodes:
+  concurrent episode builds never exceed `LISTENER_CONCURRENCY`, and the two never build the same
+  listener and date at once. A job only tries the lock and never waits for it: if it is held, the
+  job stays queued. So that a job can never hold up the morning run, no job starts from 04:45 ET
+  until the morning run has finished, and a job is stopped after 15 minutes with nothing published;
+  that listener then gets their episode from the morning run as usual. One first episode per
+  account; spend caps apply; the subscribe page shows progress and the episode should be in the feed
+  within about five minutes.
+- The episode is dated the day of the stories it uses. Until that morning's shared stages have
+  finished (from 05:00, usually by about 05:30) that is yesterday, so the morning run still builds
+  today's episode for the new listener as usual. After that it is today's episode, and the morning
+  run, which skips a listener and date that already has one, leaves it alone (EI-6: one episode per
+  listener and date, never replaced).
+
+### 18.7 Limits and cost
+
+- **Per listener:** the existing daily spend cap applies to each listener's episode.
+- **Global:** `GLOBAL_DAILY_SPEND_CENTS` caps a day's total spend across listeners. Once reached, no
+  new listener episode or first-episode job starts that day, and one ntfy alert is sent. The
+  primary listener's morning episode always runs first and is never stopped by the global cap (its
+  own cap still applies). Unset means no global cap (today's behaviour).
+- **Active listeners:** `MAX_ACTIVE_LISTENERS` (default 10) counts active users plus unexpired
+  invites. Invites stop at the cap; an invite unused for 14 days lapses (the user goes back to the
+  waitlist) and frees its slot.
+- **Estimated marginal cost:** about 12-15 cents per listener per day, mostly TTS. EAR-47 measures
+  it; the defaults above are placeholders until then.
+- **Abuse controls:** rate limits by email and keyed IP hash on every form that sends mail or writes
+  a row; disposable-email blocking only if it becomes a problem.
+
+### 18.8 Fitting every listener before 06:00
+
+The shared stages (ingest, normalize, cluster) run once from 05:00; then listener episodes run with
+bounded concurrency (`LISTENER_CONCURRENCY`), the primary listener first. Its default is 1, one
+after another as today (EI-11); the box sets 2 in `box/docker-compose.box.yml`. The morning run
+holds the advisory lock that first-episode jobs also take (§18.6), so no job adds to that load. The box has 2 GB
+shared with other apps, and the TTS provider's rate limits may bind before CPU does, so the value
+stays low until EAR-47's numbers show what fits. `pipeline_runs` keeps one row per listener,
+and the missed-publish check at 06:00 is per listener. Old audio is pruned (episodes beyond each
+listener's latest 50, segment audio after 7 days; EAR-65).
+
+### 18.9 Account deletion
+
+A signed-in user can delete their account. That removes every row keyed by their listener or user
+(episodes, segments, ratings, rules, profile, bandit arms, topics, feed tokens, sign-in links,
+sessions, jobs, listen events, candidate outcomes) and their listener row. Before their spend and
+run records are deleted, their `daily_spend` usage is added to `retired_spend(episode_date, tokens,
+tts_characters)`, a table with no listener column that the global cap's daily total and the cost
+history both count, priced the same way as `daily_spend`. Only `daily_spend` feeds it:
+`pipeline_runs` records the same usage, so its rows are deleted without being added again. There is no nullable `listener_id`, no primary key change (EI-10), and rows are
+never reassigned to listener 1, so the day's global spend total and the cost history stay right
+without charging anyone else's cap. The user row is kept with status `deleted`, its email
+replaced by a random placeholder and its `listener_id` set to NULL, so ids in old logs stay
+unambiguous and the address can sign up again. Their audio files on the box go too; S3 copies go
+when the host's audio sync next runs (an apps-infra change makes the sync delete what the box
+deleted). The admin account cannot delete itself from the page. A test checks every table with a
+`listener_id` or `user_id` column, so a table added later cannot be missed. The one listed exception
+is `raw_items`, which is append-only (EI-7): its `listener_id` (EAR-50) marks forwarded newsletters,
+which belong only to the admin listener, and that listener cannot be deleted. The iOS app needs this
+too (App Store rule).
+
+### 18.10 Email-in scoping
+
+Forwarded newsletters (§7 stage 1) are often paid content. An item that arrived by email is a
+candidate only for the listener whose address forwarded it: for everyone else it neither appears
+nor counts toward `independent_source_count` or `max_trust` (EAR-50). At launch only Peter's address
+exists.
+
+### 18.11 The iOS app
+
+After the web launch: a JSON API under `/api/v1` (bearer tokens from the same `sessions` table,
+`kind = 'api'`), Sign in with Apple merged with email accounts by verified email (a private relay
+address is a separate account unless the user links it while signed in), an in-app player
+that reports per-segment listening (which podcast apps cannot, see EAR-25), and the account deletion
+above. Account, topic, rule, rating and onboarding logic therefore lives in service modules, not in
+route handlers, so the web pages and the API call the same functions.
+
+Verifying Apple's identity tokens means checking RS256 signatures against Apple's published keys,
+which the standard library cannot do: it needs a new dependency (a JWT or crypto library), which is
+Peter's decision before EAR-B26.
+
+### 18.12 What stays Peter-only
+
+- `/admin` and the metrics page, source management, invites, and the listeners view (EAR-66).
+- Email-in, the DC local segment (weather and traffic), and ntfy alerts.
+- Trust scores, credibility rules and the catalog's sources (EAR-52).
+- Anything in AWS: SES sending, SSM settings, timers and the S3 rules.
+
+### 18.13 Privacy
+
+Stored per user: email, chosen and requested topics, typed preferences and rules, ratings, episode
+fetches (listen events), and keyed hashes of IP address and user agent. Sent to providers: story text and the listener's rules to the
+model provider, scripts to the TTS provider; email addresses only to AWS SES. Kept until the user
+deletes the account (§18.9); RDS backups expire after 14 days; the weekly dumps follow apps-infra's
+retention for that bucket. The privacy policy and terms (EAR-62) say this in plain words; Peter approves the final text
+(EAR-63). Every episode's open says it is an AI-generated briefing.
