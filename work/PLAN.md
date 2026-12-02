@@ -69,7 +69,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | EAR-45 | done |
-| EAR-48 | Compile each allowlisted source's terms of use for its feed | | todo |
+| EAR-48 | Compile each allowlisted source's terms of use for its feed | | done |
 | EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | done |
 | EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
 | EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | todo |

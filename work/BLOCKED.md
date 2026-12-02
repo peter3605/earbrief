@@ -148,6 +148,8 @@ or take the table as is into EAR-49. Blocks EAR-51.
 
 Answer (2026-12-01): make the three fixes. Drop the aggregator candidates (Hoops Rumors, HoopsHype, MLB Trade Rumors, Science Daily) and write "no candidate yet" where nothing else fits; the header says candidates must be publishers' own feeds, never aggregators; bring Method up to date. Peter reads the unreachable terms pages himself in EAR-49.
 
+Resolved (2026-12-02): done as answered and committed as EAR-48. The unreadable pages listed above are still for Peter in EAR-49.
+
 ### EAR-46: Public-product design (2026-12-01)
 The section is written but blocked after two fix rounds. It is stashed as `EAR-46 blocked`; restore
 it with `git stash apply 889ae268a74b15879936793bae8a1c4bfaec9226`. The stash holds DESIGN §18,
