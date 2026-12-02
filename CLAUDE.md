@@ -81,6 +81,11 @@ own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
     not with a different tool (Edit and Write included), a script or a shell command. Say what was refused in your report, and
     the orchestrator logs it under "Needs Peter". One exception: if Docker or the database is still
     starting, wait a minute and run `scripts/test.sh` again.
+    Exception for the build governor: if it refuses an Agent call or a `scripts/test.sh` run
+    because the machine is at capacity, that is load, not a guard on what you may do. Never do the
+    work inline instead, and never hand a role's work to a different role. Wait (`sleep 300`) and
+    make the same call again. After six refusals in a row, stop the run cleanly, log it under
+    "Needs Peter" and update `work/STATE.md`.
 12. Every implementer and tester report quotes the last line of its final `scripts/test.sh` run
     (`== all checks passed`, or the step that failed). A report that says the suite passed without
     that line is not DONE or PASS. Never report a run you did not make.

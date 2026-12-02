@@ -81,11 +81,52 @@ in EAR-62's stash (below); the Caddy change is written in that stash as
 
 Answer (2026-12-01): take the app-side fix ahead of the rest as EAR-62a (first task of the next run; see PLAN). The Caddy side stays in `docs/checklists/apps-infra/EAR-62.md`, with EAR-40's query-string point added; Peter applies it.
 
+### EAR-51: proposed trust scores for the catalog's new sources (2026-12-02)
+EAR-51 may add up to 15 sources (publishers' own feeds with a `keep` terms row) so every catalog
+topic has two outlets. Each is **enabled** with its class-default trust score (outlet 0.80,
+primary 0.90, wire 0.95), marked `# proposed, EAR-52` in `config/sources.yaml`. Assumed so the
+catalog works for EAR-58; approve or change the scores in EAR-52, or disable any source before or
+after merging. The list is in `work/reports/EAR-51-impl.md` and the commit message.
+Added: NASA and FDA press releases (primary, proposed 0.90); `health` is `beta` on FDA alone.
+Tennis, golf, climate, entertainment and F1 were left out (no second outlet with a `keep` terms row;
+F1's feed has no entry dates). Topics that use a source EAR-48 marked `replace` stay in the catalog
+until you decide in EAR-49 (assumed; the catalog does not change any episode yet): `world`,
+`science`, `nfl`, `nba`, `mlb`, `nhl`, `soccer`, and `us_politics`, whose two outlets (NPR News,
+PBS NewsHour Politics) are **both** `replace` rows: if EAR-49 drops them, `us_politics` must go or
+gain new outlets.
+Changed test expectation (flagged here because changing a test is yours): NASA was EAR-48's
+replacement candidate for NPR Science and is now allowlisted, so NPR Science's row reads "Replace
+with: no candidate yet" and `test_no_candidate_yet_is_exact_and_only_for_espn_nba` accepts it; a
+new test pins the "no candidate yet" rows to exactly ESPN NBA and NPR Science. Undo if you prefer
+NASA out of the allowlist (then `science` and `health` change).
+
+Answer (2026-12-02):
+- NASA and FDA press releases at 0.90 are approved. This settles them for EAR-52.
+- The changed source-terms test expectation is accepted. The new pin test stays.
+- `health` stays a beta topic on FDA alone. EAR-58's onboarding must not offer a beta topic under a
+  broader name than its sources cover: show health as "FDA approvals and recalls", or leave beta
+  topics out. This goes in EAR-58's brief.
+- Topics that use sources EAR-48 marked `replace` stay until EAR-49. If NPR News and PBS NewsHour
+  Politics are both dropped there, `us_politics` leaves the catalog.
+
+### Formula 1's feed has no entry dates (2026-12-02)
+EAR-51 added `sources check --max-age-days N`. With it, the existing Formula 1 source fails ("no
+dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out of the catalog.
+Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
+later, a story could look for a dated F1 feed. No action needed now.
+
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
 - The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.
 - EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
+
+- 2026-12-02, EAR-51: spawning the tester for round 2 was refused by the build-governor PreToolUse hook ("Machine at capacity (4/1 build slots held ...). Run this task inline yourself rather than delegating it. Do not retry the Agent call."). I stopped instead of testing inline (the orchestrator does not write tests) or retrying. The run is paused with EAR-51 uncommitted in the working tree; start the next session when the machine is free and it resumes at EAR-51's tester round 2.
+
+  Answer (2026-12-02): a build-governor refusal for capacity is load, not a guard. Never do the
+  work inline and never hand it to another role; wait (`sleep 300`) and make the same call again.
+  After six refusals in a row, stop the run cleanly, log it here and update STATE.md. Added to
+  CLAUDE.md as an exception under rule 11.
 
 Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal was about `sed` editing a test file chained with the test run. A refused action is never redone another way, including with the Edit tool (CLAUDE.md rule 11).
 
