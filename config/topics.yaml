@@ -1,0 +1,94 @@
+# The topic catalog (EAR-51, docs/specs/topic-catalog.md): what a listener can pick from.
+# A topic names the sources in config/sources.yaml that cover it. The loader
+# (earbrief.topics) enforces the rules: at least two independent outlets (by publisher) unless
+# `beta` (exactly one outlet, primary, trust >= SINGLE_SOURCE_MIN_TRUST) or `local` (no sources).
+# File order is the order the page shows. Synced by `python -m earbrief.sources sync`.
+#
+# Left out for now (no second outlet whose terms row is `keep`, 2026-12-02): tennis (BBC
+# alone), golf (BBC alone), climate, entertainment. Formula 1 (its own feed is the only
+# outlet and carries no entry dates, so `check --max-age-days` cannot vouch for it).
+topics:
+  - key: world
+    name: World news
+    description: "The biggest world news overnight, with a short explanation of why it matters."
+    sources: [NPR News, BBC News World, The Guardian World]
+
+  - key: us_politics
+    name: US politics and policy
+    description: "US national politics and policy, the decisions made and what they change."
+    sources: [NPR News, PBS NewsHour Politics]
+
+  - key: business_markets
+    name: Business and markets
+    description: "How the stock market moved, major earnings, the Federal Reserve, inflation and jobs."
+    sources:
+      - CNBC Top News
+      - CNBC Earnings
+      - MarketWatch Top Stories
+      - Federal Reserve press releases
+      - BLS latest numbers
+      - SEC press releases
+
+  - key: tech
+    name: Technology
+    description: "Big tech business, products and regulation at the largest technology companies."
+    sources: [Ars Technica, The Verge]
+
+  - key: ai
+    name: Artificial intelligence
+    description: "AI models and products that actually shipped, and what they can really do."
+    sources: [OpenAI News, Google AI Blog, Ars Technica, The Verge]
+
+  - key: cloud_software
+    name: Software and cloud
+    description: "Software engineering, cloud infrastructure and open-source news for developers."
+    sources: [AWS News Blog, The GitHub Blog, The Cloudflare Blog, Ars Technica]
+
+  - key: science
+    name: Science
+    description: "Science and research findings explained plainly, and what is established."
+    sources: [NPR Science, NASA]
+
+  - key: health
+    name: Health and medicine
+    description: "Drug approvals and public-health announcements from the US regulator."
+    beta: true
+    sources: [FDA press releases]
+
+  - key: nfl
+    name: NFL
+    description: "The NFL: games, trades, injuries and the league's business."
+    sources: [ESPN NFL, Pro Football Talk, New York Post NFL, Baltimore Ravens]
+
+  - key: nba
+    name: NBA
+    description: "The NBA: results, trades, injuries and the league's business."
+    sources: [ESPN NBA, New York Post NBA]
+
+  - key: mlb
+    name: MLB
+    description: "Major League Baseball: results, trades, injuries and standings."
+    sources: [ESPN MLB, Baltimore Orioles (MLB.com)]
+
+  - key: nhl
+    name: NHL
+    description: "The NHL: results, trades, injuries and standings."
+    sources: [ESPN NHL, New York Post NHL]
+
+  - key: soccer
+    name: Soccer
+    description: "Soccer results from the major leagues and competitions, with brief analysis."
+    sources: [ESPN Soccer, BBC Sport Football]
+
+  - key: dc_local
+    name: DC local news
+    description: "Washington DC area news: local government, transit and daily life in the region."
+    region: dc
+    sources: [WTOP Local, WAMU]
+
+  - key: dc_traffic_weather
+    name: DC traffic and weather
+    description: "Today's traffic and weather for the Washington DC area."
+    local: true
+    region: dc
+    sources: []

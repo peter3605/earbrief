@@ -56,6 +56,7 @@ from earbrief.guards import SPEND_CAP_STAGE, alert_best_effort
 from earbrief.ingest import new_client
 from earbrief.listeners import PRIMARY, Listener, all_listeners
 from earbrief.sources import SourceConfigError, SourceSpec, load_sources
+from earbrief.topics import Topic, load_best_effort
 from earbrief.worker.pipeline import (
     PipelineConfig,
     PipelineError,
@@ -153,6 +154,8 @@ class Preflight:
     llm_client: llm.LLMClient
     tts_client: tts.TTSClient
     sources: list[SourceSpec]
+    # None: no catalog, or one that did not load (logged); the run does not need it.
+    topics: list[Topic] | None = None
 
 
 def preflight() -> Preflight | str:
@@ -173,7 +176,12 @@ def preflight() -> Preflight | str:
         sources = load_sources()
     except SourceConfigError as exc:
         return str(exc)
-    return Preflight(llm_client=llm_client, tts_client=tts_client, sources=sources)
+    return Preflight(
+        llm_client=llm_client,
+        tts_client=tts_client,
+        sources=sources,
+        topics=load_best_effort(sources=sources),
+    )
 
 
 def dry_run() -> int:
@@ -391,6 +399,7 @@ async def _run_listener(
             checkpoint=conn.commit,
             listener_id=listener.id,
             shared=shared,
+            topics=ready.topics,
         )
     except PipelineError as exc:
         conn.rollback()

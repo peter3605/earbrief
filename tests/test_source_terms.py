@@ -8,7 +8,7 @@ aggregator host appears; the header has the date, disclaimer, uses, the "never a
 and the replace/ask-permission rule; the Method section lists fetched and failed pages; the NPR
 rows say the terms were unread and Peter confirms; the ESPN rows cite Section 2A and the Disney
 quote's punctuation; the NBCUniversal rows quote Section 2.1; Forwarded newsletters points to
-EAR-50.
+EAR-50; every source proposed for EAR-52 has a `keep` row (EAR-51).
 """
 
 from __future__ import annotations
@@ -215,7 +215,8 @@ def test_header_says_candidates_are_never_aggregators() -> None:
 def test_no_candidate_yet_is_exact_and_only_for_espn_nba() -> None:
     for name, _link, _terms, _quote, rec, notes in _rows():
         if rec == "replace" and "Replace with: no candidate yet." in notes:
-            assert name == "ESPN NBA"
+            # NPR Science's candidate, NASA, was allowlisted by EAR-51, so that row now has none.
+            assert name in ("ESPN NBA", "NPR Science")
 
 
 # Tester additions, round 4 (EAR-48, 2026-12-02): the Method section matches the rows, a "no
@@ -243,7 +244,7 @@ def _method_item(method: str, label: str) -> str:
 def test_method_matches_the_rows() -> None:
     method = _text().split("## Method", 1)[1]
     flat = " ".join(method.split())
-    assert "nine quotes were checked word for word" in flat
+    assert "eleven quotes were checked word for word" in flat
     assert "fix round" not in method
     quoted = _method_item(method, "Fetched and quoted")
     unusable = _method_item(method, "Fetched, no usable feed terms")
@@ -253,8 +254,8 @@ def test_method_matches_the_rows() -> None:
     )
     cf = next(r for r in _rows() if r[0] == "The Cloudflare Blog")
     assert cf[3] == "none"
-    # The "Fetched and quoted" list names nine publishers, as "nine quotes" says.
-    assert len(quoted.split(",")) == 9
+    # The "Fetched and quoted" list names eleven publishers, as "eleven quotes" says.
+    assert len(quoted.split(",")) == 11
     for name in ("NPR News", "NPR Science"):
         notes = next(r for r in _rows() if r[0] == name)[5]
         assert "five attempts" in notes and "four" not in notes, name
@@ -278,3 +279,40 @@ def test_no_new_candidates_since_review() -> None:
         if rec == "replace":
             hosts |= {_base(h) for h in _DOMAIN.findall(notes.split("Replace with:", 1)[1])}
     assert hosts <= _KNOWN_CANDIDATES, sorted(hosts - _KNOWN_CANDIDATES)
+
+
+# Tester additions (EAR-51, 2026-12-02): every source EAR-51 proposed has a `keep` row with a
+# quote, and the "no candidate yet" rows are exactly the two the current table has.
+
+
+def _proposed_ear52() -> list[str]:
+    names, current = [], None
+    for line in (ROOT / "config/sources.yaml").read_text().splitlines():
+        m = re.match(r"\s*- name:\s*(.+?)\s*$", line)
+        if m:
+            current = m.group(1)
+        elif current and "proposed, EAR-52" in line and "trust_score" in line:
+            names.append(current)
+    return names
+
+
+def test_every_source_proposed_for_ear52_has_a_keep_row() -> None:
+    proposed = _proposed_ear52()
+    assert {"NASA", "FDA press releases"} <= set(proposed)
+    rows = {r[0]: r for r in _rows()}
+    for name in proposed:
+        _n, link, terms, quote, rec, _notes = rows[name]
+        assert rec == "keep", name
+        assert terms in {"public domain", "commercial use allowed"}, name
+        assert link.startswith("<https://") and quote.startswith('"'), name
+
+
+def test_no_candidate_yet_rows_are_exactly_espn_nba_and_npr_science() -> None:
+    none_yet = {
+        name
+        for name, _link, _terms, _quote, rec, notes in _rows()
+        if rec == "replace" and "Replace with: no candidate yet." in notes
+    }
+    assert none_yet == {"ESPN NBA", "NPR Science"}
+    npr = next(r for r in _rows() if r[0] == "NPR Science")[5]
+    assert "NASA is already on the allowlist (EAR-51)" in npr

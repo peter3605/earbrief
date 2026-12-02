@@ -14,13 +14,19 @@ other fetcher could.
 Ingest reads ``sources``, not the file, so ``sync`` is what turns an edit to the
 allowlist into a change to what tonight's run fetches.
 
-    uv run python -m earbrief.sources check [--config PATH]
-    uv run python -m earbrief.sources sync [--config PATH] [--reenable NAME ...]
+    uv run python -m earbrief.sources check [--config PATH] [--max-age-days N]
+    uv run python -m earbrief.sources sync [--config PATH] [--topics PATH] [--reenable NAME ...]
+
+``sync`` also loads the topic catalog (``config/topics.yaml``, ``earbrief.topics``) in the same
+transaction; ``check --max-age-days N`` fails a feed whose newest dated entry is older than N days
+(EAR-51).
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import logging
 import sys
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
@@ -33,7 +39,7 @@ import anyio
 import httpx
 import yaml
 from sqlalchemy import Connection, create_engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url, display_database_url
@@ -52,7 +58,10 @@ from earbrief.ingest import (
     parse_feed,
 )
 
+log = logging.getLogger(__name__)
+
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "sources.yaml"
+TOPICS_PATH = DEFAULT_PATH.parent / "topics.yaml"
 
 # The CHECK constraints on ``sources`` in migration 0001, restated so a bad
 # entry is caught when the file is read rather than when the row is inserted.
@@ -203,6 +212,8 @@ class CheckResult:
     spec: SourceSpec
     items: int = 0
     error: str | None = None
+    # When the feed's newest dated entry was published; None if no entry has a date.
+    newest: dt.datetime | None = None
 
     @property
     def ok(self) -> bool:
@@ -215,6 +226,8 @@ async def check_sources(
     *,
     retry: RetryPolicy = DEFAULT_RETRY,
     concurrency: int = MAX_CONCURRENCY,
+    max_age_days: int | None = None,
+    now: dt.datetime | None = None,
 ) -> list[CheckResult]:
     """Fetch every enabled source once and report which ones yield items.
 
@@ -242,21 +255,41 @@ async def check_sources(
         assert spec.url is not None  # _spec guarantees it for every non-email kind
         to_fetch.append(Source(id=index, name=spec.name, url=spec.url))
 
+    now = now or dt.datetime.now(dt.UTC)
     fetched = await fetch_all(client, to_fetch, retry=retry, concurrency=concurrency)
     for index, outcome in fetched.items():
         spec = specs[index]
         match outcome:
             case Fetched(body=body):
-                count = len(parse_feed(body))
-                results[index] = CheckResult(
-                    spec, items=count, error=None if count else "200 but no parseable items"
-                )
+                parsed = parse_feed(body)
+                dates = [item.published_at for item in parsed if item.published_at]
+                newest = max(dates) if dates else None
+                error = None if parsed else "200 but no parseable items"
+                if error is None and max_age_days is not None:
+                    error = _stale(newest, now, max_age_days)
+                results[index] = CheckResult(spec, items=len(parsed), error=error, newest=newest)
             case NotModified():
                 results[index] = CheckResult(spec, error="304 to an unconditional request")
             case Failed(error=error):
                 results[index] = CheckResult(spec, error=error)
 
     return [results[index] for index in sorted(results)]
+
+
+def _stale(newest: dt.datetime | None, now: dt.datetime, max_age_days: int) -> str | None:
+    """Why a feed fails ``--max-age-days``: nothing dated, or nothing recent enough."""
+    if newest is None:
+        return "no dated entries"
+    age = _age_days(newest, now)
+    if age > max_age_days:
+        return f"newest entry is {age:.1f} days old (limit {max_age_days})"
+    return None
+
+
+def _age_days(newest: dt.datetime, now: dt.datetime) -> float:
+    if newest.tzinfo is None:
+        newest = newest.replace(tzinfo=dt.UTC)
+    return (now - newest).total_seconds() / 86400
 
 
 # ── Syncing ─────────────────────────────────────────────────────────────────
@@ -417,39 +450,73 @@ def _begin() -> Iterator[Connection]:
         engine.dispose()
 
 
-def _sync(path: Path, reenable: Sequence[str]) -> int:
+def _sync(path: Path, reenable: Sequence[str], topics_path: Path | None = None) -> int:
+    # Imported here: topics imports this module for the allowlist.
+    from earbrief.topics import TopicsError, load_topics, sync_topics
+
     try:
         specs = load_sources(path)
     except (OSError, SourceConfigError) as exc:
         print(f"{path}: {exc}", file=sys.stderr)
         return 2
 
+    # An invalid catalog stops the sync before anything is written; a missing one is skipped.
+    topics = None
+    # Default: topics.yaml beside the allowlist (config/topics.yaml for the checked-in one).
+    topics_path = topics_path or path.parent / TOPICS_PATH.name
+    if topics_path.exists():
+        try:
+            topics = load_topics(topics_path, specs)
+        except (OSError, TopicsError) as exc:
+            print(f"{topics_path}: {exc}", file=sys.stderr)
+            return 2
+    else:
+        log.info("topics: %s does not exist; catalog skipped", topics_path)
+        print(f"topics: {topics_path} does not exist; catalog skipped")
+
+    topics_line = None
     try:
         with _begin() as conn:
             report = sync_sources(conn, specs, reenable=reenable)
-    except SyncError as exc:
+            if topics is not None:
+                topics_line = sync_topics(conn, topics).line
+    except (SyncError, TopicsError) as exc:
         print(exc, file=sys.stderr)
         return 2
     except OperationalError as exc:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         return 1
+    except SQLAlchemyError as exc:
+        # The transaction rolled back: nothing changed. One line, not a traceback.
+        reason = str(getattr(exc, "orig", None) or exc).strip().splitlines()[0]
+        print(f"sync failed, nothing changed: {type(exc).__name__}: {reason}", file=sys.stderr)
+        return 2
 
     print(_sync_report(report))
+    if topics_line:
+        print(topics_line)
     return 0
 
 
-def _report(results: Sequence[CheckResult]) -> str:
+def _newest(newest: dt.datetime | None, now: dt.datetime) -> str:
+    return "undated" if newest is None else f"{_age_days(newest, now):.1f}d ago"
+
+
+def _report(results: Sequence[CheckResult], now: dt.datetime | None = None) -> str:
+    now = now or dt.datetime.now(dt.UTC)
     width = max((len(result.spec.name) for result in results), default=0)
     lines = []
     for result in results:
         status = f"ok    {result.items:>4} items" if result.ok else f"FAIL  {result.error}"
+        if result.ok or result.newest:
+            status += f"  newest {_newest(result.newest, now)}"
         lines.append(f"{result.spec.name:<{width}}  {status}")
     failed = sum(not result.ok for result in results)
     lines.append(f"\n{len(results) - failed} of {len(results)} enabled sources ok")
     return "\n".join(lines)
 
 
-async def _check(path: Path) -> int:
+async def _check(path: Path, max_age_days: int | None = None) -> int:
     try:
         specs = load_sources(path)
     except (OSError, SourceConfigError) as exc:
@@ -457,7 +524,7 @@ async def _check(path: Path) -> int:
         return 2
 
     async with new_client() as client:
-        results = await check_sources(specs, client)
+        results = await check_sources(specs, client, max_age_days=max_age_days)
 
     print(_report(results))
     if not results:
@@ -471,8 +538,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("check", help="fetch every enabled source and report")
     check.add_argument("--config", type=Path, default=DEFAULT_PATH, help="allowlist file")
+    check.add_argument(
+        "--max-age-days",
+        type=int,
+        default=None,
+        metavar="N",
+        help="also fail a feed whose newest dated entry is older than N days, or has no dates",
+    )
     sync = commands.add_parser("sync", help="load the allowlist into the sources table")
     sync.add_argument("--config", type=Path, default=DEFAULT_PATH, help="allowlist file")
+    sync.add_argument(
+        "--topics",
+        type=Path,
+        default=None,
+        help="topic catalog file (default: topics.yaml beside --config; skipped if missing)",
+    )
     sync.add_argument(
         "--reenable",
         action="append",
@@ -483,9 +563,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "check":
-        return anyio.run(_check, args.config)
+        return anyio.run(_check, args.config, args.max_age_days)
     if args.command == "sync":
-        return _sync(args.config, args.reenable)
+        return _sync(args.config, args.reenable, args.topics)
     raise AssertionError(f"unhandled command {args.command}")  # argparse rejects others
 
 

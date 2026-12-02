@@ -79,6 +79,7 @@ from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
 from earbrief.publish import PublishConfig, PublishError, PublishReport, publish
 from earbrief.script import ScriptConfig, ScriptError, ScriptReport, script, window
 from earbrief.sources import SourceSpec, SyncReport, sync_sources
+from earbrief.topics import Topic, sync_topics
 from earbrief.tts import CharacterBudget, TTSClient, TTSConfig, TTSError, TTSReport, tts
 
 log = logging.getLogger(__name__)
@@ -209,6 +210,19 @@ class PipelineError(RuntimeError):
         self.result = result
 
 
+def _sync_topics_best_effort(conn: Connection, topics: Sequence[Topic]) -> None:
+    """Load the topic catalog beside the allowlist; a failure is logged, never raised (EI-11).
+
+    The catalog does not feed the episode yet, so a bad one must not cost a morning. The
+    savepoint keeps the failed attempt from poisoning the run's transaction.
+    """
+    try:
+        with conn.begin_nested():
+            log.info(sync_topics(conn, topics).line)
+    except Exception:
+        log.warning("topics: sync failed, run goes on without it", exc_info=True)
+
+
 async def run_pipeline(
     conn: Connection,
     *,
@@ -223,6 +237,7 @@ async def run_pipeline(
     checkpoint: Callable[[], None],
     listener_id: int = PRIMARY,
     shared: bool = True,
+    topics: Sequence[Topic] | None = None,
 ) -> PipelineResult:
     """Run ``episode_date``'s pipeline from wherever its last run stopped.
 
@@ -272,6 +287,8 @@ async def run_pipeline(
     if "ingest" in todo:
         with result.timed("ingest"):
             result.sync = sync_sources(conn, sources)
+            if topics:
+                _sync_topics_best_effort(conn, topics)
             for name, fail_count in result.sync.held_off:
                 log.warning(
                     "source %s stays disabled after %d failures; "

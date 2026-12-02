@@ -20,6 +20,7 @@ import hashlib
 import logging
 import os
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from email.utils import format_datetime
@@ -38,6 +39,7 @@ from earbrief.publish import PublishConfig, chapters, load_segments
 from earbrief.rank import MAX_PER_SOURCE
 from earbrief.run import RESPONDERS, main, outcome
 from earbrief.sources import SourceSpec
+from earbrief.topics import Topic
 from earbrief.tts import CharacterBudget, FakeTTSClient, Speech, SpeechRequest, TTSConfig
 from earbrief.worker import PipelineConfig, PipelineError, PipelineResult, run_pipeline
 from test_script import CONFIG as SCRIPT_CONFIG
@@ -188,6 +190,7 @@ async def run(
     local: dict[str, tuple[int, bytes]] | None = None,
     backlog: int = 0,
     tokens: TokenBudget | None = None,
+    topics: Sequence[Topic] | None = None,
 ) -> Run:
     feed = Feed(rss(stories, day, backlog=backlog), local)
     llm = OfflineLLMClient(RESPONDERS)
@@ -204,6 +207,7 @@ async def run(
             tokens=tokens or TokenBudget(limit=10_000_000),
             characters=CharacterBudget(limit=10_000_000),
             checkpoint=checkpoints,
+            topics=topics,
         )
     return Run(result, llm, tts_client, feed)
 
@@ -607,3 +611,37 @@ def test_a_run_that_cannot_reach_the_database_says_so_without_the_password(
     assert "cannot reach" in err
     assert "s3cret-pw" not in err
     assert err.strip().splitlines()[-1] == "status=failed stage=database"
+
+
+# ── Topic catalog (EAR-51, EI-11) ──────────────────────────────────────────
+
+
+async def test_a_topics_failure_does_not_stop_the_runs_source_sync(
+    conn: Connection, config: PipelineConfig, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The catalog names a source that is not in this run's allowlist, so its sync fails.
+    topics = [Topic("k_0", "K 0", "d", ("Not In The Table",), beta=True)]
+
+    with caplog.at_level(logging.WARNING, logger="earbrief.worker.pipeline"):
+        done = (await run(conn, config, Checkpoints(conn), topics=topics)).result
+
+    assert done.sync is not None and done.sync.inserted == (SOURCE.name,)
+    assert done.stages_run[-1] == "publish"
+    assert any("topics: sync failed" in r.getMessage() for r in caplog.records)
+    assert conn.execute(text("SELECT count(*) FROM topics")).scalar_one() == 0
+
+
+async def test_a_good_catalog_is_loaded_by_the_runs_sync(
+    conn: Connection, config: PipelineConfig
+) -> None:
+    topics = [Topic("k_0", "K 0", "d", (SOURCE.name,), beta=True)]
+
+    await run(conn, config, Checkpoints(conn), topics=topics)
+
+    stored = conn.execute(
+        text(
+            "SELECT t.key, s.name FROM topics t JOIN topic_sources ts ON ts.topic_key = t.key "
+            "JOIN sources s ON s.id = ts.source_id"
+        )
+    ).all()
+    assert [tuple(r) for r in stored] == [("k_0", SOURCE.name)]

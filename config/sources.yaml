@@ -99,6 +99,19 @@
 #     si.com/rss/si_nfl.rss: 404; The Athletic: 403; nfl.com: no feed
 #   - New York Times ProFootball, rss.nytimes.com/.../ProFootball.xml: newest
 #     entry 3 days old, others years old
+#
+# Topic catalog feeds (EAR-51, 2026-12-02). Added NASA and the FDA press releases
+# (both public-domain publishers, terms row `keep`). Tried and left out:
+#   - NOAA, noaa.gov/rss.xml: live, but its pages state no reuse terms, so the
+#     terms row would be `ask permission`, not `keep`
+#   - NIH, nih.gov/news-events/news-releases/feed.xml: 403; CDC media feed
+#     (tools.cdc.gov/api/v2/resources/media/132608.rss): 404; EPA news releases
+#     (epa.gov/newsreleases/search/rss) and USGS news (usgs.gov/news/rss.xml):
+#     no answer from the fetch tool
+#   - FIA, fia.com/rss.xml: 200, but it lists calendar pages, not news
+#   - NASA Earth Observatory: redirects to an image-of-the-day feed, not news
+#   - Tennis, golf, entertainment and climate have no second outlet whose terms
+#     allow `keep`, so the catalog leaves those topics out
 
 sources:
   # ── World and national ────────────────────────────────────────────────────
@@ -138,6 +151,20 @@ sources:
     class: outlet
     url: https://feeds.npr.org/1007/rss.xml
     trust_score: 0.80
+    topics: [science and health]
+
+  - name: NASA
+    kind: rss
+    class: primary
+    url: https://www.nasa.gov/feed/
+    trust_score: 0.90  # proposed, EAR-52: the class default; Peter approves
+    topics: [science and health]
+
+  - name: FDA press releases
+    kind: rss
+    class: primary
+    url: https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml
+    trust_score: 0.90  # proposed, EAR-52: the class default; Peter approves
     topics: [science and health]
 
   # ── Washington DC ─────────────────────────────────────────────────────────

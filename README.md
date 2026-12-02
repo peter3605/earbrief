@@ -202,6 +202,46 @@ too. It also refuses an enabled `api` or `sitemap` source, which ingest would
 otherwise skip without a word. The file is validated against the `sources`
 table's constraints; the tests insert it into the real table to prove that.
 
+`check --max-age-days N` also fails a feed whose newest dated entry is older than
+N days, or that has no dated entry at all; without it the check is as above. Each
+line ends with the age of the feed's newest entry. (`Formula 1`'s feed carries no
+entry dates, so it fails `--max-age-days`; `uv run pytest tests/test_sources.py -k
+max_age` covers the option.)
+
+#### The topic catalog
+
+`config/topics.yaml` lists the 15-25 topics a listener can choose from (onboarding
+and the account pages build on it): `key` (snake_case, stable), `name`, a one-line
+`description` (later the seed statement for the profile), the `sources` that cover
+it, and optional `region`, `beta` and `local`. A topic points at sources by name;
+sources do not point at topics. `earbrief.topics` enforces the rules when the file
+is loaded, so a bad file is refused at sync as well as in CI: 15-25 topics with
+unique keys and names; every source enabled and not `kind: email`; **at least two
+independent outlets, counted by publisher** (two feeds of one publisher are one);
+a `beta` topic has exactly one outlet whose sources are all `primary` at or above
+`SINGLE_SOURCE_MIN_TRUST`; a `local` topic (DC traffic and weather, from
+`local.py`) has no sources and a region; `dc_local` and `dc_traffic_weather`
+carry `region: dc`. Topics left out for lack of a second outlet are listed in the
+file's header (decision `docs/decisions/0005-topic-catalog.md`, spec
+`docs/specs/topic-catalog.md`).
+
+```sh
+uv run python -m earbrief.sources sync [--topics PATH]
+```
+
+loads the catalog into `topics` and `topic_sources` in the same transaction as the
+allowlist: upserted by key, `position` from file order, a topic's sources
+replaced, and a topic missing from the file switched off, never deleted. A second
+sync changes nothing; it prints one line beginning `topics:` with the counts. An
+invalid catalog exits 2 and changes nothing; a missing file is skipped. The
+morning run loads it too, but there a bad catalog is only logged: it does not
+feed the episode yet. `uv run pytest tests/test_topics.py` covers it, and
+`tests/test_run.py -k topics` the morning run.
+
+New sources added for the catalog (NASA, FDA press releases) carry the class
+default trust score as a proposal (`# proposed, EAR-52`) and a `keep` row in
+`docs/source-terms.md`.
+
 ### Email-in: forwarded newsletters
 
 Newsletters subscribed (or forwarded) to one unguessable address on

@@ -9,6 +9,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 ## Before or at merge
 
 - [ ] EAR-38: confirm the proposed trust score (0.80, outlet class default) for the new sports outlet(s) in `config/sources.yaml`.
+- [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
 
 ## After deploy
 
@@ -26,6 +27,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-45: read the DESIGN.md v0.3 diff (your document; the loop edits it only in EAR-45 and EAR-46). Note G2: the 70% target now applies to the thumbs-up share of rated segments (the old measure could not be counted); confirm or change the target. After deploy, the demo page at https://earbrief.peterho.dev shows step 8 as thumbs and episode-level fetches.
 
 - [ ] EAR-46: read DESIGN.md §18 (the public product, v0.4) and the §2 non-goals: it is your document and the design EAR-54 to EAR-66 and Phase C build against.
+
+- [ ] EAR-51: the morning after deploy, the worker log shows the topics sync (`topics:` line) and `select key, enabled from topics order by position` on the box lists the catalog. Over the first week, watch normalize cost per run (the new sources add items) and listen for drift in your own episode; disable any new source in `sources.yaml` that adds noise.
 
 ## Later (needs days of data)
 
