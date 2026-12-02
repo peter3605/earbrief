@@ -1,0 +1,9 @@
+{% extends "_account_base.html" %}
+{% block title %}Your account{% endblock %}
+{% block body %}
+  <h1>Your account</h1>
+  <p>Signed in as {{ email }}</p>
+  <form method="post" action="/signout">
+    <button type="submit">Sign out</button>
+  </form>
+{% endblock %}

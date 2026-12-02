@@ -30,6 +30,10 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-51: the morning after deploy, the worker log shows the topics sync (`topics:` line) and `select key, enabled from topics order by position` on the box lists the catalog. Over the first week, watch normalize cost per run (the new sources add items) and listen for drift in your own episode; disable any new source in `sources.yaml` that adds noise.
 
+- [ ] EAR-54: with EAR-53 (SES), put `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` in SSM and set `SMTP_HOST` (the SES SMTP endpoint) and `MAIL_FROM` (a verified identity) in `box/docker-compose.box.yml`, then redeploy. Until then `/signin` says sign-in is not open and nothing else changes. Sign-in also needs `LISTEN_SALT` and `PUBLIC_BASE_URL`, both already set.
+- [ ] EAR-54: on the box, `docker compose run --rm worker python -m earbrief.admin add-user --admin --listener primary` and type your email, so your primary listener becomes a user.
+- [ ] EAR-54 (at EAR-67): request a link at https://earbrief.peterho.dev/signin. It arrives within a minute, opening it shows a button (your mail scanner has not spent it), the button signs you in to /account, the cookie survives a browser restart, and Sign out ends it.
+
 ## Later (needs days of data)
 
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).

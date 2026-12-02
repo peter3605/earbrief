@@ -124,3 +124,61 @@ def test_an_unknown_listener_is_an_error(
 ) -> None:
     assert admin.main(["why", "--date", "2026-01-02", "--listener", "nobody"], begin=begin) == 2
     assert capsys.readouterr().err
+
+
+# ── add-user (EAR-54) ───────────────────────────────────────────────────────
+
+
+def run_add_user(begin, monkeypatch: pytest.MonkeyPatch, email: str, *args: str) -> int:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr("builtins.input", lambda *_: email)
+    return admin.main(["add-user", *args], begin=begin)
+
+
+def stored_users(conn: Connection):  # type: ignore[no-untyped-def]
+    return conn.execute(
+        text("SELECT email, status, listener_id, is_admin, activated_at FROM users")
+    ).all()
+
+
+def test_add_user_adds_an_active_user_with_a_normalized_email(
+    conn: Connection, begin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run_add_user(begin, monkeypatch, "  Ada@Example.TEST ") == 0
+    ((email, status, listener_id, is_admin, activated),) = stored_users(conn)
+    assert (email, status, listener_id, is_admin) == ("ada@example.test", "active", None, False)
+    assert activated is not None
+
+
+def test_add_user_links_the_primary_listener_and_can_make_an_admin(
+    conn: Connection, begin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run_add_user(begin, monkeypatch, "a@x.test", "--admin", "--listener", "primary") == 0
+    ((_, _, listener_id, is_admin, _),) = stored_users(conn)
+    assert (listener_id, is_admin) == (PRIMARY, True)
+
+
+@pytest.mark.parametrize(
+    ("email", "args", "message"),
+    [
+        ("not an email", [], "not a valid email"),
+        ("taken@x.test", [], "already a user"),
+        ("b@x.test", ["--listener", "999999"], "no listener 999999"),
+        ("b@x.test", ["--listener", "primary"], "already has a user"),
+        ("b@x.test", ["--listener", "nope"], "primary"),
+    ],
+)
+def test_add_user_exits_2_with_one_line(
+    conn: Connection,
+    begin,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    email: str,
+    args: list[str],
+    message: str,
+) -> None:
+    assert run_add_user(begin, monkeypatch, "taken@x.test", "--listener", "primary") == 0
+    capsys.readouterr()
+    assert run_add_user(begin, monkeypatch, email, *args) == 2
+    err = capsys.readouterr().err
+    assert message in err and len(err.strip().splitlines()) == 1
+    assert len(stored_users(conn)) == 1

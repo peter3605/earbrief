@@ -8,6 +8,12 @@
   demo visitor is not the listener. :mod:`earbrief.web.sample` installs one.
 - ``GET /privacy`` and ``GET /terms`` — the draft legal pages (EAR-62), public,
   rendered from templates and ``LEGAL_CONTACT_EMAIL`` only (EI-5).
+- ``GET/POST /signin``, ``GET/POST /signin/confirm``, ``POST /signout`` and
+  ``GET /account`` — accounts (EAR-54, ``docs/specs/accounts.md``). Sign-in is on
+  only when the mail settings, ``LISTEN_SALT`` and ``PUBLIC_BASE_URL`` are all
+  set; off, ``/signin`` says so and the rest are 404. The logic is in
+  :mod:`earbrief.accounts`; the session cookie is read by one dependency,
+  :func:`current_user`. No existing route accepts the cookie.
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -112,7 +118,16 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
 import anyio.from_thread
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -128,13 +143,24 @@ from sqlalchemy.pool import NullPool
 from starlette.datastructures import Headers
 from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
-from earbrief import __version__, email_in, feed_tokens, listens, metrics, opml, preferences
+from earbrief import (
+    __version__,
+    accounts,
+    email_in,
+    feed_tokens,
+    listens,
+    mailer,
+    metrics,
+    opml,
+    preferences,
+)
 from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.guards import SpendConfig
 from earbrief.ingest import FeedItem
 from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
+from earbrief.mailer import Mailer, MailError
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
 from earbrief.web import media
@@ -209,6 +235,8 @@ class WebConfig:
     #: Shown on /privacy and /terms as the address for questions and deletion
     #: requests (EAR-62). ``None`` shows a placeholder sentence; nothing else uses it.
     legal_contact_email: str | None = None
+    #: Sends sign-in links (EAR-54). ``None`` turns sign-in off.
+    mailer: Mailer | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -225,7 +253,13 @@ class WebConfig:
             email_in_source=os.environ.get("EMAIL_IN_SOURCE") or email_in.DEFAULT_SOURCE,
             media_signing_key=os.environ.get("MEDIA_SIGNING_KEY") or None,
             legal_contact_email=os.environ.get("LEGAL_CONTACT_EMAIL") or None,
+            mailer=mailer.from_env(),
         )
+
+    @property
+    def signin_on(self) -> bool:
+        """Sign-in needs mail, the key that hashes rate-limit keys, and the link's host."""
+        return bool(self.mailer and self.listen_salt and self.public_base_url)
 
     @property
     def serves_feed(self) -> bool:
@@ -277,6 +311,13 @@ def get_conn(request: Request) -> Iterator[Connection]:
 Conn = Annotated[Connection, Depends(get_conn)]
 
 
+def _send_link(mailer: Mailer, to: str, body: str, user_id: int | None) -> None:
+    try:
+        mailer.send(to, "Your Earbrief sign-in link", body)
+    except MailError as exc:
+        log.warning("sign-in mail not sent for user %s (%s)", user_id, exc)
+
+
 def get_tx(request: Request) -> Iterator[Connection]:
     """A connection in a transaction that commits when the route returns.
 
@@ -324,6 +365,41 @@ def get_listener(request: Request) -> int:
 
 
 Listener = Annotated[int, Depends(get_listener)]
+
+#: The session cookie (EAR-54). Always Secure: local testing goes through https.
+SESSION_COOKIE = "earbrief_session"
+#: Rate limits for ``POST /signin`` (docs/specs/accounts.md).
+SIGNIN_EMAIL_LIMIT = 5
+SIGNIN_IP_LIMIT = 20
+SIGNIN_WINDOW = dt.timedelta(hours=1)
+
+
+def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
+    """The signed-in user for the request's session cookie, or None.
+
+    The one place the cookie is read. Nothing but the account pages calls it, and no feed,
+    audio, feedback, listen or admin route does (EI-4).
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token or len(token) > 200:
+        return None
+    return accounts.resolve_session(conn, token, now=now)
+
+
+CurrentUser = Annotated["accounts.SessionUser | None", Depends(current_user)]
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(accounts.SESSION_TTL.total_seconds()),
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+
 
 _PUBLISHED = text("""
     SELECT id, episode_date, audio_url, duration_ms, published_at
@@ -876,7 +952,9 @@ def create_app(
     media.install_log_redaction()
     app = FastAPI(title="earbrief", version=__version__)
     app.state.config = config
-    app.state.engine = engine or create_engine(database_url(), poolclass=NullPool)
+    app.state.engine = engine or create_engine(
+        database_url(), poolclass=NullPool, hide_parameters=True
+    )
 
     # Loaded once: the sample is part of the deploy, not something that changes
     # under a running app.
@@ -914,6 +992,107 @@ def create_app(
             {"contact_email": config.legal_contact_email},
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+    # ── Accounts (EAR-54) ──────────────────────────────────────────────────
+
+    def page(request: Request, template: str, status: int = 200, **context: object) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request, template, context, status_code=status, headers=PRIVATE_HEADERS
+        )
+
+    def notice(request: Request, title: str, message: str, status: int) -> HTMLResponse:
+        return page(request, "signin_notice.html", status, title=title, message=message)
+
+    def require_signin() -> None:
+        if not config.signin_on:
+            raise HTTPException(status_code=404)
+
+    signin_guard = [Depends(require_signin)]
+
+    @app.get("/signin", include_in_schema=False)
+    def signin_form(request: Request) -> HTMLResponse:
+        if not config.signin_on:
+            return notice(request, "Sign in", "Sign-in is not open yet.", 200)
+        return page(request, "signin.html", error=None)
+
+    @app.post("/signin", include_in_schema=False, dependencies=signin_guard)
+    def signin(
+        request: Request,
+        conn: Tx,
+        now: Now,
+        background: BackgroundTasks,
+        email: Annotated[str, Form()] = "",
+    ) -> HTMLResponse:
+        assert config.listen_salt and config.mailer and config.public_base_url
+        normalized = accounts.normalize_email(email)
+        # Limits come before any user lookup, so a limited, unknown and known address all
+        # get the same answer (EI-5). Keys are keyed hashes, never the raw value (EI-8).
+        keys = (
+            ("signin_email", normalized or email or "-", SIGNIN_EMAIL_LIMIT),
+            ("signin_ip", request.client.host if request.client else "-", SIGNIN_IP_LIMIT),
+        )
+        within = True
+        for scope, value, limit in keys:
+            key = listens.keyed_hash(config.listen_salt, value) or ""
+            ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
+            within = within and ok
+        if not within:
+            return notice(request, "Too many attempts", "Too many attempts. Try again later.", 429)
+        if normalized is None:
+            return page(request, "signin.html", 400, error="Enter a valid email address.")
+        token = accounts.request_signin(conn, normalized, now=now)
+        if token is not None:
+            link = config.absolute("/signin/confirm?" + urlencode({"t": token}))
+            body = (
+                "Use this link to sign in to Earbrief:\n\n"
+                f"{link}\n\n"
+                "It works once and expires in 15 minutes. If you did not ask for it, "
+                "ignore this email.\n"
+            )
+            # After the commit, off the request: every address gets the same quick answer (EI-5).
+            background.add_task(
+                _send_link, config.mailer, normalized, body, accounts.find_user_id(conn, normalized)
+            )
+        return page(request, "signin_sent.html")
+
+    @app.get("/signin/confirm", include_in_schema=False, dependencies=signin_guard)
+    def signin_confirm_form(request: Request, t: str = "") -> HTMLResponse:
+        # Mail scanners fetch links, so this only shows a button (decision 0006).
+        return page(request, "signin_confirm.html", token=t)
+
+    @app.post("/signin/confirm", include_in_schema=False, dependencies=signin_guard)
+    def signin_confirm(
+        request: Request, conn: Tx, now: Now, t: Annotated[str, Form()] = ""
+    ) -> Response:
+        user_id = accounts.consume_link(conn, t, now=now) if t else None
+        if user_id is None:
+            return notice(
+                request,
+                "Link not valid",
+                "This link has expired or was already used.",
+                400,
+            )
+        response = RedirectResponse("/account", status_code=303, headers=PRIVATE_HEADERS)
+        _set_session_cookie(response, accounts.create_session(conn, user_id, now=now))
+        return response
+
+    @app.post("/signout", include_in_schema=False, dependencies=signin_guard)
+    def signout(request: Request, conn: Tx) -> Response:
+        token = request.cookies.get(SESSION_COOKIE)
+        if token:
+            accounts.end_session(conn, token)
+        response = RedirectResponse("/", status_code=303, headers=PRIVATE_HEADERS)
+        response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
+
+    @app.get("/account", include_in_schema=False, dependencies=signin_guard)
+    def account(request: Request, user: CurrentUser) -> HTMLResponse:
+        if user is None:
+            return notice(request, "Not found", "Not found.", 404)
+        response = page(request, "account.html", email=user.email)
+        if user.renewed:
+            _set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        return response
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

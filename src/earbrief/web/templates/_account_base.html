@@ -1,0 +1,25 @@
+<!doctype html>
+{#- Shared shell for the sign-in and account pages (EAR-54). Plain, in the style of the other
+    pages; EAR-57 replaces it with the shared layout. Nothing here reads listener data. -#}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}earbrief{% endblock %}</title>
+  <style>
+    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { font-size: 1.3rem; }
+    input[type=email] { width: 100%; padding: .5rem; font: inherit; box-sizing: border-box; }
+    button { margin-top: .75rem; padding: .5rem 1rem; font: inherit; }
+    .error { color: #b91c1c; font-weight: 600; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  {% block body %}{% endblock %}
+  {% include "_footer.html" %}
+</body>
+</html>

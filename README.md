@@ -892,6 +892,33 @@ uv run pytest tests/test_web.py
 
   `uv run pytest tests/test_sample.py`
 
+- **Accounts and sign-in** (EAR-54; spec `docs/specs/accounts.md`, decision
+  `docs/decisions/0006-accounts-and-sessions.md`). People can have an account and sign in by
+  an emailed single-use link; nothing else uses the session yet.
+  - `GET /signin` shows the email form; `POST /signin` mails a link
+    `{PUBLIC_BASE_URL}/signin/confirm?t=<token>` to an `active` or `invited` user and always
+    answers the same "check your email" page, so it never shows whether an address has an
+    account. It is limited to 5 per hour per email and 20 per hour per client address (429),
+    counted in Postgres (`rate_events`, keyed hashes under `LISTEN_SALT`) so a deploy does not
+    reset them. An address that is not an email is a 400.
+  - `GET /signin/confirm?t=` only shows a button: mail scanners fetch links, so only
+    `POST /signin/confirm` spends the link (15 minutes, once). Success sets the
+    `earbrief_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed when used
+    more than an hour after the last use) and redirects to `/account`; a bad, used or expired
+    link is a 400. `POST /signout` ends the session. `GET /account` is a placeholder (EAR-60)
+    and is a 404 without a valid session.
+  - Link and session tokens are stored only as SHA-256 hashes. The session cookie opens no feed,
+    audio, feedback, listen or admin route; those keep their tokens.
+  - **Unset means off.** Sign-in is on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
+    `MAIL_FROM`, `LISTEN_SALT` and `PUBLIC_BASE_URL` are all set. Otherwise `/signin` says
+    sign-in is not open yet, the other routes are 404, and nothing else changes.
+  - `uv run python -m earbrief.admin add-user [--admin] [--listener primary|ID]` adds an active
+    user. The email is typed at a prompt, never an argument, so it stays out of shell history.
+    `--listener primary` links listener 1. It exits 2 with one line for a bad or taken email, a
+    missing listener, or one that already has a user.
+
+  `uv run pytest tests/test_accounts.py tests/test_accounts_probes.py tests/test_admin.py`
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `FEED_TOKEN` | *(none: no feed)* | The feed's secret, 32 random bytes |
@@ -905,6 +932,10 @@ uv run pytest tests/test_web.py
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
 | `EMAIL_IN_SECRET` | *(none: no `/email-in`)* | The bearer secret the email Worker posts with, 32 random bytes. SSM `/earbrief/EMAIL_IN_SECRET` and the Worker secret of the same name |
+| `SMTP_HOST` | *(none: sign-in off)* | The SES SMTP endpoint. Not secret |
+| `SMTP_PORT` | `587` | STARTTLS port |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | *(none: sign-in off)* | SES SMTP credentials. SSM `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` |
+| `MAIL_FROM` | *(none: sign-in off)* | The From address, an SES-verified identity. Not secret |
 | `EMAIL_IN_SOURCE` | `Forwarded newsletters` | The enabled `email` source forwarded newsletters are stored under |
 
 ### Alarms: spend cap and missed publish
