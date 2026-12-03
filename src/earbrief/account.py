@@ -4,6 +4,10 @@
 SQL or business logic, so the iOS API (EAR-B26) can call the same functions. Each takes the
 ``listener_id`` of the signed-in user and touches only that listener's rows (EI-4).
 
+``delete_account`` removes every row of one listener and user (design 18.9, EAR-60b,
+``docs/specs/account-deletion.md``, decision 0013); the audio files go through a queue the worker
+drains (:mod:`earbrief.audio_deletions`).
+
 Topics reuse :mod:`earbrief.onboarding` unchanged. Nothing here logs typed text, an email, a
 token or a feed URL (EI-8).
 """
@@ -13,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -20,7 +25,7 @@ from typing import Any
 import anyio.from_thread
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, preferences
+from earbrief import feed_tokens, jobs, listeners, preferences
 from earbrief.llm import LLMClient, TokenBudget
 
 log = logging.getLogger(__name__)
@@ -186,3 +191,112 @@ def new_feed_link(
     rotation, where it is the token being retired.
     """
     return feed_tokens.rotate(conn, env_token, now, listener_id=listener_id).token
+
+
+class CannotDelete(Exception):  # noqa: N818 - a refusal, not an error
+    """``reason`` is ``admin`` (the primary listener's user) or ``busy`` (episodes are building)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+#: Tables that hang off one listener, children first. ``segments``, ``segment_ratings`` and
+#: ``listen_events`` go through the listener's episodes before this list runs.
+_LISTENER_TABLES = (
+    "preferences",
+    "episodes",
+    "profile",
+    "bandit_arms",
+    "candidate_outcomes",
+    "daily_spend",
+    "pipeline_runs",
+    "feed_tokens",
+    "listener_topics",
+    "jobs",
+)
+
+_RETIRE_SPEND = text("""
+    INSERT INTO retired_spend (episode_date, tokens, tts_characters)
+    SELECT episode_date, tokens, tts_characters FROM daily_spend WHERE listener_id = :l
+    ON CONFLICT (episode_date) DO UPDATE SET
+      tokens = retired_spend.tokens + EXCLUDED.tokens,
+      tts_characters = retired_spend.tts_characters + EXCLUDED.tts_characters
+""")
+
+
+def delete_account(conn: Connection, user_id: int, *, now: dt.datetime) -> None:
+    """Delete the user's listener and everything keyed by it, in the caller's transaction.
+
+    Raises :class:`CannotDelete` and changes nothing for the admin or the primary listener's user,
+    and while the episode-build lock is held elsewhere (deleting a listener mid-build would fail
+    their run with a foreign-key error). The user row stays as ``deleted`` with a placeholder
+    address, so the real one can sign up again. Their usage moves to ``retired_spend`` so the day's
+    global spend never drops, and their episode ids queue in ``audio_deletions`` for the worker.
+    ``raw_items`` is never touched (EI-7). The log line carries ids and a count only (EI-8).
+
+    The build lock is transaction-scoped, so it is held until the caller's transaction commits or
+    rolls back: no build can start between the deletes and the commit. ``conn`` must therefore be
+    in a transaction, not AUTOCOMMIT.
+    """
+    user = conn.execute(
+        text("SELECT is_admin, listener_id FROM users WHERE id = :u"), {"u": user_id}
+    ).one_or_none()
+    if user is None or user.is_admin or user.listener_id in (None, listeners.PRIMARY):
+        raise CannotDelete("admin")
+    got = conn.execute(
+        text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": jobs.EPISODE_BUILD_LOCK}
+    ).scalar()
+    if not got:
+        raise CannotDelete("busy")
+    listener, count = _delete_rows(conn, user_id)
+    log.info("account deleted: user %d, listener-%d, %d episodes", user_id, listener, count)
+
+
+def _delete_rows(conn: Connection, user_id: int) -> tuple[int, int]:
+    """The deletes of :func:`delete_account`; returns ``(listener id, episode count)``."""
+    row = conn.execute(
+        text("SELECT listener_id FROM users WHERE id = :u FOR UPDATE"), {"u": user_id}
+    ).one()
+    listener = row.listener_id
+    if listener in (None, listeners.PRIMARY):  # a second request that waited behind a deletion
+        raise CannotDelete("admin")
+    conn.execute(text("SELECT 1 FROM listeners WHERE id = :l FOR UPDATE"), {"l": listener})
+    p = {"l": listener, "u": user_id}
+    placeholder = f"deleted-{secrets.token_hex(16)}@deleted.invalid"
+    conn.execute(_RETIRE_SPEND, p)
+    conn.execute(
+        text("""
+            INSERT INTO audio_deletions (episode_id)
+            SELECT id FROM episodes WHERE listener_id = :l
+            ON CONFLICT DO NOTHING
+        """),
+        p,
+    )
+    count = conn.execute(
+        text("SELECT count(*) FROM episodes WHERE listener_id = :l"), p
+    ).scalar_one()
+    mine = "SELECT id FROM episodes WHERE listener_id = :l"
+    conn.execute(
+        text(
+            "DELETE FROM segment_ratings WHERE segment_id IN "
+            f"(SELECT id FROM segments WHERE episode_id IN ({mine}))"
+        ),
+        p,
+    )
+    conn.execute(text(f"DELETE FROM listen_events WHERE episode_id IN ({mine})"), p)
+    conn.execute(text(f"DELETE FROM segments WHERE episode_id IN ({mine})"), p)
+    for table in _LISTENER_TABLES:
+        conn.execute(text(f"DELETE FROM {table} WHERE listener_id = :l"), p)
+    conn.execute(text("DELETE FROM signin_links WHERE user_id = :u"), p)
+    conn.execute(text("DELETE FROM sessions WHERE user_id = :u"), p)
+    conn.execute(
+        text("""
+            UPDATE users SET status = 'deleted', listener_id = NULL, requested_topics = '{}',
+              email = :email
+            WHERE id = :u
+        """),
+        {**p, "email": placeholder},
+    )
+    conn.execute(text("DELETE FROM listeners WHERE id = :l"), p)
+    return listener, count

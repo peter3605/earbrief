@@ -175,6 +175,12 @@ def seed(conn: Connection) -> dict[str, object]:
         text("INSERT INTO listener_topics (listener_id, topic_key) VALUES (:l, 'world')"),
         {"l": new.id},
     )
+    # A started listener who is not the primary one: the only kind that may delete an account.
+    leaving = listeners.create(conn, "demo-leaving")
+    conn.execute(text("UPDATE listeners SET started_at = now() WHERE id = :l"), {"l": leaving.id})
+    leaving_user = accounts.add_user(
+        conn, "demo.leaving@example.test", status="active", listener_id=leaving.id, now=NOW
+    )
     accounts.join_waitlist(conn, "waiting.one@example.test", ["tech", "world"], now=NOW)
     accounts.join_waitlist(conn, "waiting.two@example.test", ["ai"], now=NOW)
     accounts.join_waitlist(conn, "invited.person@example.test", ["tech"], now=NOW)
@@ -183,6 +189,7 @@ def seed(conn: Connection) -> dict[str, object]:
         "episode": episode,
         "session": accounts.create_session(conn, me, now=NOW),
         "onboarding_session": accounts.create_session(conn, onboarding_user, now=NOW),
+        "leaving_session": accounts.create_session(conn, leaving_user, now=NOW),
     }
 
 
@@ -235,6 +242,11 @@ def render(out: Path) -> list[Path]:
                 "account_rules": ("GET", "/account/rules", {"cookies": mine}),
                 "account_feed": ("GET", "/account/feed", {"cookies": mine}),
                 "account_feed_link": ("POST", "/account/feed-link", {"cookies": mine}),
+                "account_delete": (
+                    "GET",
+                    "/account/delete",
+                    {"cookies": {SESSION_COOKIE: seeded["leaving_session"]}},
+                ),
                 # Onboarding: the third page is the response that issues a made-up user's token.
                 "onboarding_topics": ("GET", "/onboarding/topics", {"cookies": onboarding}),
                 "onboarding_about": ("GET", "/onboarding/about", {"cookies": onboarding}),

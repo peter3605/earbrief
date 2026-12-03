@@ -1230,7 +1230,11 @@ def create_app(
         if isinstance(listener, Response):
             return listener
         summary = account.latest_episode(conn, listener)
-        context: dict[str, object] = {"email": user.email, "episode": None}
+        context: dict[str, object] = {
+            "email": user.email,
+            "episode": None,
+            "can_delete": not (user.is_admin or listener == PRIMARY),
+        }
         if summary is None:
             state = jobs.first_episode_state(conn, listener)
             context["first_message"] = jobs.MESSAGES[state]
@@ -1680,6 +1684,67 @@ def create_app(
             feed_url=feed_url,
             app_links=onboarding.app_links(feed_url),
         )
+
+    # ── Delete account (EAR-60b, docs/specs/account-deletion.md) ───────────
+
+    def deletable_listener(
+        request: Request, conn: Connection, user: accounts.SessionUser | None
+    ) -> Response | int:
+        """The listener the session user may delete, or the response to send instead.
+
+        The admin and the primary listener's user get the 404 notice: no page, no form.
+        """
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        if user.is_admin or listener == PRIMARY:
+            return notice(request, "Not found", "Not found.", 404)
+        return listener
+
+    @app.get("/account/delete", include_in_schema=False, dependencies=signin_guard)
+    def account_delete_form(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        listener = deletable_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return account_page(request, user, "account_delete.html", error=None)
+
+    @app.post("/account/delete", include_in_schema=False, dependencies=account_post)
+    def account_delete(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        confirm: Annotated[str, Form()] = "",
+    ) -> Response:
+        listener = deletable_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        if confirm.strip().lower() != "delete":
+            return account_page(
+                request,
+                user,
+                "account_delete.html",
+                400,
+                error="Type delete in the box to confirm.",
+            )
+        try:
+            account.delete_account(conn, user.user_id, now=now)
+        except account.CannotDelete as refused:
+            if refused.reason == "admin":
+                return notice(request, "Not found", "Not found.", 404)
+            return account_page(
+                request,
+                user,
+                "account_delete.html",
+                409,
+                error="We're making episodes right now. Try again in an hour.",
+            )
+        response = page(request, "account_deleted.html")
+        response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return response
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

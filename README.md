@@ -745,6 +745,8 @@ uv run pytest tests/test_tts.py
   is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
   `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
   still renders, with its audio a 404. `cache/` is not pruned.
+  Files of deleted accounts are removed separately, whatever `AUDIO_CLEANUP` says (see Account
+  deletion).
   `uv run pytest tests/test_audio_cleanup.py`
 
 | Variable | Default | Meaning |
@@ -1049,6 +1051,22 @@ uv run pytest tests/test_web.py
     without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
     A session POST whose `Origin` header is present and not the site's gets 403 and changes
     nothing.
+  - **Account deletion** (EAR-60b; spec `docs/specs/account-deletion.md`, decision
+    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete` asks
+    the user to type "delete", then removes in one transaction every row keyed by their listener
+    or user (episodes, segments, ratings, listen events, rules, topics, profile, feed tokens,
+    sign-ins, sessions, jobs). The `users` row stays as `deleted` with a placeholder email, so the
+    address can sign up again. The admin and the primary listener cannot delete (404), and a
+    deletion during an episode build is refused (409, try again in an hour). Their spend moves
+    into `retired_spend`, which the global daily cap still counts, so deleting never lowers the
+    day's total. Old session, feed link and audio URLs are 404 at once. Nothing is emailed.
+    The web mount of audio is read-only, so deleted episode ids go in the `audio_deletions`
+    queue. The worker removes `episodes/<id>.mp3` and `segments/<id>/` at the start of each
+    `jobs run-next` tick and at the end of every morning run, whether or not `AUDIO_CLEANUP` is
+    set (best effort, never fails the run). S3 copies go only after Peter applies
+    `docs/checklists/apps-infra/EAR-60b.md` (adds `--delete` to the sync); until then the EAR-65
+    lifecycle rule expires them.
+    `uv run pytest tests/test_account_deletion.py`
   - **Session or token for `/feedback` and `/listen`.** With a `t` in the URL the token decides,
     as before, and an invalid one is a 404 even with a session. With no `t`, the session user's
     own listener is used. Forms on a session-reached page carry no `t`. Show notes keep their

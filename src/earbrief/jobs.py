@@ -35,7 +35,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import llm, runs, tts
+from earbrief import audio_deletions, llm, runs, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import global_cap_reached
 from earbrief.ingest import new_client
@@ -277,6 +277,9 @@ async def run_next(
     monotonic: Callable[[], float] = time.monotonic,
 ) -> int:
     """Handle at most one queued job. Exit status: 0 for any job outcome, 1 for a runner error."""
+    # A deleted account's audio leaves the box on every tick, even in the morning run's window
+    # (best effort, EAR-60b).
+    audio_deletions.drain(engine, config.publish.audio_dir)
     sweep_stale(engine, now=now)
     with engine.connect() as conn:
         if in_quiet_window(conn, now):

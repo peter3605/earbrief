@@ -80,9 +80,13 @@ _ADD_SPEND = text("""
       tts_characters = daily_spend.tts_characters + EXCLUDED.tts_characters
 """)
 
+# Deleted listeners' usage stays in the day's total (EAR-60b, design 18.9).
 _GLOBAL_SPEND = text("""
-    SELECT COALESCE(SUM(tokens), 0), COALESCE(SUM(tts_characters), 0) FROM daily_spend
-    WHERE episode_date = :date
+    SELECT
+      COALESCE((SELECT SUM(tokens) FROM daily_spend WHERE episode_date = :date), 0)
+        + COALESCE((SELECT SUM(tokens) FROM retired_spend WHERE episode_date = :date), 0),
+      COALESCE((SELECT SUM(tts_characters) FROM daily_spend WHERE episode_date = :date), 0)
+        + COALESCE((SELECT SUM(tts_characters) FROM retired_spend WHERE episode_date = :date), 0)
 """)
 
 _SET_COST = text("""

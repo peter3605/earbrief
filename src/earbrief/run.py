@@ -64,7 +64,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from earbrief import jobs, llm, normalize, profile, runs, script, sessionize, tts
+from earbrief import audio_deletions, jobs, llm, normalize, profile, runs, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import (
     GLOBAL_CAP_STAGE,
@@ -344,6 +344,18 @@ def audio_cleanup_best_effort(engine: Engine, audio_dir: Path, day: dt.date) -> 
         log.warning("audio cleanup skipped: %s", exc)
 
 
+def audio_deletions_best_effort(engine: Engine, audio_dir: Path) -> None:
+    """Remove the audio of deleted accounts, whether or not ``AUDIO_CLEANUP`` is set (EAR-60b).
+
+    Its own step so the files go at least daily without the jobs timer. An empty queue does
+    nothing; a failure is one logged line and the run's exit status is unchanged (EI-11).
+    """
+    try:
+        audio_deletions.drain(engine, audio_dir)
+    except Exception as exc:  # drain never raises; this is the same guard audio cleanup has
+        log.warning("audio deletion skipped: %s", exc)
+
+
 def _elapsed_ms(started: float) -> int:
     return round((time.monotonic() - started) * 1000)
 
@@ -446,6 +458,7 @@ async def _run_morning(
                     await flow.run_concurrently(pending, stages)
                 await flow.alert_global_cap()
         audio_cleanup_best_effort(engine, config.publish.audio_dir, episode_date)
+        audio_deletions_best_effort(engine, config.publish.audio_dir)
     except OperationalError as exc:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         print(outcome("database"), file=sys.stderr)

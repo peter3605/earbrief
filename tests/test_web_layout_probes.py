@@ -44,6 +44,7 @@ EXPECTED_STATUS = {
     "account_rules": 200,
     "account_feed": 200,
     "account_feed_link": 200,
+    "account_delete": 200,
     "onboarding_topics": 200,
     "onboarding_about": 200,
     "onboarding_subscribe": 200,
