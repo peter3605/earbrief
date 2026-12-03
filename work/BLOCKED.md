@@ -125,6 +125,13 @@ dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out
 Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
 later, a story could look for a dated F1 feed. No action needed now.
 
+### When should the old `?t=` feedback and player links stop working? (2026-12-03, EAR-60)
+EAR-60 lets `/feedback` and `/listen` use the sign-in session, and keeps the token links working,
+as §18.2 asks ("for a transition period"). Show notes in the feed still link with `?t=`, because a
+podcast app's in-app browser is rarely signed in. Nothing ends the transition yet. If you want it to
+end, say when and whether show notes should switch to session links (with a sign-in step). No action
+needed now.
+
 ### EAR-59: one test expectation narrowed by a fix (2026-12-03)
 `test_the_runner_prints_no_secret` asserted the job's output never named the listener. Review fix 1
 made a job's run line and failure alert name the listener (`[late]`, as the multi-listener morning

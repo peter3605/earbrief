@@ -117,8 +117,8 @@ from dataclasses import dataclass
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
-from typing import Annotated
-from urllib.parse import urlencode
+from typing import Annotated, TypeVar
+from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
 import anyio.from_thread
@@ -150,6 +150,7 @@ from starlette.responses import MalformedRangeHeader, RangeNotSatisfiable
 
 from earbrief import (
     __version__,
+    account,
     accounts,
     email_in,
     feed_tokens,
@@ -190,10 +191,10 @@ CHAPTERS_VERSION = "1.2.0"
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
-#: Tokens one feedback submission may spend parsing. One small call.
-FEEDBACK_TOKEN_CAP = 20_000
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
+
+_R = TypeVar("_R", bound="Response")
 
 #: Every page or redirect that carries a token in its URL sends these.
 PRIVATE_HEADERS = {
@@ -315,6 +316,26 @@ class WebConfig:
         return self.public_base_url.rstrip("/") + path
 
 
+#: What ``/account/rules?added=`` says.
+RULES_MESSAGES = {
+    "1": "Added.",
+    "0": "Saved your words, but no rule could be read from them. Try saying it another way.",
+}
+
+
+def _origin_of(url: str) -> tuple[str, str, int | None] | None:
+    """``(scheme, host, port)`` of a URL with the default port filled in, or None if unusable."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not parts.hostname:
+        return None
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname.lower(), port or default
+
+
 def _same_secret(given: str | None, secret: str | None) -> bool:
     """Constant-time comparison; an unset secret matches nothing."""
     if not (given and secret):
@@ -392,7 +413,7 @@ Now = Annotated[dt.datetime, Depends(get_now)]
 def get_listener(request: Request) -> int:
     """The listener a route's token guard resolved the request's token to.
 
-    The guard (``require_feedback_token``) runs first, as a route dependency,
+    The guard (``require_feedback_listener``) runs first, as a route dependency,
     and leaves the id on ``request.state``.
     """
     return request.state.listener_id
@@ -415,18 +436,28 @@ WAITLIST_SHOWN = 200
 MAX_INVITE_BATCH = 100
 #: Onboarding submits per user per hour: each costs a parse and an embedding (decision 0010).
 ONBOARDING_LIMIT = 5
+#: Rules added in your own words per user per hour: each is a model call (decision 0012).
+RULES_LIMIT = 5
 
 
-def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
+def _session_user(
+    request: Request, conn: Connection, now: dt.datetime
+) -> accounts.SessionUser | None:
     """The signed-in user for the request's session cookie, or None.
 
-    The one place the cookie is read. Nothing but the account pages calls it, and no feed,
-    audio, feedback, listen or admin route does (EI-4).
+    The one place the cookie is read. The account pages (through ``current_user``) and the no-``t``
+    path of ``/feedback`` and ``/listen`` (``require_feedback_listener``) use it; no feed, audio or
+    admin route does (EI-4).
     """
     token = request.cookies.get(SESSION_COOKIE)
     if not token or len(token) > 200:
         return None
     return accounts.resolve_session(conn, token, now=now)
+
+
+def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
+    """The signed-in user for the request's session cookie, or None (``_session_user``)."""
+    return _session_user(request, conn, now)
 
 
 CurrentUser = Annotated["accounts.SessionUser | None", Depends(current_user)]
@@ -760,15 +791,17 @@ FEEDBACK_MESSAGES = {
 def feedback_context(
     conn: Connection,
     episode: dict,
-    token: str,
+    token: str | None,
     message: str | None,
     *,
     listener_id: int = PRIMARY,
 ) -> dict:
+    """What the feedback page shows. ``token`` is None on a page reached by the session: no URL
+    on it then carries a ``t`` (EAR-60)."""
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
-        "query": urlencode({"e": episode["id"], "t": token}),
+        "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
         "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
         "submissions": preferences.submissions(conn, listener_id=listener_id),
@@ -794,8 +827,14 @@ def rate(conn: Connection, episode_id: int, listener_id: int, segment_id: int, r
     return episode
 
 
-def _feedback_redirect(episode_id: int, token: str, message: str) -> RedirectResponse:
-    query = urlencode({"e": episode_id, "t": token, "m": message})
+def _query(episode_id: int, token: str | None, **extra: str) -> str:
+    """``e``, then ``t`` when the page was reached by a token, then any extras."""
+    params = {"e": str(episode_id), **({"t": token} if token else {}), **extra}
+    return urlencode(params)
+
+
+def _feedback_redirect(episode_id: int, token: str | None, message: str) -> RedirectResponse:
+    query = _query(episode_id, token, m=message)
     return RedirectResponse(f"/feedback?{query}", status_code=303, headers=PRIVATE_HEADERS)
 
 
@@ -814,8 +853,8 @@ def _published_episode(conn: Connection, episode_id: int, listener_id: int) -> d
 # ── Player ─────────────────────────────────────────────────────────────────
 
 
-def _listen_path(episode_id: int, token: str, suffix: str = "") -> str:
-    return f"/listen/{episode_id}{suffix}?{urlencode({'t': token})}"
+def _listen_path(episode_id: int, token: str | None, suffix: str = "") -> str:
+    return f"/listen/{episode_id}{suffix}" + (f"?{urlencode({'t': token})}" if token else "")
 
 
 def _timestamp(ms: int) -> str:
@@ -826,7 +865,7 @@ def _timestamp(ms: int) -> str:
 def player_context(
     conn: Connection,
     episode: dict,
-    token: str,
+    token: str | None,
     config: WebConfig | None = None,
     listener_id: int = PRIMARY,
 ) -> dict:
@@ -847,7 +886,7 @@ def player_context(
         ),
         "duration": _timestamp(episode["duration_ms"]) if episode["duration_ms"] else None,
         "rate_url": _listen_path(episode["id"], token, "/rate"),
-        "feedback_url": f"/feedback?{urlencode({'e': episode['id'], 't': token})}",
+        "feedback_url": f"/feedback?{_query(episode['id'], token)}",
         "chapters": [
             {
                 "start_s": c.start_ms / 1000,
@@ -871,28 +910,6 @@ def _episode_id(name: str) -> int:
 
 def _wants_json(request: Request) -> bool:
     return "application/json" in request.headers.get("accept", "")
-
-
-async def _parse_rules(
-    client: LLMClient | None, text_raw: str, topics: list[str], config: WebConfig
-) -> list[preferences.Rule] | None:
-    """The rules in ``text_raw``, or None when they could not be parsed at all."""
-    if client is None:
-        return None
-    try:
-        parsed = await preferences.parse(
-            client,
-            text_raw,
-            known_topics=topics,
-            model=config.preferences_model,
-            budget=TokenBudget(limit=FEEDBACK_TOKEN_CAP),
-        )
-    except Exception:
-        # A provider outage or a spent budget must not lose what was typed: the text is saved
-        # either way, and the page says it has no rules yet.
-        log.exception("preferences: parse failed")
-        return None
-    return parsed.rules
 
 
 SETUP_MESSAGES = {
@@ -1072,6 +1089,20 @@ def create_app(
     def notice(request: Request, title: str, message: str, status: int) -> HTMLResponse:
         return page(request, "signin_notice.html", status, title=title, message=message)
 
+    def require_same_origin(request: Request) -> None:
+        """Reject a session-authenticated POST whose ``Origin`` is present and not ours.
+
+        A second guard beside ``SameSite=Lax`` (decision 0012). No ``Origin``: allowed. No
+        ``PUBLIC_BASE_URL``: no check. Token-authenticated POSTs do not call this.
+        """
+        origin = request.headers.get("origin")
+        if origin is None or not config.public_base_url:
+            return
+        if _origin_of(origin) != _origin_of(config.public_base_url):
+            raise HTTPException(status_code=403)
+
+    session_post_guard = Depends(require_same_origin)
+
     def require_signin() -> None:
         if not config.signin_on:
             raise HTTPException(status_code=404)
@@ -1162,16 +1193,51 @@ def create_app(
             _set_session_cookie(response, request.cookies[SESSION_COOKIE])
         return response
 
-    @app.get("/account", include_in_schema=False, dependencies=signin_guard)
-    def account(request: Request, conn: Tx, user: CurrentUser) -> Response:
-        if user is None:
+    def started_listener(
+        request: Request, conn: Connection, user: accounts.SessionUser | None
+    ) -> Response | int:
+        """The session user's started listener id, or the response to send instead.
+
+        Every account page and form: no session or no listener is the 404 notice; an unstarted
+        listener goes to onboarding (docs/specs/account-pages.md).
+        """
+        if user is None or user.listener_id is None:
             return notice(request, "Not found", "Not found.", 404)
-        if user.listener_id is not None and not onboarding.is_started(conn, user.listener_id):
+        if not onboarding.is_started(conn, user.listener_id):
             return redirect_to(request, user, "/onboarding/topics")
-        response = page(request, "account.html", email=user.email)
+        return user.listener_id
+
+    def account_page(
+        request: Request,
+        user: accounts.SessionUser,
+        template: str,
+        status: int = 200,
+        **ctx: object,
+    ) -> HTMLResponse:
+        response = page(request, template, status, **ctx)
         if user.renewed:
             _set_session_cookie(response, request.cookies[SESSION_COOKIE])
         return response
+
+    @app.get("/account", include_in_schema=False, dependencies=signin_guard)
+    def account_home(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        if user is None:
+            return notice(request, "Not found", "Not found.", 404)
+        if user.listener_id is None:
+            # A user with no listener has nothing to show but who they are.
+            return account_page(request, user, "account.html", email=user.email)
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        summary = account.latest_episode(conn, listener)
+        context: dict[str, object] = {"email": user.email, "episode": None}
+        if summary is None:
+            state = jobs.first_episode_state(conn, listener)
+            context["first_message"] = jobs.MESSAGES[state]
+        else:
+            episode = _published_episode(conn, summary.id, listener)
+            context.update(player_context(conn, episode, None, config, listener))
+        return account_page(request, user, "account_episode.html", **context)
 
     # ── Waitlist (EAR-55) ──────────────────────────────────────────────────
 
@@ -1254,18 +1320,14 @@ def create_app(
         status: int = 200,
         error: str | None = None,
     ) -> HTMLResponse:
-        offered = onboarding.onboarding_topics(conn)
-        regions: dict[str, list[onboarding.OfferedTopic]] = {}
-        for topic in offered:
-            if topic.region:
-                regions.setdefault(onboarding.region_name(topic.region), []).append(topic)
+        offered, regions = onboarding.topic_groups(conn)
         return onboarding_page(
             request,
             user,
             "onboarding_topics.html",
             status,
             topics=offered,
-            regions=list(regions.items()),
+            regions=regions,
             checked=checked,
             error=error,
         )
@@ -1422,6 +1484,203 @@ def create_app(
         token = onboarding.finish(conn, user.listener_id, now=now)
         return subscribe_page(request, user, conn, token)
 
+    # ── Account pages (EAR-60, docs/specs/account-pages.md) ────────────────
+    # Signed-in, started listeners only; each reads and changes the session user's own listener
+    # (EI-4). POSTs also pass the same-origin check. The logic is in :mod:`earbrief.account`.
+
+    account_post = [*signin_guard, session_post_guard]
+
+    def topics_form(
+        request: Request,
+        user: accounts.SessionUser,
+        conn: Connection,
+        listener: int,
+        checked: set[str],
+        status: int = 200,
+        error: str | None = None,
+        saved: bool = False,
+    ) -> HTMLResponse:
+        offered, regions = onboarding.topic_groups(conn)
+        return account_page(
+            request,
+            user,
+            "account_topics.html",
+            status,
+            topics=offered,
+            regions=regions,
+            checked=checked,
+            error=error,
+            saved=saved,
+        )
+
+    @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
+    def account_topics(
+        request: Request, conn: Tx, user: CurrentUser, saved: str | None = None
+    ) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        checked = set(onboarding.saved_keys(conn, listener))
+        return topics_form(request, user, conn, listener, checked, saved=saved == "1")
+
+    @app.post("/account/topics", include_in_schema=False, dependencies=account_post)
+    def account_topics_save(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        topics: Annotated[list[str] | None, Form()] = None,
+    ) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        try:
+            onboarding.save_topics(conn, listener, topics or [], now=now)
+        except onboarding.OnboardingError:
+            return topics_form(
+                request,
+                user,
+                conn,
+                listener,
+                set(topics or []),
+                400,
+                error="Pick at least one topic.",
+            )
+        return redirect_to(request, user, "/account/topics?saved=1")
+
+    def rules_page(
+        request: Request,
+        user: accounts.SessionUser,
+        conn: Connection,
+        listener: int,
+        status: int = 200,
+        error: str | None = None,
+        message: str | None = None,
+        typed: str = "",
+    ) -> HTMLResponse:
+        return account_page(
+            request,
+            user,
+            "account_rules.html",
+            status,
+            groups=account.rules(conn, listener),
+            error=error,
+            message=message,
+            typed=typed,
+        )
+
+    @app.get("/account/rules", include_in_schema=False, dependencies=signin_guard)
+    def account_rules(
+        request: Request, conn: Tx, user: CurrentUser, added: str | None = None
+    ) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return rules_page(request, user, conn, listener, message=RULES_MESSAGES.get(added or ""))
+
+    # Sync with one async step, like POST /feedback: the model call runs on the event loop.
+    @app.post("/account/rules", include_in_schema=False, dependencies=account_post)
+    def account_rules_add(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        rules_text: Annotated[str, Form(alias="text")] = "",
+    ) -> Response:
+        assert config.listen_salt
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        # The limit comes first: each add is a model call (decision 0012). The key is a keyed hash.
+        key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
+        if not accounts.allow(conn, "rules", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now):
+            return rules_page(
+                request,
+                user,
+                conn,
+                listener,
+                429,
+                error="Too many tries. Wait an hour and try again.",
+                typed=rules_text,
+            )
+        result = account.add_rules(
+            conn,
+            listener,
+            rules_text,
+            llm=llm_client,
+            now=now,
+            model=config.preferences_model,
+        )
+        if result.status == "empty":
+            return rules_page(
+                request, user, conn, listener, 400, error="Say what you want to change."
+            )
+        if result.status == "too-long":
+            return rules_page(
+                request,
+                user,
+                conn,
+                listener,
+                400,
+                error=f"Too long: keep it under {preferences.MAX_TEXT} characters.",
+                typed=rules_text,
+            )
+        added = "1" if result.rule_count else "0"
+        return redirect_to(request, user, f"/account/rules?added={added}")
+
+    @app.post("/account/rules/toggle", include_in_schema=False, dependencies=account_post)
+    def account_rules_toggle(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        preference_id: Annotated[int, Form()],
+        index: Annotated[int, Form()],
+        active: Annotated[bool, Form()],
+    ) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        try:
+            account.set_rule(conn, listener, preference_id, index, active)
+        except account.NotFound:
+            return notice(request, "Not found", "Not found.", 404)
+        return redirect_to(request, user, "/account/rules")
+
+    @app.get("/account/feed", include_in_schema=False, dependencies=signin_guard)
+    def account_feed(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return account_page(
+            request, user, "account_feed.html", feed_on=config.serves_feed, feed_url=None
+        )
+
+    @app.post("/account/feed-link", include_in_schema=False, dependencies=account_post)
+    def account_feed_link(request: Request, conn: Tx, user: CurrentUser, now: Now) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        if not config.serves_feed:
+            # Feeds are off (EI-11): no link is issued and nothing changes.
+            return account_page(request, user, "account_feed.html", feed_on=False, feed_url=None)
+        token = account.new_feed_link(conn, listener, now=now, env_token=config.feed_token)
+        feed_url = config.absolute("/feed.xml?t=" + token)
+        return account_page(
+            request,
+            user,
+            "account_feed.html",
+            feed_on=True,
+            feed_url=feed_url,
+            app_links=onboarding.app_links(feed_url),
+        )
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -1540,30 +1799,68 @@ def create_app(
             headers=PRIVATE_HEADERS,
         )
 
-    def require_any_token(t: str | None = None) -> None:
-        if not (config.feed_token and t):
+    def require_credential(request: Request) -> None:
+        # Refuse a request with nothing to check before a connection is opened. A present ``t``
+        # always decides: it never falls back to the session (decision 0012).
+        if "t" in request.query_params:
+            if not (config.feed_token and request.query_params["t"]):
+                raise HTTPException(status_code=404)
+        elif not (config.signin_on and request.cookies.get(SESSION_COOKIE)):
             raise HTTPException(status_code=404)
 
-    def require_feedback_token(
-        request: Request, conn: Conn, now: Now, t: str | None = None
-    ) -> None:
-        listener_id = config.feedback_listener(conn, t, now)
-        if listener_id is None:
-            raise HTTPException(status_code=404)
-        request.state.listener_id = listener_id
+    def require_feedback_listener(request: Request, conn: Tx, now: Now) -> None:
+        """The listener for ``/feedback`` and ``/listen``: the token's, or else the session's.
 
-    feedback_guard = [Depends(require_any_token), Depends(require_feedback_token)]
+        A present ``t`` is resolved as it always was, grace period included, and an invalid one is
+        404 even with a valid session. With no ``t`` the session user's started listener is used,
+        and a POST must pass the same-origin check (DESIGN 18.2, EAR-60).
+        """
+        request.state.session_user = None
+        if "t" in request.query_params:
+            listener_id = config.feedback_listener(conn, request.query_params["t"], now)
+            if listener_id is None:
+                raise HTTPException(status_code=404)
+            request.state.listener_id = listener_id
+            return
+        if request.method == "POST":
+            require_same_origin(request)
+        user = _session_user(request, conn, now)
+        if (
+            user is None
+            or user.listener_id is None
+            or not onboarding.is_started(conn, user.listener_id)
+        ):
+            raise HTTPException(status_code=404)
+        request.state.listener_id = user.listener_id
+        request.state.session_user = user
+
+    feedback_guard = [Depends(require_credential), Depends(require_feedback_listener)]
+
+    def renewed(request: Request, response: _R) -> _R:
+        """Set the session cookie again on a response for a session that was just extended."""
+        user = request.state.session_user
+        if user is not None and user.renewed:
+            _set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        return response
 
     @app.get("/feedback", include_in_schema=False, dependencies=feedback_guard)
     def feedback(
-        request: Request, conn: Conn, listener: Listener, e: int, t: str, m: str | None = None
+        request: Request,
+        conn: Conn,
+        listener: Listener,
+        e: int,
+        t: str | None = None,
+        m: str | None = None,
     ) -> HTMLResponse:
         episode = _published_episode(conn, e, listener)
-        return TEMPLATES.TemplateResponse(
+        return renewed(
             request,
-            "feedback.html",
-            feedback_context(conn, episode, t, m, listener_id=listener),
-            headers=PRIVATE_HEADERS,
+            TEMPLATES.TemplateResponse(
+                request,
+                "feedback.html",
+                feedback_context(conn, episode, t, m, listener_id=listener),
+                headers=PRIVATE_HEADERS,
+            ),
         )
 
     # Sync, so the database work runs in a worker thread; the parse is the one
@@ -1571,62 +1868,69 @@ def create_app(
     # across that call, which is one small request from the only listener.
     @app.post("/feedback", include_in_schema=False, dependencies=feedback_guard)
     def submit_feedback(
+        request: Request,
         conn: Tx,
+        now: Now,
         listener: Listener,
         e: int,
-        t: str,
+        t: str | None = None,
         feedback_text: Annotated[str, Form(alias="text")] = "",
     ) -> RedirectResponse:
         episode = _published_episode(conn, e, listener)
-        text_raw = feedback_text.strip()
-        if not text_raw:
-            return _feedback_redirect(episode["id"], t, "empty")
-        if len(text_raw) > preferences.MAX_TEXT:
-            return _feedback_redirect(episode["id"], t, "too-long")
-        topics = preferences.known_topics(conn)
-        rules = anyio.from_thread.run(_parse_rules, llm_client, text_raw, topics, config)
-        preferences.store(
-            conn, text_raw, rules or [], episode_id=episode["id"], listener_id=listener
+        result = account.add_rules(
+            conn,
+            listener,
+            feedback_text,
+            llm=llm_client,
+            now=now,
+            model=config.preferences_model,
+            episode_id=episode["id"],
         )
-        message = "unparsed" if rules is None else "saved" if rules else "no-rules"
-        return _feedback_redirect(episode["id"], t, message)
+        return renewed(request, _feedback_redirect(episode["id"], t, result.status))
 
     @app.post("/feedback/rules", include_in_schema=False, dependencies=feedback_guard)
     def toggle_rule(
+        request: Request,
         conn: Tx,
         listener: Listener,
         e: int,
-        t: str,
         preference_id: Annotated[int, Form()],
         index: Annotated[int, Form()],
         active: Annotated[bool, Form()],
+        t: str | None = None,
     ) -> RedirectResponse:
         episode = _published_episode(conn, e, listener)
         if not preferences.set_active(conn, preference_id, index, active, listener_id=listener):
             raise HTTPException(status_code=404)
-        return _feedback_redirect(episode["id"], t, "updated")
+        return renewed(request, _feedback_redirect(episode["id"], t, "updated"))
 
     @app.post("/feedback/rate", include_in_schema=False, dependencies=feedback_guard)
     def rate_segment(
+        request: Request,
         conn: Tx,
         listener: Listener,
         e: int,
-        t: str,
         segment_id: Annotated[int, Form()],
         rating: Annotated[int, Form()],
+        t: str | None = None,
     ) -> RedirectResponse:
         episode = rate(conn, e, listener, segment_id, rating)
-        return _feedback_redirect(episode["id"], t, "rated")
+        return renewed(request, _feedback_redirect(episode["id"], t, "rated"))
 
-    # Behind the feedback guard: the feed's token, and only its own episodes.
+    # Behind the feedback guard: the feed's token or the session, and only its own episodes.
     @app.get("/listen/{name}", include_in_schema=False, dependencies=feedback_guard)
-    def listen(request: Request, conn: Conn, listener: Listener, name: str, t: str) -> HTMLResponse:
+    def listen(
+        request: Request, conn: Conn, listener: Listener, name: str, t: str | None = None
+    ) -> HTMLResponse:
         episode = _published_episode(conn, _episode_id(name), listener)
-        return TEMPLATES.TemplateResponse(
+        return renewed(
             request,
-            "player.html",
-            player_context(conn, episode, t, config, listener),
-            headers=PRIVATE_HEADERS,
+            TEMPLATES.TemplateResponse(
+                request,
+                "player.html",
+                player_context(conn, episode, t, config, listener),
+                headers=PRIVATE_HEADERS,
+            ),
         )
 
     @app.post("/listen/{name}/rate", include_in_schema=False, dependencies=feedback_guard)
@@ -1635,20 +1939,24 @@ def create_app(
         conn: Tx,
         listener: Listener,
         name: str,
-        t: str,
         segment_id: Annotated[int, Form()],
         rating: Annotated[int, Form()],
+        t: str | None = None,
     ) -> Response:
         episode = rate(conn, _episode_id(name), listener, segment_id, rating)
         if _wants_json(request):
             # The player's script: playback goes on, the page updates in place.
-            return JSONResponse(
-                {"segment_id": segment_id, "rating": rating}, headers=PRIVATE_HEADERS
+            return renewed(
+                request,
+                JSONResponse({"segment_id": segment_id, "rating": rating}, headers=PRIVATE_HEADERS),
             )
-        return RedirectResponse(
-            _listen_path(episode["id"], t) + f"#chapter-{segment_id}",
-            status_code=303,
-            headers=PRIVATE_HEADERS,
+        return renewed(
+            request,
+            RedirectResponse(
+                _listen_path(episode["id"], t) + f"#chapter-{segment_id}",
+                status_code=303,
+                headers=PRIVATE_HEADERS,
+            ),
         )
 
     admin_guard = [Depends(require_admin_token)]

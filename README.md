@@ -980,10 +980,11 @@ uv run pytest tests/test_web.py
     `POST /signin/confirm` spends the link (15 minutes, once). Success sets the
     `earbrief_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed when used
     more than an hour after the last use) and redirects to `/account` (or to onboarding, below, for a user whose listener is not started); a bad, used or expired
-    link is a 400. `POST /signout` ends the session. `GET /account` is a placeholder (EAR-60)
-    that sends an unstarted user to onboarding, and is a 404 without a valid session.
+    link is a 400. `POST /signout` ends the session. `GET /account` is today's episode (below); it sends an
+    unstarted user to onboarding and is a 404 without a valid session.
   - Link and session tokens are stored only as SHA-256 hashes. The session cookie opens no feed,
-    audio, feedback, listen or admin route; those keep their tokens.
+    audio or admin route; those keep their tokens. `/feedback` and `/listen` take either a
+    token or the session (see Account pages).
   - **Unset means off.** Sign-in is on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
     `MAIL_FROM`, `LISTEN_SALT` and `PUBLIC_BASE_URL` are all set. Otherwise `/signin` says
     sign-in is not open yet, the other routes are 404, and nothing else changes.
@@ -1035,6 +1036,24 @@ uv run pytest tests/test_web.py
     `GET /onboarding/first-episode` (JSON `state` and `message`, `no-store`, the session user's
     own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
     JavaScript. `uv run pytest tests/test_jobs.py` covers it.
+
+  - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
+    `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
+    started user, with a header nav. `/account` is "Your episode": the latest published episode's
+    player with thumbs, or the first-episode state message. `/account/topics` changes the saved
+    topics (beta ones left out, none gives 400). `/account/rules` lists the rules, lets you add
+    some in your own words (a model call, 5 an hour, then 429; empty text makes no call) and
+    turn each on or off. `/account/feed` explains that the private feed link cannot be shown
+    again; `POST /account/feed-link` issues a new one, shown once with `no-store`, and the old
+    link keeps working for seven days. With the feed off there is no form. Every page is a 404
+    without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
+    A session POST whose `Origin` header is present and not the site's gets 403 and changes
+    nothing.
+  - **Session or token for `/feedback` and `/listen`.** With a `t` in the URL the token decides,
+    as before, and an invalid one is a 404 even with a session. With no `t`, the session user's
+    own listener is used. Forms on a session-reached page carry no `t`. Show notes keep their
+    `?t=` links.
+    `uv run pytest tests/test_account_pages.py tests/test_web_layout.py`
 
   `uv run pytest tests/test_onboarding.py tests/test_web_layout.py`
 

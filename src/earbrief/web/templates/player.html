@@ -7,85 +7,8 @@
 {% block page_class %}page--player{% endblock %}
 {% block content %}
   <h1>{{ title }}</h1>
-  <p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
-
-  <audio id="player" controls preload="metadata" src="{{ audio_src }}">
-    Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
-  </audio>
-  <p class="player-status muted" id="status" role="status"></p>
-
-  {% if chapters %}
-    <ol class="chapters" aria-label="Chapters">
-      {% for chapter in chapters %}
-        <li data-start="{{ chapter.start_s }}" data-end="{{ chapter.end_s }}"
-            {% if chapter.segment_id %}id="chapter-{{ chapter.segment_id }}"{% endif %}>
-          <button type="button" class="seek" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button>
-          {% if chapter.segment_id %}
-            <div class="thumbs">
-              {% for value, label in [(1, "👍"), (-1, "👎")] %}
-                <form method="post" action="{{ rate_url }}">
-                  <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
-                  <input type="hidden" name="rating" value="{{ value }}">
-                  <button type="submit" data-rating="{{ value }}"
-                          aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}: {{ chapter.title }}"
-                          aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
-                </form>
-              {% endfor %}
-            </div>
-          {% endif %}
-        </li>
-      {% endfor %}
-    </ol>
-  {% else %}
-    <p class="muted">This episode has no chapters.</p>
-  {% endif %}
+  {% include "_player.html" %}
 {% endblock %}
 {% block scripts %}
-  <script>
-    (function () {
-      var audio = document.getElementById("player");
-      var status = document.getElementById("status");
-      var items = Array.prototype.slice.call(document.querySelectorAll(".chapters li"));
-
-      // Chapter buttons seek the player.
-      document.querySelectorAll(".seek").forEach(function (button) {
-        button.addEventListener("click", function () {
-          audio.currentTime = parseFloat(button.dataset.start);
-          audio.play();
-        });
-      });
-
-      // Mark the chapter that is playing.
-      audio.addEventListener("timeupdate", function () {
-        var t = audio.currentTime;
-        items.forEach(function (li) {
-          var on = t >= parseFloat(li.dataset.start) && t < parseFloat(li.dataset.end);
-          li.classList.toggle("current", on);
-        });
-      });
-
-      // Save a thumb without leaving the page, so playback goes on.
-      document.querySelectorAll(".thumbs form").forEach(function (form) {
-        form.addEventListener("submit", function (event) {
-          event.preventDefault();
-          fetch(form.action, {
-            method: "POST",
-            body: new FormData(form),
-            headers: { "Accept": "application/json" },
-            credentials: "same-origin"
-          }).then(function (response) {
-            if (!response.ok) throw new Error(response.status);
-            return response.json();
-          }).then(function (saved) {
-            form.closest(".thumbs").querySelectorAll("button").forEach(function (button) {
-              button.setAttribute("aria-pressed", String(Number(button.dataset.rating) === saved.rating));
-            });
-            status.textContent = "Thanks.";
-          }).catch(function () {
-            status.textContent = "Could not save that. Try again.";
-          });
-        });
-      });
-    })();
-  </script>
+  {% include "_player_script.html" %}
 {% endblock %}

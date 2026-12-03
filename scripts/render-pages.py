@@ -210,6 +210,7 @@ def render(out: Path) -> list[Path]:
             app.dependency_overrides[get_tx] = _conn
             episode = seeded["episode"]
             onboarding = {SESSION_COOKIE: seeded["onboarding_session"]}
+            mine = {SESSION_COOKIE: seeded["session"]}
             pages = {
                 "index": ("GET", "/", {}),
                 "privacy": ("GET", "/privacy", {}),
@@ -230,6 +231,10 @@ def render(out: Path) -> list[Path]:
                     {"data": {"email": "new.person@example.test", "topics": ["tech"]}},
                 ),
                 "account": ("GET", "/account", {"cookies": {SESSION_COOKIE: seeded["session"]}}),
+                "account_topics": ("GET", "/account/topics", {"cookies": mine}),
+                "account_rules": ("GET", "/account/rules", {"cookies": mine}),
+                "account_feed": ("GET", "/account/feed", {"cookies": mine}),
+                "account_feed_link": ("POST", "/account/feed-link", {"cookies": mine}),
                 # Onboarding: the third page is the response that issues a made-up user's token.
                 "onboarding_topics": ("GET", "/onboarding/topics", {"cookies": onboarding}),
                 "onboarding_about": ("GET", "/onboarding/about", {"cookies": onboarding}),

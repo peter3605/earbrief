@@ -64,6 +64,18 @@ def needs_onboarding(conn: Connection, user_id: int) -> bool:
     )
 
 
+def topic_groups(
+    conn: Connection,
+) -> tuple[list[OfferedTopic], list[tuple[str, list[OfferedTopic]]]]:
+    """The offered topics, and the region ones grouped under their region's name."""
+    offered = onboarding_topics(conn)
+    regions: dict[str, list[OfferedTopic]] = {}
+    for topic in offered:
+        if topic.region:
+            regions.setdefault(region_name(topic.region), []).append(topic)
+    return offered, list(regions.items())
+
+
 def onboarding_topics(conn: Connection) -> list[OfferedTopic]:
     """The topics a listener may choose: enabled, not beta, not local, in catalog order."""
     rows = conn.execute(

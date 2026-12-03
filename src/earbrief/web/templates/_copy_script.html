@@ -1,0 +1,17 @@
+{#- The Copy button's script, with _feed_link.html. -#}
+  <script>
+    (function () {
+      var button = document.getElementById("copy");
+      var input = document.getElementById("feed-url");
+      var note = document.getElementById("copied");
+      if (!button || !navigator.clipboard) return;
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(input.value).then(function () {
+          note.textContent = "Copied";
+        }, function () {
+          note.textContent = "Could not copy. Select the link and copy it.";
+        });
+      });
+    })();
+  </script>

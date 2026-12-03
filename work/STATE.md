@@ -47,7 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58 and EAR-59 are done. **EAR-60 is next.** Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58 EAR-59 and EAR-60 are done. **EAR-60b (account deletion) is next** (spec `docs/specs/account-deletion.md`, decision 0013, `docs/checklists/apps-infra/EAR-60b.md`). The board's EAR-60 story goes In Review only once EAR-60b is done. Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -131,3 +131,4 @@ the `jobs` compose service. Off until Peter applies `docs/checklists/apps-infra/
 fix round 1 done; tester PASS (1743 passed, `== all checks passed`); review round 2 PASS. Needs Peter:
 one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` rows before the listener.
 
+- EAR-60 done (2026-12-03), split from account deletion (EAR-60b; decision 0012). Built: `src/earbrief/account.py` (latest_episode, rules, add_rules, set_rule, new_feed_link); `/account` (player partial or first-episode state message), `/account/topics`, `/account/rules` (add, rate-limited at 5 an hour, and toggle), `/account/feed` with `POST /account/feed-link` (rotates the link and shows it once, no-store); `/feedback` and `/listen` by session when there is no `t` (a present `t` still decides; an invalid `t` → 404); a same-origin check on session POSTs; shared partials for the player and subscribe content; README. One existing test changed on purpose: `test_a_session_cookie_alone_opens_none_of_the_token_routes` dropped /feedback and /listen (DESIGN §18.2). Review round 1 PASS with two should-fix items; fix round 1 (one session helper, `onboarding.topic_groups`, `_run` no longer calls the model twice when it raises, comment placement); the tester added a worker-thread test that fails on the old code; tester PASS (1820 passed, `== all checks passed`); review round 2 PASS. Reviewer notes, no action: `POST /feedback/rules` still calls `preferences.set_active` directly. Needs Peter: when the `?t=` links end.

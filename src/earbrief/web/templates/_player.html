@@ -1,0 +1,34 @@
+{#- The player body shared by /listen/<id> and /account (EAR-60): audio, chapters and thumbs. The
+    thumbs post to ``rate_url``, which carries no token on a page reached by the session. -#}
+<p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
+
+  <audio id="player" controls preload="metadata" src="{{ audio_src }}">
+    Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
+  </audio>
+  <p class="player-status muted" id="status" role="status"></p>
+
+  {% if chapters %}
+    <ol class="chapters" aria-label="Chapters">
+      {% for chapter in chapters %}
+        <li data-start="{{ chapter.start_s }}" data-end="{{ chapter.end_s }}"
+            {% if chapter.segment_id %}id="chapter-{{ chapter.segment_id }}"{% endif %}>
+          <button type="button" class="seek" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button>
+          {% if chapter.segment_id %}
+            <div class="thumbs">
+              {% for value, label in [(1, "👍"), (-1, "👎")] %}
+                <form method="post" action="{{ rate_url }}">
+                  <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
+                  <input type="hidden" name="rating" value="{{ value }}">
+                  <button type="submit" data-rating="{{ value }}"
+                          aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}: {{ chapter.title }}"
+                          aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
+                </form>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="muted">This episode has no chapters.</p>
+  {% endif %}

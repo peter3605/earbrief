@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_account_nav.html" import account_nav %}
+{% block title %}Your rules{% endblock %}
+{% block nav %}{{ account_nav("rules") }}{% endblock %}
+{% block content %}
+  <h1>Your rules</h1>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  {% if message %}<p class="notice notice--ok" role="status">{{ message }}</p>{% endif %}
+
+  <section id="add">
+    <h2>Add a rule</h2>
+    <form method="post" action="/account/rules">
+      <div class="field">
+        <label for="text">Say it in your own words</label>
+        <span class="field__hint" id="text-hint">For example: less celebrity news, more about batteries.</span>
+        <textarea id="text" name="text" maxlength="2000" aria-describedby="text-hint" required>{{ typed }}</textarea>
+      </div>
+      <button type="submit" class="button--primary">Add</button>
+    </form>
+  </section>
+
+  <section id="rules">
+    <h2>What you have said</h2>
+    {% if groups %}
+      <ul class="list-plain">
+        {% for group in groups %}
+          <li>
+            <span class="said">“{{ group.text }}”</span>
+            <span class="muted">· {% if group.from_signup %}from sign-up · {% endif %}{{ group.created_at.strftime("%Y-%m-%d") }}</span>
+            {% if group.rules %}
+              <ul class="list-plain">
+                {% for index, rule in group.rules %}
+                  <li class="rule{% if not rule.active %} off{% endif %}">
+                    <span class="what">{{ rule.describe() }}</span>
+                    <span class="muted">({{ "on" if rule.active else "off" }})</span>
+                    <form class="inline" method="post" action="/account/rules/toggle">
+                      <input type="hidden" name="preference_id" value="{{ group.id }}">
+                      <input type="hidden" name="index" value="{{ index }}">
+                      <input type="hidden" name="active" value="{{ 'false' if rule.active else 'true' }}">
+                      <button type="submit" aria-label="{{ 'Turn off' if rule.active else 'Turn on' }}: {{ rule.describe() }}">{{ "Turn off" if rule.active else "Turn on" }}</button>
+                    </form>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <p class="muted">No rules from this.</p>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Nothing yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}
