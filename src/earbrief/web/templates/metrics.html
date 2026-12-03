@@ -49,7 +49,7 @@
           <text x="{{ b.x + b.width / 2 }}" y="{{ height + 14 }}" text-anchor="middle">{{ b.label }}</text>
         {%- endfor %}
       {% endcall %}
-      <div class="table-wrap"><table>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Segments by story position"><table>
         <thead><tr><th>Story</th><th class="num">Segments</th><th class="num">Up</th><th class="num">Down</th><th class="num">Up share</th></tr></thead>
         <tbody>
           {% for p, t in charts.positions %}
@@ -70,7 +70,7 @@
         <text x="{{ b.x + b.width / 2 }}" y="{{ height + 14 }}" text-anchor="middle">{{ b.label }}</text>
       {%- endfor %}
     {% endcall %}
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Exploration against baseline"><table>
       <thead><tr><th>Slot</th><th class="num">Segments</th><th class="num">Rated</th><th class="num">Up</th><th class="num">Up share</th></tr></thead>
       <tbody>
         {% for name, t in (("Exploration", m.exploration), ("Baseline", m.baseline)) %}
@@ -139,7 +139,7 @@
   <section id="arms">
     <h2>Bandit arms <span class="muted">({{ m.arms | length }})</span></h2>
     {% if m.arms %}
-      <div class="table-wrap"><table>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Bandit arms"><table>
         <thead><tr><th>Topic</th><th>Prior</th><th class="num">Trials</th><th class="num">α</th><th class="num">β</th><th class="num">Mean</th><th>State</th></tr></thead>
         <tbody>
           {% for arm in m.arms %}
@@ -160,7 +160,7 @@
   <section id="runs">
     <h2>Recent runs</h2>
     {% if m.runs %}
-      <div class="table-wrap"><table>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Recent runs"><table>
         <thead><tr><th>Date</th><th>Started (UTC)</th><th>From</th><th>Outcome</th><th class="num">Total</th><th>Stages</th><th class="num">Tokens</th><th class="num">TTS chars</th><th class="num">Cost</th></tr></thead>
         <tbody>
           {% for run in m.runs %}
@@ -185,7 +185,7 @@
 
   <details id="daily">
     <summary>Daily numbers</summary>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Daily results"><table>
       <thead><tr><th>Date</th><th class="num">Devices</th><th class="num">Rated</th><th class="num">Grounding</th><th class="num">Cost</th><th>Publishing</th><th class="num">Seed</th></tr></thead>
       <tbody>
         {% for d in m.days | reverse %}

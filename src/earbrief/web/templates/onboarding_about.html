@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}In your own words{% endblock %}
+{% block content %}
+  <h1>In your own words</h1>
+  <p class="muted">Step 2 of 3</p>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/onboarding/about" enctype="multipart/form-data">
+    <div class="field">
+      <label for="want">What do you want to hear most mornings?</label>
+      <span class="field__hint" id="want-hint">One per line, as phrases: “tactical analysis, not transfer rumors” beats “soccer”.</span>
+      <textarea id="want" name="want" maxlength="2000" aria-describedby="want-hint">{{ want }}</textarea>
+    </div>
+    <div class="field">
+      <label for="dont_want">What specifically don’t you want?</label>
+      <textarea id="dont_want" name="dont_want" maxlength="2000">{{ dont_want }}</textarea>
+    </div>
+    <div class="field">
+      <label for="subscriptions">Podcasts you already follow</label>
+      <span class="field__hint" id="subscriptions-hint">An OPML export from your podcast app (in most apps, under Settings, then Export or Share subscriptions). Each show’s title and description joins your interests.</span>
+      <input id="subscriptions" name="subscriptions" type="file" aria-describedby="subscriptions-hint" accept=".opml,.xml,text/x-opml,application/xml,text/xml">
+    </div>
+    <button type="submit" class="button--primary">Continue</button>
+    <p class="field__hint">Every field on this page may be left empty.</p>
+  </form>
+{% endblock %}

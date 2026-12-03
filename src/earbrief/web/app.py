@@ -14,6 +14,9 @@
   set; off, ``/signin`` says so and the rest are 404. The logic is in
   :mod:`earbrief.accounts`; the session cookie is read by one dependency,
   :func:`current_user`. No existing route accepts the cookie.
+- ``GET/POST /onboarding/topics``, ``/onboarding/about``, ``GET /onboarding/subscribe`` and
+  ``POST /onboarding/feed-link`` — onboarding for an unstarted listener (EAR-58,
+  ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`.
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -152,6 +155,7 @@ from earbrief import (
     listens,
     mailer,
     metrics,
+    onboarding,
     opml,
     preferences,
 )
@@ -403,6 +407,8 @@ WAITLIST_IP_LIMIT = 20
 WAITLIST_SHOWN = 200
 #: Most people one ``POST /admin/invite`` may invite.
 MAX_INVITE_BATCH = 100
+#: Onboarding submits per user per hour: each costs a parse and an embedding (decision 0010).
+ONBOARDING_LIMIT = 5
 
 
 def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
@@ -1129,7 +1135,9 @@ def create_app(
                 "This link has expired or was already used.",
                 400,
             )
-        response = RedirectResponse("/account", status_code=303, headers=PRIVATE_HEADERS)
+        # A user whose listener is not started yet goes on to onboarding (EAR-58).
+        target = "/onboarding/topics" if onboarding.needs_onboarding(conn, user_id) else "/account"
+        response = RedirectResponse(target, status_code=303, headers=PRIVATE_HEADERS)
         _set_session_cookie(response, accounts.create_session(conn, user_id, now=now))
         return response
 
@@ -1142,10 +1150,18 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
 
+    def redirect_to(request: Request, user: accounts.SessionUser, path: str) -> Response:
+        response = RedirectResponse(path, status_code=303, headers=PRIVATE_HEADERS)
+        if user.renewed:
+            _set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        return response
+
     @app.get("/account", include_in_schema=False, dependencies=signin_guard)
-    def account(request: Request, user: CurrentUser) -> HTMLResponse:
+    def account(request: Request, conn: Tx, user: CurrentUser) -> Response:
         if user is None:
             return notice(request, "Not found", "Not found.", 404)
+        if user.listener_id is not None and not onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/onboarding/topics")
         response = page(request, "account.html", email=user.email)
         if user.renewed:
             _set_session_cookie(response, request.cookies[SESSION_COOKIE])
@@ -1189,6 +1205,192 @@ def create_app(
             )
         accounts.join_waitlist(conn, normalized, topics or [], now=now)
         return page(request, "waitlist_done.html")
+
+    # ── Onboarding (EAR-58, docs/specs/onboarding.md) ──────────────────────
+    # Every route works on the session user's own listener and reads no id or name from the
+    # request (EI-4). The pages are rendered by ``page`` and so are ``no-store``.
+
+    def onboarding_page(
+        request: Request,
+        user: accounts.SessionUser,
+        template: str,
+        status: int = 200,
+        **ctx: object,
+    ) -> HTMLResponse:
+        response = page(request, template, status, **ctx)
+        if user.renewed:
+            _set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        return response
+
+    def subscribe_page(
+        request: Request, user: accounts.SessionUser, token: str | None
+    ) -> HTMLResponse:
+        """Step 3. ``token`` is the raw token just issued, or None for the page without a URL."""
+        feed_url = config.absolute("/feed.xml?t=" + token) if token and config.serves_feed else None
+        return onboarding_page(
+            request,
+            user,
+            "onboarding_subscribe.html",
+            feed_url=feed_url,
+            app_links=onboarding.app_links(feed_url) if feed_url else [],
+            started_only=token is None,
+        )
+
+    def topics_page(
+        request: Request,
+        user: accounts.SessionUser,
+        conn: Connection,
+        checked: set[str],
+        status: int = 200,
+        error: str | None = None,
+    ) -> HTMLResponse:
+        offered = onboarding.onboarding_topics(conn)
+        regions: dict[str, list[onboarding.OfferedTopic]] = {}
+        for topic in offered:
+            if topic.region:
+                regions.setdefault(onboarding.region_name(topic.region), []).append(topic)
+        return onboarding_page(
+            request,
+            user,
+            "onboarding_topics.html",
+            status,
+            topics=offered,
+            regions=list(regions.items()),
+            checked=checked,
+            error=error,
+        )
+
+    def about_page(
+        request: Request,
+        user: accounts.SessionUser,
+        status: int = 200,
+        error: str | None = None,
+        want: str = "",
+        dont_want: str = "",
+    ) -> HTMLResponse:
+        return onboarding_page(
+            request,
+            user,
+            "onboarding_about.html",
+            status,
+            error=error,
+            want=want,
+            dont_want=dont_want,
+        )
+
+    def not_found(request: Request) -> HTMLResponse:
+        return notice(request, "Not found", "Not found.", 404)
+
+    @app.get("/onboarding/topics", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_topics_form(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        if onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/account")
+        checked = onboarding.prechecked(conn, user.user_id, user.listener_id)
+        return topics_page(request, user, conn, checked)
+
+    @app.post("/onboarding/topics", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_topics_save(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        topics: Annotated[list[str] | None, Form()] = None,
+    ) -> Response:
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        if onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/account")
+        try:
+            onboarding.save_topics(conn, user.listener_id, topics or [], now=now)
+        except onboarding.OnboardingError:
+            return topics_page(
+                request, user, conn, set(topics or []), 400, error="Pick at least one topic."
+            )
+        return redirect_to(request, user, "/onboarding/about")
+
+    @app.get("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_about_form(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        if onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/account")
+        if not onboarding.saved_keys(conn, user.listener_id):
+            return redirect_to(request, user, "/onboarding/topics")
+        return about_page(request, user)
+
+    # Sync with one async step, like POST /setup: the parse and the embeddings run on the event
+    # loop, the database work in this thread, all in one transaction.
+    @app.post("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_about_save(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        want: Annotated[str, Form()] = "",
+        dont_want: Annotated[str, Form()] = "",
+        subscriptions: Annotated[UploadFile | None, File()] = None,
+    ) -> Response:
+        assert config.listen_salt
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        listener_id = user.listener_id
+        if onboarding.is_started(conn, listener_id):
+            return redirect_to(request, user, "/account")
+        chosen = onboarding.chosen_topics(conn, listener_id)
+        if not chosen:
+            return redirect_to(request, user, "/onboarding/topics")
+        key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
+        if not accounts.allow(
+            conn, "onboarding", key, limit=ONBOARDING_LIMIT, window=SIGNIN_WINDOW, now=now
+        ):
+            return about_page(
+                request,
+                user,
+                429,
+                "Too many tries. Wait an hour and try again.",
+                want,
+                dont_want,
+            )
+        data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
+        shows: list[str] = []
+        if data:
+            try:
+                shows = opml.statements(opml.parse(data))
+            except opml.OPMLError as exc:
+                log.info("onboarding: OPML upload refused: %s", exc)
+                return about_page(
+                    request, user, 400, "That file isn't an OPML export.", want, dont_want
+                )
+        text_raw = onboarding.seed_text(chosen, want, dont_want)
+        result = anyio.from_thread.run(
+            _interpret_setup,
+            llm_client,
+            text_raw,
+            preferences.known_topics(conn),
+            profiles.arm_topics(conn, listener_id=listener_id),
+            config,
+            shows,
+        )
+        token = onboarding.complete(conn, listener_id, text_raw, result, now=now)
+        return subscribe_page(request, user, token)
+
+    @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_subscribe(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        if not onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/onboarding/topics")
+        return subscribe_page(request, user, None)
+
+    @app.post("/onboarding/feed-link", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_feed_link(request: Request, conn: Tx, user: CurrentUser, now: Now) -> Response:
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        if not onboarding.is_started(conn, user.listener_id):
+            return redirect_to(request, user, "/onboarding/topics")
+        return subscribe_page(request, user, onboarding.finish(conn, user.listener_id, now=now))
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

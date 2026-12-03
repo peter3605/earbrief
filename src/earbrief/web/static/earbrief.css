@@ -359,3 +359,6 @@ svg.chart .not-yet { fill: var(--none); }
 .swatch--none { --swatch: var(--none); }
 .axis { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); }
 .axis--inset { margin-right: 100px; }
+
+/* A hidden control stays hidden even where a class sets its display. */
+[hidden] { display: none !important; }

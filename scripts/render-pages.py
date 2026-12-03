@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.pool import NullPool
 
-from earbrief import accounts, preferences
+from earbrief import accounts, listeners, preferences
 from earbrief.db import database_url
 from earbrief.mailer import FakeMailer
 from earbrief.web import create_app
@@ -146,18 +146,34 @@ def seed(conn: Connection) -> dict[str, object]:
         )
     conn.execute(text("DELETE FROM topics"))
     for position, (key, name) in enumerate(
-        [("world", "World news"), ("tech", "Technology"), ("ai", "Artificial intelligence")]
+        [
+            ("world", "World news"),
+            ("tech", "Technology"),
+            ("ai", "Artificial intelligence"),
+            ("dc_local", "Washington, DC news"),
+        ]
     ):
         conn.execute(
             text("""
-                INSERT INTO topics (key, name, description, beta, position, enabled)
-                VALUES (:k, :n, 'demo', false, :p, true)
+                INSERT INTO topics (key, name, description, beta, position, enabled, region)
+                VALUES (:k, :n, 'demo', false, :p, true, :r)
             """),
-            {"k": key, "n": name, "p": position},
+            {"k": key, "n": name, "p": position, "r": "dc" if key == "dc_local" else None},
         )
     listener = conn.execute(text("SELECT id FROM listeners ORDER BY id LIMIT 1")).scalar_one()
     me = accounts.add_user(
         conn, "demo.listener@example.test", status="active", listener_id=listener, now=NOW
+    )
+    # A signed-in user whose listener is not started yet, for the onboarding pages.
+    new = listeners.create(conn, "demo-onboarding")
+    conn.execute(text("UPDATE listeners SET started_at = NULL WHERE id = :l"), {"l": new.id})
+    conn.execute(text("INSERT INTO profile (listener_id) VALUES (:l)"), {"l": new.id})
+    onboarding_user = accounts.add_user(
+        conn, "demo.new@example.test", status="active", listener_id=new.id, now=NOW
+    )
+    conn.execute(
+        text("INSERT INTO listener_topics (listener_id, topic_key) VALUES (:l, 'world')"),
+        {"l": new.id},
     )
     accounts.join_waitlist(conn, "waiting.one@example.test", ["tech", "world"], now=NOW)
     accounts.join_waitlist(conn, "waiting.two@example.test", ["ai"], now=NOW)
@@ -166,6 +182,7 @@ def seed(conn: Connection) -> dict[str, object]:
     return {
         "episode": episode,
         "session": accounts.create_session(conn, me, now=NOW),
+        "onboarding_session": accounts.create_session(conn, onboarding_user, now=NOW),
     }
 
 
@@ -192,6 +209,7 @@ def render(out: Path) -> list[Path]:
             app.dependency_overrides[get_conn] = _conn
             app.dependency_overrides[get_tx] = _conn
             episode = seeded["episode"]
+            onboarding = {SESSION_COOKIE: seeded["onboarding_session"]}
             pages = {
                 "index": ("GET", "/", {}),
                 "privacy": ("GET", "/privacy", {}),
@@ -212,6 +230,14 @@ def render(out: Path) -> list[Path]:
                     {"data": {"email": "new.person@example.test", "topics": ["tech"]}},
                 ),
                 "account": ("GET", "/account", {"cookies": {SESSION_COOKIE: seeded["session"]}}),
+                # Onboarding: the third page is the response that issues a made-up user's token.
+                "onboarding_topics": ("GET", "/onboarding/topics", {"cookies": onboarding}),
+                "onboarding_about": ("GET", "/onboarding/about", {"cookies": onboarding}),
+                "onboarding_subscribe": (
+                    "POST",
+                    "/onboarding/about",
+                    {"cookies": onboarding, "data": {"want": "football"}},
+                ),
                 "feedback": ("GET", "/feedback", {"params": {"e": episode, "t": FEED}}),
                 "player": ("GET", f"/listen/{episode}", {"params": {"t": FEED}}),
                 "admin": ("GET", "/admin", {"params": {"t": ADMIN}}),

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Your feed link{% endblock %}
+{% block content %}
+  <h1>Your feed link</h1>
+  <p class="muted">Step 3 of 3</p>
+  {% if feed_url %}
+    <p class="notice notice--ok" role="status">You’re set up. Your first episode arrives tomorrow morning.</p>
+    <div class="field">
+      <label for="feed-url">Your private feed link</label>
+      <input id="feed-url" type="text" readonly value="{{ feed_url }}">
+    </div>
+    <p>
+      <button type="button" id="copy" hidden>Copy</button>
+      <span id="copied" role="status"></span>
+    </p>
+    <p class="field__hint">This link is yours alone: anyone who has it can hear your episodes, so don’t share it.</p>
+    <h2>Add it to your podcast app</h2>
+    <p>
+      {% for name, href in app_links %}
+        <a class="button" href="{{ href }}">{{ name }}</a>
+      {% endfor %}
+    </p>
+    <p><a href="/account">Done</a></p>
+  {% elif started_only %}
+    <p>You’re set up. Your feed link was shown once, when you finished, and can’t be shown again.</p>
+    <form method="post" action="/onboarding/feed-link">
+      <button type="submit" class="button--danger">Get a new feed link</button>
+      <p class="field__hint">Your old link keeps working in podcast apps for seven days, then stops. You will need to add the new one.</p>
+    </form>
+    <p><a href="/account">Done</a></p>
+  {% else %}
+    <p class="notice" role="status">You’re set up. Your first episode arrives tomorrow morning.</p>
+    <p class="notice notice--warn" role="status">Feeds are switched off right now; your link will appear on your account page.</p>
+    <p><a href="/account">Done</a></p>
+  {% endif %}
+{% endblock %}
+{% block scripts %}
+  {% if feed_url %}
+  <script>
+    (function () {
+      var button = document.getElementById("copy");
+      var input = document.getElementById("feed-url");
+      var note = document.getElementById("copied");
+      if (!button || !navigator.clipboard) return;
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(input.value).then(function () {
+          note.textContent = "Copied";
+        }, function () {
+          note.textContent = "Could not copy. Select the link and copy it.";
+        });
+      });
+    })();
+  </script>
+  {% endif %}
+{% endblock %}

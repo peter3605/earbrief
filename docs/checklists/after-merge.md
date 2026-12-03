@@ -39,6 +39,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
 
 - [ ] EAR-57: on production, open `/`, `/feedback?t=…` and `/listen/<name>?t=…` from a phone in light and in dark mode. Nothing scrolls sideways, buttons are easy to tap, and the player still plays and its thumbs still work.
+- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
+- [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
+- [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
 
 ## Later (needs days of data)
 

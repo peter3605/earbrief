@@ -751,7 +751,7 @@ uv run pytest tests/test_web.py
   header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
   the viewport meta and `no-referrer`) and links the one stylesheet,
   `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
-  tables in `.table-wrap`). Pages are `noindex` unless they override the `robots`
+  tables in `.table-wrap`, each focusable with a region role and label). Pages are `noindex` unless they override the `robots`
   block (`/`, `/privacy`, `/terms`). No template has a `<style>` element or a
   `style=` attribute. `tests/test_web_layout.py` renders every page and checks
   the structure (one h1, labels, button and link text, `alt`, wrapped tables),
@@ -943,9 +943,9 @@ uv run pytest tests/test_web.py
   - `GET /signin/confirm?t=` only shows a button: mail scanners fetch links, so only
     `POST /signin/confirm` spends the link (15 minutes, once). Success sets the
     `earbrief_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed when used
-    more than an hour after the last use) and redirects to `/account`; a bad, used or expired
+    more than an hour after the last use) and redirects to `/account` (or to onboarding, below, for a user whose listener is not started); a bad, used or expired
     link is a 400. `POST /signout` ends the session. `GET /account` is a placeholder (EAR-60)
-    and is a 404 without a valid session.
+    that sends an unstarted user to onboarding, and is a 404 without a valid session.
   - Link and session tokens are stored only as SHA-256 hashes. The session cookie opens no feed,
     audio, feedback, listen or admin route; those keep their tokens.
   - **Unset means off.** Sign-in is on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
@@ -978,6 +978,23 @@ uv run pytest tests/test_web.py
       new listener `listener-<id>` and a profile row. That listener is **unstarted**
       (`listeners.started_at` NULL): the morning run (`all_listeners`) skips it until onboarding
       (EAR-58) starts it. Existing listeners and `add-listener` ones are started.
+
+  - **Onboarding** (EAR-58; spec `docs/specs/onboarding.md`, decision
+    `docs/decisions/0010-onboarding.md`), for a signed-in user whose listener is unstarted.
+    Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
+    topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
+    words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
+    bad OPML is a 400 with the text kept) and the subscribe page. The typed text is seeded through
+    the same parse and embed path as `/setup`, for the user's own listener; a model failure never
+    blocks. Finishing starts the listener and issues its feed token. The feed link is shown
+    once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
+    Podcasts, Overcast and Pocket Casts; `GET /onboarding/subscribe` later shows no URL, and
+    `POST /onboarding/feed-link` issues a new one (the old link keeps working for seven days,
+    `feed_tokens.GRACE`). Chosen topics are stored in `listener_topics`; the ranking does not
+    read them yet. Every route is a 404 without a session or without a listener, and a started
+    user is sent to `/account` from steps 1 and 2.
+
+  `uv run pytest tests/test_onboarding.py tests/test_web_layout.py`
 
   `uv run pytest tests/test_accounts.py tests/test_accounts_probes.py tests/test_admin.py tests/test_waitlist.py tests/test_waitlist_probes.py`
 

@@ -1,0 +1,208 @@
+"""Onboarding: pick topics, say what you want in your own words, subscribe (design 18.5, EAR-58).
+
+The service functions behind ``/onboarding/*`` (docs/specs/onboarding.md, decision 0010). Routes
+stay thin and the iOS API reuses these. Every function takes the listener id from the caller,
+which is always the session user's own (EI-4).
+
+The chosen topics are stored in ``listener_topics`` and their names and descriptions open the
+text that seeds the profile through the same path ``/setup`` uses. The ranking does not read the
+table yet. Beta and ``local`` topics are never offered.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Sequence
+from dataclasses import dataclass
+from urllib.parse import quote
+
+from sqlalchemy import Connection, text
+
+from earbrief import feed_tokens, preferences
+from earbrief import profile as profiles
+
+#: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
+REGION_NAMES = {"dc": "Washington, DC"}
+
+
+class OnboardingError(ValueError):
+    """``args[0]`` is a short code: ``no-topics``."""
+
+
+@dataclass(frozen=True)
+class OfferedTopic:
+    key: str
+    name: str
+    description: str
+    region: str | None
+
+
+def region_name(region: str) -> str:
+    return REGION_NAMES.get(region, region)
+
+
+def is_started(conn: Connection, listener_id: int) -> bool:
+    return (
+        conn.execute(
+            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l"), {"l": listener_id}
+        ).scalar()
+        is True
+    )
+
+
+def needs_onboarding(conn: Connection, user_id: int) -> bool:
+    """True when the user has a listener that onboarding has not started yet."""
+    return (
+        conn.execute(
+            text("""
+                SELECT l.started_at IS NULL FROM users u JOIN listeners l ON l.id = u.listener_id
+                WHERE u.id = :u
+            """),
+            {"u": user_id},
+        ).scalar()
+        is True
+    )
+
+
+def onboarding_topics(conn: Connection) -> list[OfferedTopic]:
+    """The topics a listener may choose: enabled, not beta, not local, in catalog order."""
+    rows = conn.execute(
+        text("""
+            SELECT key, name, description, region FROM topics
+            WHERE enabled AND NOT beta AND NOT local ORDER BY position
+        """)
+    ).all()
+    return [OfferedTopic(*row) for row in rows]
+
+
+def requested_topics(conn: Connection, user_id: int) -> list[str]:
+    """The topics the user asked for on the waitlist."""
+    value = conn.execute(
+        text("SELECT requested_topics FROM users WHERE id = :u"), {"u": user_id}
+    ).scalar()
+    return list(value or [])
+
+
+def saved_keys(conn: Connection, listener_id: int) -> list[str]:
+    return list(
+        conn.execute(
+            text("""
+                SELECT lt.topic_key FROM listener_topics lt JOIN topics t ON t.key = lt.topic_key
+                WHERE lt.listener_id = :l ORDER BY t.position
+            """),
+            {"l": listener_id},
+        ).scalars()
+    )
+
+
+def chosen_topics(conn: Connection, listener_id: int) -> list[OfferedTopic]:
+    """The listener's saved topics with their names and descriptions, in catalog order."""
+    rows = conn.execute(
+        text("""
+            SELECT t.key, t.name, t.description, t.region
+            FROM listener_topics lt JOIN topics t ON t.key = lt.topic_key
+            WHERE lt.listener_id = :l ORDER BY t.position
+        """),
+        {"l": listener_id},
+    ).all()
+    return [OfferedTopic(*row) for row in rows]
+
+
+def save_topics(
+    conn: Connection, listener_id: int, keys: Sequence[str], *, now: dt.datetime
+) -> list[str]:
+    """Replace the listener's chosen topics with the offered ones among ``keys``.
+
+    Raises ``OnboardingError("no-topics")`` when none is offered; nothing changes then.
+    """
+    wanted = set(keys)
+    valid = [t.key for t in onboarding_topics(conn) if t.key in wanted]
+    if not valid:
+        raise OnboardingError("no-topics")
+    conn.execute(text("DELETE FROM listener_topics WHERE listener_id = :l"), {"l": listener_id})
+    for key in valid:
+        conn.execute(
+            text("""
+                INSERT INTO listener_topics (listener_id, topic_key, chosen_at)
+                VALUES (:l, :k, :now)
+            """),
+            {"l": listener_id, "k": key, "now": now},
+        )
+    return valid
+
+
+def seed_text(topics: Sequence[OfferedTopic], want: str, dont_want: str) -> str:
+    """The text that seeds the profile: a line per chosen topic, then what the listener typed.
+
+    Cut to ``preferences.MAX_SETUP_TEXT`` by trimming the typed "want" first, then the typed
+    "don't want". The topic lines are never cut: 25 topics fit well inside the limit.
+    """
+    lines = "\n".join(f"- {t.name}: {t.description}" for t in topics)
+    # What the text costs before any typed words, with the "don't want" line break counted.
+    room = preferences.MAX_SETUP_TEXT - (len(preferences.setup_text(lines, "x")) - 1)
+    typed_dont = dont_want.strip()[: max(room, 0)].rstrip()
+    # Two newlines join the topic lines to the typed text.
+    typed_want = want.strip()[: max(room - len(typed_dont) - 2, 0)].rstrip()
+    head = f"{lines}\n\n{typed_want}" if typed_want else lines
+    return preferences.setup_text(head, typed_dont)
+
+
+def finish(conn: Connection, listener_id: int, *, now: dt.datetime) -> str:
+    """Start the listener and issue their feed token; return the raw token (shown once).
+
+    Called for an already started listener it only rotates the token, which is the "new feed
+    link" path: the old token keeps working for ``feed_tokens.GRACE``.
+    """
+    conn.execute(
+        text("UPDATE listeners SET started_at = :now WHERE id = :l AND started_at IS NULL"),
+        {"now": now, "l": listener_id},
+    )
+    return feed_tokens.rotate(conn, None, now, listener_id=listener_id).token
+
+
+def complete(
+    conn: Connection,
+    listener_id: int,
+    text_raw: str,
+    result: tuple[preferences.Parsed, profiles.Seed | None] | None,
+    *,
+    now: dt.datetime,
+) -> str:
+    """Store what the model made of the seed text, start the listener, return the raw token.
+
+    The ``/setup`` rule: no result (a failed parse) keeps the text with no rules; a parse with a
+    failed embed keeps the rules with no seed. A model failure never stops onboarding.
+    """
+    if result is None:
+        preferences.store(conn, text_raw, [], episode_id=None, setup=True, listener_id=listener_id)
+    else:
+        parsed, seed = result
+        profiles.apply_setup(conn, text_raw, parsed, seed, listener_id=listener_id)
+    return finish(conn, listener_id, now=now)
+
+
+def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:
+    """The topic boxes that start checked on step 1.
+
+    Saved choices if any (region ones too, the user chose them); otherwise the waitlist requests
+    that are offered and not region topics, because a region topic is always opt-in (18.4).
+    """
+    saved = saved_keys(conn, listener_id)
+    if saved:
+        return set(saved)
+    plain = {t.key for t in onboarding_topics(conn) if not t.region}
+    return plain & set(requested_topics(conn, user_id))
+
+
+def _without_scheme(url: str) -> str:
+    return url.split("://", 1)[-1]
+
+
+def app_links(feed_url: str) -> list[tuple[str, str]]:
+    """``(app name, href)`` one-tap subscribe links. Formats are unverified until tried on a
+    device (docs/checklists/after-merge.md)."""
+    return [
+        ("Apple Podcasts", "podcast://" + _without_scheme(feed_url)),
+        ("Overcast", "overcast://x-callback-url/add?url=" + quote(feed_url, safe="")),
+        ("Pocket Casts", "pktc://subscribe/" + _without_scheme(feed_url)),
+    ]

@@ -55,6 +55,7 @@ class Page(HTMLParser):
         self.texts: list[tuple[str, dict[str, str | None], str]] = []
         self.in_wrap = 0
         self.unwrapped_tables = 0
+        self.wraps: list[dict[str, str | None]] = []
         self.wrap_stack: list[bool] = []
 
     def handle_starttag(self, tag, attrs):
@@ -68,6 +69,8 @@ class Page(HTMLParser):
             is_wrap = "table-wrap" in (a.get("class") or "").split()
             self.wrap_stack.append(is_wrap)
             self.in_wrap += is_wrap
+            if is_wrap:
+                self.wraps.append(a)
         if tag == "table" and not self.in_wrap:
             self.unwrapped_tables += 1
         if tag in {"input", "select", "textarea"}:
@@ -141,6 +144,9 @@ def test_every_page_renders(pages):
         "admin",
         "metrics",
         "setup",
+        "onboarding_topics",
+        "onboarding_about",
+        "onboarding_subscribe",
     }
     assert expected <= set(pages)
 
@@ -163,6 +169,9 @@ def test_every_page_renders(pages):
             "signin_confirm",
             "signin_notice",
             "waitlist_error",
+            "onboarding_topics",
+            "onboarding_about",
+            "onboarding_subscribe",
         }
     ),
 )
@@ -196,6 +205,11 @@ def test_page_structure(pages, name):
         assert body or a.get("aria-label"), (name, tag, a)
     if name in TABLE_PAGES:
         assert page.unwrapped_tables == 0
+    # A keyboard must be able to scroll a wide table (EAR-57's axe run).
+    for wrap in page.wraps:
+        assert wrap.get("tabindex") == "0", (name, wrap)
+        assert wrap.get("role") == "region", (name, wrap)
+        assert (wrap.get("aria-label") or "").strip(), (name, wrap)
 
 
 def test_setup_plain_words_outside_model_detail(pages):

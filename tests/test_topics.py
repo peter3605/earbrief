@@ -470,10 +470,20 @@ def test_migration_0021_upgrades_and_downgrades_with_rows(conn: Connection) -> N
         )
 
     sources_before = conn.execute(text("SELECT count(*) FROM sources")).scalar_one()
+    # A real downgrade runs 0025 first: listener_topics (EAR-58) references topics.
+    conn.execute(text("DROP TABLE listener_topics"))
     with Operations.context(MigrationContext.configure(conn)):
         migration.downgrade()
         assert not {"topics", "topic_sources"} & tables()
         migration.upgrade()
+    later = importlib.util.spec_from_file_location(
+        "migration_0025", ROOT / "migrations/versions/0025_listener_topics.py"
+    )
+    assert later and later.loader
+    later_migration = importlib.util.module_from_spec(later)
+    later.loader.exec_module(later_migration)
+    with Operations.context(MigrationContext.configure(conn)):
+        later_migration.upgrade()
 
     assert {"topics", "topic_sources"} <= tables()
     assert conn.execute(text("SELECT count(*) FROM sources")).scalar_one() == sources_before

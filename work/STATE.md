@@ -47,7 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56 and EAR-57 are done. **EAR-58 is next.** Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57 and EAR-58 are done. **EAR-59 is next.** Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -106,3 +106,17 @@ snapshot is in `var/snapshots/`.
   - EAR-60 must extend `global_spent_cents` with `retired_spend` for the date (DESIGN §18.9).
   - Optional: the comment at `run.py:389-390` could mention the concurrency-above-1 rule.
 - EAR-57 done: `base.html` and `static/earbrief.css` (no framework, no fonts, no HTMX: decision 0009); every page extends base, with no inline CSS; `noindex` by default, and `no-referrer` everywhere; `/setup` in plain words with a "Model detail" disclosure; the structure and contrast tests and the probes; `scripts/render-pages.py`. Two fix rounds. Round 1: the disclosure triangle, `overflow-wrap`, tightened label checks and small tidy-ups. Round 2: put back `.status` and `table { overflow-wrap: normal }`. Screenshots and axe are in `docs/screens/EAR-57/`. Carry into EAR-58: give each `.table-wrap` `tabindex="0"`, `role="region"` and an `aria-label` (axe scrollable-region-focusable). Needs Peter: a follow-up story for the metrics page's accessibility (chart fills, svg names, empty th). Reviewer notes: `/setup` still says "Exploration priors" and "graduated", which EAR-60 could reword; the spec's contrast list could name `--control` on `--bg`.
+
+### EAR-58 (2026-12-03): onboarding
+Built to `docs/specs/onboarding.md` (decision 0010): three pages (topics, your own words with an
+optional OPML file, subscribe), migration 0025 `listener_topics`, `src/earbrief/onboarding.py`, and the
+`.table-wrap` keyboard fix carried from EAR-57. Beta topics are left out (Peter's rule on health).
+Review round 1 PASS with one should-fix (logic out of routes into `onboarding.complete` and
+`onboarding.prechecked`); fix round 1 done; tester PASS (1691 passed, `== all checks passed`);
+review round 2 PASS. After a new feed link, the old one works for 7 days (`feed_tokens.GRACE`).
+After-merge: phone walkthrough, the three app buttons on real devices, the first episode next morning.
+Carry into EAR-59: a lock so a double-tapped "Continue" cannot seed twice or make two model calls;
+onboarding's model calls are outside the daily spend cap (`guards.global_cap_reached`); the
+subscribe-page "first episode tomorrow" line. Carry into EAR-60: delete `listener_topics` before
+the listener; link the new-feed-link form from the account page and hide it when the feed is off.
+

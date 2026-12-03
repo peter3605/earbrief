@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Pick your topics{% endblock %}
+{% block content %}
+  <h1>What do you want to hear about?</h1>
+  <p class="muted">Step 1 of 3</p>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/onboarding/topics">
+    <fieldset>
+      <legend>Topics</legend>
+      {% for topic in topics if not topic.region %}
+        <div class="field">
+          <label><input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}> {{ topic.name }}</label>
+          <span class="field__hint">{{ topic.description }}</span>
+        </div>
+      {% endfor %}
+    </fieldset>
+    {% for region, group in regions %}
+      <fieldset>
+        <legend>Local to {{ region }}</legend>
+        {% for topic in group %}
+          <div class="field">
+            <label><input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}> {{ topic.name }}</label>
+            <span class="field__hint">{{ topic.description }}</span>
+          </div>
+        {% endfor %}
+      </fieldset>
+    {% endfor %}
+    <button type="submit" class="button--primary">Continue</button>
+  </form>
+{% endblock %}

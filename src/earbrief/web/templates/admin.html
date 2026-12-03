@@ -31,7 +31,7 @@
     <h3>Waiting ({{ waiting }})</h3>
     {% if waiting > shown %}<p class="muted">showing the first {{ shown }}</p>{% endif %}
     {% if entries %}
-      <div class="table-wrap">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Waiting list">
       <table>
         <thead><tr><th>Email</th><th>Topics</th><th>Joined</th><th></th></tr></thead>
         <tbody>
@@ -85,7 +85,7 @@
   <section id="sources">
     <h2>Sources <span class="muted">({{ sources | length }})</span></h2>
     {% if sources %}
-      <div class="table-wrap">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Sources">
       <table>
         <thead>
           <tr><th>Name</th><th>Kind</th><th>Class</th><th>Trust</th><th>Enabled</th><th>Last OK</th><th>Fails</th></tr>
