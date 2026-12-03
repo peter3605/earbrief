@@ -117,6 +117,10 @@ services:
       <<: *settings
       # Remove audio no feed or resume needs after each run (EAR-65).
       AUDIO_CLEANUP: "1"
+      # Listener episodes after the primary's run two at a time so every
+      # listener fits before 06:00 (DESIGN 18.8); raise only from EAR-47's
+      # numbers. GLOBAL_DAILY_SPEND_CENTS stays unset until then.
+      LISTENER_CONCURRENCY: "2"
     volumes:
       - ./audio:/data/audio
     restart: "no"

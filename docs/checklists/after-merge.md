@@ -36,8 +36,11 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-55 (at EAR-67, with mail on): join https://earbrief.peterho.dev/waitlist from a phone with a second address, invite it from /admin ("invite next 1"), and check that the invite mail arrives, its link activates the account (a new `listener-<id>` with no episodes until onboarding), and the slots line on /admin counts it.
 
+- [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).
 
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).
+- [ ] EAR-56: from EAR-47's per-listener cost and run times, set `GLOBAL_DAILY_SPEND_CENTS` in `box/docker-compose.box.yml` (unset means no global cap), and raise `LISTENER_CONCURRENCY` above 2 only if a morning with `MAX_ACTIVE_LISTENERS` listeners at 2 ends after about 05:50 ET and memory and the TTS rate limits leave room.

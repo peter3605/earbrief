@@ -47,9 +47,9 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-02 (third run): CI green on eaf9398. EAR-51 done (committed below). EAR-54 done (committed below). EAR-55 done. Next: EAR-56 (global
-spend cap and fitting every listener before 06:00), then Phase B in table order. Build-governor refusals so far this run: 2 (both before EAR-51's tester;
-counter reset when the call went through).
+2026-12-02 (third run): EAR-51, EAR-54, EAR-55 and EAR-56 are done (committed below). Next: EAR-57
+(the web app's shared layout and design system), then Phase B in table order. Build-governor
+refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
 resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
@@ -89,3 +89,21 @@ snapshot is in `var/snapshots/`.
 - EAR-51 done: config/topics.yaml (15 topics), topics.py loader enforcing the spec's rules 1-8 (outlets by publisher, SINGLE_SOURCE_MIN_TRUST imported), migration 0021 (topics, topic_sources), `sources sync` loads topics (invalid file or DB error exits 2 with nothing changed; missing file skipped), the morning run syncs them in a savepoint, `sources check --max-age-days`. NASA and FDA press releases added (primary 0.90, approved). Test round 1 FAIL (name collisions in sync; the accepted test change); fix round 1; tester round 2 PASS after two governor refusals (waited 300s each). Review PASS with one should-fix (impl report lost its new-sources list); fix round 2 report-only; review round 2 PASS. The orchestrator corrected decision 0005 (deploy does not run sync) and after-merge.md. Notes: config/sources.yaml comments still say "proposed, EAR-52" (EAR-52 rewords); Formula 1 fails `check --max-age-days` (no dated entries; BLOCKED note); a renamed-away topic's stored name becomes "(freed) <key>".
 - EAR-54 done: users, signin_links, sessions and rate_events (migration 0022); accounts.py; mailer.py (smtplib with a fake; `from_env` needs all four settings); sign-in routes behind "sign-in is on" (mailer, LISTEN_SALT and PUBLIC_BASE_URL), with a POST-only confirm, the `earbrief_session` cookie renewed on use, a 404 /account placeholder and `admin add-user`. Two fix rounds. Round 1: `normalize_email` now rejects control characters (NUL gave a 500 that logged the email). Round 2, from the review: the mail goes out in a background task after the commit (timing oracle), `hide_parameters=True` on the web and admin engines (now in conventions.md), and rate_events cleanup per scope (spec changed). The tester's full runs were cut off twice by early hand-back; resuming the same tester finished them (not counted as fix rounds). Carry to EAR-55: invite links use `signin_links.purpose='invite'`; the waitlist form needs its own rate scope through `accounts.allow`.
 - EAR-55 done: waitlist (public, same answer for every email, no mail on join, non-beta topics only), `invite_next` under an advisory lock capped by MAX_ACTIVE_LISTENERS (default 10; active users with a listener plus live invites), invite links (14 days), lapsing computed from invited_at, activation on any link use creating an unstarted `listener-<id>` with a profile row. Migration 0023 adds `listeners.started_at` and the morning run skips unstarted listeners (decision 0007). One fix round (review should-fix): /admin's waitlist is bounded to 200 with a full count. Notes: an EAR-54 test's setup gained `invited_at` (assertion unchanged); the tester ran pytest once directly on its probe file before the full scripts/test.sh run (rule note). Carry to EAR-58: start the listener (`started_at = now`) and create its feed token at the subscribe step; redirect an activated, unstarted user from /account to onboarding.
+
+### EAR-56 (2026-12-02)
+
+- Spec `docs/specs/run-concurrency.md`, decision 0008, migration 0024 (`global_cap_alerts`).
+- The run order is now: the primary alone; then one listener at a time until the day's stories
+  are built; then up to `LISTENER_CONCURRENCY` at once (default 1, the box sets 2), each on its own
+  connection.
+- `GLOBAL_DAILY_SPEND_CENTS` (unset means no cap) is checked before each non-primary listener
+  starts. A skipped listener gets a `pipeline_runs` row with `failed_stage='global_spend_cap'`.
+  One ntfy alert is sent per date.
+- Fix round 1 (review): spec step 3 now applies the started-past-cluster rule only when
+  concurrency is above 1 (EI-11). That was my spec's error.
+- Timing with fake providers, 10 listeners: 47.8s at concurrency 1, 32.4s at 2.
+- **Carry-forwards:**
+  - EAR-59's jobs call `guards.global_cap_reached`.
+  - EAR-60 must extend `global_spent_cents` with `retired_spend` for the date (DESIGN §18.9).
+  - Optional: the comment at `run.py:389-390` could mention the concurrency-above-1 rule.
+

@@ -50,6 +50,8 @@ log = logging.getLogger(__name__)
 
 #: ``PipelineError.stage`` when the run was halted by the cap.
 SPEND_CAP_STAGE = "spend_cap"
+#: ``pipeline_runs.outcome`` of a listener the global daily cap kept from starting (EAR-56).
+GLOBAL_CAP_STAGE = "global_spend_cap"
 
 #: $10 a month (design section 13) over 30 days.
 DEFAULT_SPEND_CAP_CENTS = 33
@@ -76,6 +78,11 @@ _ADD_SPEND = text("""
     ON CONFLICT (listener_id, episode_date) DO UPDATE SET
       tokens = daily_spend.tokens + EXCLUDED.tokens,
       tts_characters = daily_spend.tts_characters + EXCLUDED.tts_characters
+""")
+
+_GLOBAL_SPEND = text("""
+    SELECT COALESCE(SUM(tokens), 0), COALESCE(SUM(tts_characters), 0) FROM daily_spend
+    WHERE episode_date = :date
 """)
 
 _SET_COST = text("""
@@ -213,6 +220,28 @@ class SpendGuard:
                 "cents": math.ceil(self.spent_cents),
             },
         )
+
+
+def global_spent_cents(conn: Connection, *, episode_date: dt.date, config: SpendConfig) -> float:
+    """What ``episode_date`` has cost so far across every listener, shared stages included.
+
+    Priced with the same :class:`SpendConfig` as the per-listener cap, so the two caps cannot
+    disagree about what a token or a character costs (decision 0008).
+    """
+    tokens, characters = conn.execute(_GLOBAL_SPEND, {"date": episode_date}).one()
+    return config.cents(int(tokens), int(characters))
+
+
+def global_cap_reached(
+    conn: Connection, *, episode_date: dt.date, config: SpendConfig, cap_cents: int | None
+) -> bool:
+    """Whether no new listener episode may start for ``episode_date`` (design 18.7).
+
+    False with no cap. EAR-59's first-episode jobs call this too.
+    """
+    if cap_cents is None:
+        return False
+    return global_spent_cents(conn, episode_date=episode_date, config=config) >= cap_cents
 
 
 def uncached_tts_characters(

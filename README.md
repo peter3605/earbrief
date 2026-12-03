@@ -39,6 +39,32 @@ flowchart TD
     learn -- "nightly profile update" --> rank
 ```
 
+**With more than one listener** (`src/earbrief/run.py`), the run goes in this
+order: the primary listener's run alone, then the other listeners one at a time
+until the day's stories (ingest, normalize, cluster) are built, then the rest
+at most `LISTENER_CONCURRENCY` at once. A run counts as having built the stories
+when it ran `cluster` or started past it. Ingest, normalize and cluster write
+tables every listener shares, so nothing runs beside them. Each concurrent run
+has its own database connection and commits its own checkpoints, and its own
+token, character and spend budgets. With `LISTENER_CONCURRENCY` unset (1) every
+listener runs one after another in id order, as before. The box sets 2
+(design 18.8), so at most two ffmpeg encodes run at once inside the worker's
+384m. One listener's failure never stops another's; the outcome line names the
+first failure in id order.
+
+`GLOBAL_DAILY_SPEND_CENTS` caps what one episode date may spend across all
+listeners, priced like the per-listener cap. It is checked before each listener
+after the primary starts, never inside a run, so a run already started finishes
+under its own cap and the day can pass the cap by what the runs in flight spend.
+A listener it stops gets no episode, a `pipeline_runs` row whose outcome is
+`global_spend_cap`, and counts as a failure (`status=failed
+stage=global_spend_cap listener=<name>`, exit 1). One ntfy alert, "earbrief:
+global spend cap reached", is sent per date: the date is kept in
+`global_cap_alerts`, so a rerun does not alert again. A listener whose episode is
+already published is not stopped. A cap check that fails is logged and ignored.
+Unset means no global cap and nothing is written for it.
+`uv run pytest tests/test_run_concurrency.py` covers it.
+
 ### Design decisions
 
 - **Grounding before voicing.** The model writes the script, but plain code
@@ -985,6 +1011,8 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
+| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. Not set on the box until EAR-47 measures |
+| `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
