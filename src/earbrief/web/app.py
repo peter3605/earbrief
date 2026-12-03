@@ -125,6 +125,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -202,6 +203,20 @@ _CHAPTERS_NAME = re.compile(r"(\d{1,18})\.json")
 _EPISODE_ID = re.compile(r"\d{1,18}")
 
 
+DEFAULT_MAX_ACTIVE = 10
+
+
+def _max_active_from_env() -> int:
+    """``MAX_ACTIVE_LISTENERS``: a non-negative integer; unset or bad means 10 (EI-11)."""
+    raw = os.environ.get("MAX_ACTIVE_LISTENERS")
+    if raw is None or not raw.strip():
+        return DEFAULT_MAX_ACTIVE
+    if re.fullmatch(r"\d{1,6}", raw.strip()):
+        return int(raw)
+    log.warning("MAX_ACTIVE_LISTENERS is not a non-negative integer; using %s", DEFAULT_MAX_ACTIVE)
+    return DEFAULT_MAX_ACTIVE
+
+
 @dataclass(frozen=True)
 class WebConfig:
     #: The feed's secret. ``None`` means no feed is served.
@@ -237,6 +252,8 @@ class WebConfig:
     legal_contact_email: str | None = None
     #: Sends sign-in links (EAR-54). ``None`` turns sign-in off.
     mailer: Mailer | None = None
+    #: The most active listeners plus live invites (EAR-55). 0 invites no one.
+    max_active_listeners: int = DEFAULT_MAX_ACTIVE
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -254,6 +271,7 @@ class WebConfig:
             media_signing_key=os.environ.get("MEDIA_SIGNING_KEY") or None,
             legal_contact_email=os.environ.get("LEGAL_CONTACT_EMAIL") or None,
             mailer=mailer.from_env(),
+            max_active_listeners=_max_active_from_env(),
         )
 
     @property
@@ -311,11 +329,17 @@ def get_conn(request: Request) -> Iterator[Connection]:
 Conn = Annotated[Connection, Depends(get_conn)]
 
 
-def _send_link(mailer: Mailer, to: str, body: str, user_id: int | None) -> None:
+def _send_link(
+    mailer: Mailer,
+    to: str,
+    body: str,
+    user_id: int | None,
+    subject: str = "Your Earbrief sign-in link",
+) -> None:
     try:
-        mailer.send(to, "Your Earbrief sign-in link", body)
+        mailer.send(to, subject, body)
     except MailError as exc:
-        log.warning("sign-in mail not sent for user %s (%s)", user_id, exc)
+        log.warning("mail not sent for user %s (%s)", user_id, exc)
 
 
 def get_tx(request: Request) -> Iterator[Connection]:
@@ -372,6 +396,13 @@ SESSION_COOKIE = "earbrief_session"
 SIGNIN_EMAIL_LIMIT = 5
 SIGNIN_IP_LIMIT = 20
 SIGNIN_WINDOW = dt.timedelta(hours=1)
+#: Rate limits for ``POST /waitlist`` (docs/specs/waitlist.md).
+WAITLIST_EMAIL_LIMIT = 3
+WAITLIST_IP_LIMIT = 20
+#: Most waitlisted people /admin lists; the heading carries the full count.
+WAITLIST_SHOWN = 200
+#: Most people one ``POST /admin/invite`` may invite.
+MAX_INVITE_BATCH = 100
 
 
 def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
@@ -666,6 +697,23 @@ def log_listen(
 
 
 # ── Admin ──────────────────────────────────────────────────────────────────
+
+
+INVITE_SUBJECT = "Your Earbrief invite"
+
+
+def _waitlist_rows(conn: Connection, now: dt.datetime) -> list[dict]:
+    """The waitlist for the admin page, with each person's requested topics as names."""
+    names = {key: name for key, name, _ in accounts.topic_names(conn)}
+    return [
+        {
+            "email": e.email,
+            "topics": [names.get(k, k) for k in e.requested_topics],
+            "joined": e.created_at,
+            "invited_before": e.invited_at is not None,
+        }
+        for e in accounts.waitlist(conn, now=now, limit=WAITLIST_SHOWN)
+    ]
 
 
 def admin_context(conn: Connection, today: dt.date) -> dict:
@@ -969,7 +1017,7 @@ def create_app(
         return TEMPLATES.TemplateResponse(
             request,
             "index.html",
-            {"sample": sample},
+            {"sample": sample, "waitlist_on": config.signin_on},
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
@@ -1094,6 +1142,45 @@ def create_app(
             _set_session_cookie(response, request.cookies[SESSION_COOKIE])
         return response
 
+    # ── Waitlist (EAR-55) ──────────────────────────────────────────────────
+
+    @app.get("/waitlist", include_in_schema=False, dependencies=signin_guard)
+    def waitlist_form(request: Request, conn: Conn) -> HTMLResponse:
+        return page(request, "waitlist.html", error=None, offered=accounts.offered_topics(conn))
+
+    @app.post("/waitlist", include_in_schema=False, dependencies=signin_guard)
+    def waitlist_join(
+        request: Request,
+        conn: Tx,
+        now: Now,
+        email: Annotated[str, Form()] = "",
+        topics: Annotated[list[str] | None, Form()] = None,
+    ) -> HTMLResponse:
+        assert config.listen_salt
+        normalized = accounts.normalize_email(email)
+        # Limits first, before any lookup, and the same page whatever the email is (EI-5).
+        keys = (
+            ("waitlist_email", normalized or email or "-", WAITLIST_EMAIL_LIMIT),
+            ("waitlist_ip", request.client.host if request.client else "-", WAITLIST_IP_LIMIT),
+        )
+        within = True
+        for scope, value, limit in keys:
+            key = listens.keyed_hash(config.listen_salt, value) or ""
+            ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
+            within = within and ok
+        if not within:
+            return notice(request, "Too many attempts", "Too many attempts. Try again later.", 429)
+        if normalized is None:
+            return page(
+                request,
+                "waitlist.html",
+                400,
+                error="Enter a valid email address.",
+                offered=accounts.offered_topics(conn),
+            )
+        accounts.join_waitlist(conn, normalized, topics or [], now=now)
+        return page(request, "waitlist_done.html")
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -1134,12 +1221,66 @@ def create_app(
 
     # Route-level for the same reason as the feed: refuse before a connection.
     @app.get("/admin", include_in_schema=False, dependencies=[Depends(require_admin_token)])
-    def admin(request: Request, conn: Conn, today: Today) -> HTMLResponse:
-        return TEMPLATES.TemplateResponse(
-            request,
-            "admin.html",
-            admin_context(conn, today),
-            headers=PRIVATE_HEADERS,
+    def admin(
+        request: Request,
+        conn: Conn,
+        today: Today,
+        now: Now,
+        t: str | None = None,
+        invited: Annotated[int | None, Query(ge=0, le=MAX_INVITE_BATCH)] = None,
+        capped: bool = False,
+    ) -> HTMLResponse:
+        context = admin_context(conn, today)
+        context["waitlist_on"] = config.signin_on
+        if config.signin_on:
+            # Reads only: the lapse rule is computed (decision 0007), so no write is needed.
+            context.update(
+                slots=accounts.slots(conn, cap=config.max_active_listeners, now=now),
+                demand=accounts.topic_demand(conn, now=now),
+                entries=_waitlist_rows(conn, now),
+                waiting=accounts.waitlist_count(conn, now=now),
+                shown=WAITLIST_SHOWN,
+                token=t,
+                invited=invited,
+                capped=capped,
+            )
+        return TEMPLATES.TemplateResponse(request, "admin.html", context, headers=PRIVATE_HEADERS)
+
+    @app.post(
+        "/admin/invite",
+        include_in_schema=False,
+        dependencies=[Depends(require_admin_token), *signin_guard],
+    )
+    def admin_invite(
+        conn: Tx,
+        now: Now,
+        background: BackgroundTasks,
+        t: str = "",
+        n: Annotated[str, Form()] = "",
+    ) -> Response:
+        assert config.mailer and config.public_base_url
+        count = int(n) if re.fullmatch(r"\d{1,4}", n.strip()) else 0
+        if not 1 <= count <= MAX_INVITE_BATCH:
+            raise HTTPException(status_code=400, detail="n must be a whole number from 1 to 100")
+        accounts.lapse_invites(conn, now=now)
+        free = accounts.slots(conn, cap=config.max_active_listeners, now=now).free
+        invites = accounts.invite_next(conn, count, cap=config.max_active_listeners, now=now)
+        for invite in invites:
+            link = config.absolute("/signin/confirm?" + urlencode({"t": invite.token}))
+            body = (
+                "You are in. Use this link to start with Earbrief:\n\n"
+                f"{link}\n\n"
+                "It works once and expires in 14 days. If you did not ask to join, "
+                "ignore this email.\n"
+            )
+            background.add_task(
+                _send_link, config.mailer, invite.email, body, invite.user_id, INVITE_SUBJECT
+            )
+        query = {"t": t, "invited": len(invites)}
+        if count > free:
+            query["capped"] = "1"
+        return RedirectResponse(
+            "/admin?" + urlencode(query) + "#waitlist", status_code=303, headers=PRIVATE_HEADERS
         )
 
     @app.get("/admin/metrics", include_in_schema=False, dependencies=[Depends(require_admin_token)])

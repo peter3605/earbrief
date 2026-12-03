@@ -74,7 +74,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
 | EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | done |
 | EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | done |
-| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | todo |
+| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | done |
 | EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | todo |
 | EAR-57 | Build the web app's shared layout and design system | EAR-46 | todo |
 | EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | todo |

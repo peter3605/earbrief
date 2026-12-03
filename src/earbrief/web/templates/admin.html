@@ -23,6 +23,48 @@
   <p class="muted">{{ today.isoformat() }} (UTC)</p>
   <p class="muted">The 30-day charts are at <code>/admin/metrics</code>, opened with this page's token.</p>
 
+  {% if waitlist_on %}
+  <section id="waitlist">
+    <h2>Waitlist</h2>
+    {% if invited is not none %}
+      <p class="status" role="status">Invited {{ invited }}{% if capped %}; the cap stopped the rest{% endif %}.</p>
+    {% endif %}
+    <p>{{ slots.active + slots.invited }} of {{ slots.cap }} places taken: {{ slots.active }} active, {{ slots.invited }} invited, {{ slots.free }} free</p>
+    <form method="post" action="/admin/invite?t={{ token | urlencode }}">
+      <label for="n">Invite the next</label>
+      <input id="n" name="n" type="number" min="1" max="100" value="1" required>
+      <button type="submit">Invite</button>
+    </form>
+    <h3>Topic demand</h3>
+    {% if demand %}
+      <ul>
+        {% for key, name, count in demand %}<li>{{ name }}: {{ count }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No topics requested yet.</p>
+    {% endif %}
+    <h3>Waiting ({{ waiting }})</h3>
+    {% if waiting > shown %}<p class="muted">showing the first {{ shown }}</p>{% endif %}
+    {% if entries %}
+      <table>
+        <thead><tr><th>Email</th><th>Topics</th><th>Joined</th><th></th></tr></thead>
+        <tbody>
+          {% for e in entries %}
+            <tr>
+              <td>{{ e.email }}</td>
+              <td>{{ e.topics | join(", ") }}</td>
+              <td>{{ e.joined.strftime("%Y-%m-%d") }}</td>
+              <td class="muted">{% if e.invited_before %}invited before{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">No one is waiting.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
   <section id="episode">
     <h2>Today's episode</h2>
     {% if episode %}

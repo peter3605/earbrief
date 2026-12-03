@@ -34,6 +34,10 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-54: on the box, `docker compose run --rm worker python -m earbrief.admin add-user --admin --listener primary` and type your email, so your primary listener becomes a user.
 - [ ] EAR-54 (at EAR-67): request a link at https://earbrief.peterho.dev/signin. It arrives within a minute, opening it shows a button (your mail scanner has not spent it), the button signs you in to /account, the cookie survives a browser restart, and Sign out ends it.
 
+- [ ] EAR-55 (at EAR-67, with mail on): join https://earbrief.peterho.dev/waitlist from a phone with a second address, invite it from /admin ("invite next 1"), and check that the invite mail arrives, its link activates the account (a new `listener-<id>` with no episodes until onboarding), and the slots line on /admin counts it.
+
 ## Later (needs days of data)
+
+- [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).
 
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).

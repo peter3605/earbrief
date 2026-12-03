@@ -917,7 +917,30 @@ uv run pytest tests/test_web.py
     `--listener primary` links listener 1. It exits 2 with one line for a bad or taken email, a
     missing listener, or one that already has a user.
 
-  `uv run pytest tests/test_accounts.py tests/test_accounts_probes.py tests/test_admin.py`
+  - **Waitlist, invites and the cap** (EAR-55; spec `docs/specs/waitlist.md`, decision
+    `docs/decisions/0007-waitlist-and-invites.md`), on only when sign-in is on (`/waitlist` is a
+    404 and `/admin` has no waitlist section otherwise).
+    - `GET/POST /waitlist` takes an email and optional topics (enabled, non-beta ones only; the
+      rest are dropped). Every email, new or already on file in any status, gets the same "you're
+      on the list" page, and **joining sends no mail**, so the form cannot be used to mail an
+      address someone types. Limits: 3 per hour per email, 20 per hour per client address (429).
+    - `/admin?t=` shows the slots line, topic demand, and the waitlist ("Waiting (N)", the first
+      200 in invite order); `POST /admin/invite?t=`
+      invites the next N (1 to 100): never-invited people first, oldest first, lapsed ones after.
+      The invite mail goes out after the commit; a mail failure is logged by user id and the
+      invite stands.
+    - **The cap** counts active users that have a listener, plus live invites; an admin with no
+      listener and `add-listener` listeners are outside it. It is `MAX_ACTIVE_LISTENERS`. Two
+      admins inviting at once cannot pass it (an advisory lock).
+    - **Lapse:** an invite is live for 14 days. After that the link and the user's sign-in stop
+      working and the slot is free at once; `lapse_invites` later rewrites the row to
+      `waitlisted`, keeping `invited_at`. Nothing depends on a timer.
+    - **Activation:** using the invite link, or a sign-in link, makes the user `active` with a
+      new listener `listener-<id>` and a profile row. That listener is **unstarted**
+      (`listeners.started_at` NULL): the morning run (`all_listeners`) skips it until onboarding
+      (EAR-58) starts it. Existing listeners and `add-listener` ones are started.
+
+  `uv run pytest tests/test_accounts.py tests/test_accounts_probes.py tests/test_admin.py tests/test_waitlist.py tests/test_waitlist_probes.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -928,6 +951,7 @@ uv run pytest tests/test_web.py
 | `LEGAL_CONTACT_EMAIL` | *(none: pages say a contact address will be added)* | Address shown on `/privacy` and `/terms` for questions and deletion requests. Not secret |
 | `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP. The address is used only for hashing in `listen_events`; the access log never writes it |
+| `MAX_ACTIVE_LISTENERS` | `10` | Active listeners plus live invites allowed. Unset or not a non-negative integer means 10 (a bad value logs a warning); 0 invites no one. Needs sign-in on |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |

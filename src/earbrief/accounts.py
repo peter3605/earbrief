@@ -17,12 +17,22 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, text
 
+from earbrief.listeners import check_name
+
 LINK_TTL = dt.timedelta(minutes=15)
 SESSION_TTL = dt.timedelta(days=30)
 #: A session is renewed on use only when it was last seen longer ago than this.
 RENEW_AFTER = dt.timedelta(hours=1)
 MAX_EMAIL = 254
-_LIVE = ("active", "invited")
+#: An invite is live this long after ``invited_at`` (DESIGN 18.1, EAR-55).
+INVITE_TTL = dt.timedelta(days=14)
+#: Serializes ``invite_next`` so two admins cannot both pass the cap.
+_INVITE_LOCK = 5510_0001
+# A user may sign in when active, or invited with an invite that has not lapsed. Queries that
+# include this bind ``:now`` and ``:ttl``, and alias the users table as ``u``.
+_CAN_SIGN_IN = """(u.status = 'active'
+    OR (u.status = 'invited'
+        AND u.invited_at > CAST(:now AS timestamptz) - CAST(:ttl AS interval)))"""
 
 
 class AccountError(Exception):
@@ -99,8 +109,8 @@ def find_user_id(conn: Connection, email: str) -> int | None:
 
 def request_signin(conn: Connection, email: str, *, now: dt.datetime) -> str | None:
     user_id = conn.execute(
-        text("SELECT id FROM users WHERE email = :e AND status = ANY(:live)"),
-        {"e": email, "live": list(_LIVE)},
+        text(f"SELECT u.id FROM users u WHERE u.email = :e AND {_CAN_SIGN_IN}"),
+        {"e": email, "now": now, "ttl": INVITE_TTL},
     ).scalar()
     if user_id is None:
         return None
@@ -119,18 +129,21 @@ def consume_link(conn: Connection, token: str, *, now: dt.datetime) -> int | Non
     """Spend a link in one conditional UPDATE, so two racing requests cannot both win."""
     wanted = _hash(token)
     row = conn.execute(
-        text("""
+        text(f"""
             UPDATE signin_links l SET used_at = :now
             FROM users u
             WHERE l.token_hash = :h AND u.id = l.user_id
               AND l.used_at IS NULL AND l.expires_at > :now
-              AND u.status = ANY(:live)
-            RETURNING l.user_id, l.token_hash
+              AND {_CAN_SIGN_IN}
+            RETURNING l.user_id, l.token_hash, u.status
         """),
-        {"h": wanted, "now": now, "live": list(_LIVE)},
+        {"h": wanted, "now": now, "ttl": INVITE_TTL},
     ).one_or_none()
     if row is None or not _same(row.token_hash, wanted):
         return None
+    # Any link activates an invited user (decision 0007); an active user is left alone.
+    if row.status == "invited":
+        activate(conn, row.user_id, now=now)
     return row.user_id
 
 
@@ -149,12 +162,12 @@ def create_session(conn: Connection, user_id: int, *, kind: str = "web", now: dt
 def resolve_session(conn: Connection, token: str, *, now: dt.datetime) -> SessionUser | None:
     wanted = _hash(token)
     row = conn.execute(
-        text("""
+        text(f"""
             SELECT s.token_hash, s.last_seen_at, u.id, u.email, u.status, u.listener_id, u.is_admin
             FROM sessions s JOIN users u ON u.id = s.user_id
-            WHERE s.token_hash = :h AND s.expires_at > :now AND u.status = ANY(:live)
+            WHERE s.token_hash = :h AND s.expires_at > :now AND {_CAN_SIGN_IN}
         """),
-        {"h": wanted, "now": now, "live": list(_LIVE)},
+        {"h": wanted, "now": now, "ttl": INVITE_TTL},
     ).one_or_none()
     if row is None or not _same(row.token_hash, wanted):
         return None
@@ -198,3 +211,213 @@ def allow(
         text("SELECT count(*) FROM rate_events WHERE scope = :scope AND key_hash = :key"), params
     ).scalar_one()
     return count <= limit
+
+
+# ── Waitlist, invites and the cap (EAR-55, docs/specs/waitlist.md) ──────────────────────────
+
+
+@dataclass(frozen=True)
+class Slots:
+    cap: int
+    active: int
+    invited: int
+    free: int
+
+
+@dataclass(frozen=True)
+class Invite:
+    user_id: int
+    email: str
+    token: str
+
+
+@dataclass(frozen=True)
+class WaitlistEntry:
+    user_id: int
+    email: str
+    requested_topics: tuple[str, ...]
+    created_at: dt.datetime
+    invited_at: dt.datetime | None
+
+
+def activate(conn: Connection, user_id: int, *, now: dt.datetime) -> int | None:
+    """Make an invited user active with an unstarted listener of their own; return its id.
+
+    Does nothing (returns None) for any other status, so a second link never makes a second
+    listener. The cap is not checked: the invite already holds the slot. No feed token is made
+    here, since its raw value can be shown only once (EAR-58 makes it).
+    """
+    locked = conn.execute(
+        text("SELECT id FROM users WHERE id = :u AND status = 'invited' FOR UPDATE"),
+        {"u": user_id},
+    ).scalar()
+    if locked is None:
+        return None
+    listener_id = conn.execute(
+        text("SELECT nextval(pg_get_serial_sequence('listeners', 'id'))")
+    ).scalar_one()
+    conn.execute(
+        text("INSERT INTO listeners (id, name, started_at) VALUES (:id, :name, NULL)"),
+        {"id": listener_id, "name": check_name(f"listener-{listener_id}")},
+    )
+    conn.execute(text("INSERT INTO profile (listener_id) VALUES (:id)"), {"id": listener_id})
+    conn.execute(
+        text("""
+            UPDATE users SET status = 'active', listener_id = :l, activated_at = :now
+            WHERE id = :u
+        """),
+        {"l": listener_id, "u": user_id, "now": now},
+    )
+    return listener_id
+
+
+def join_waitlist(conn: Connection, email: str, topics: list[str], *, now: dt.datetime) -> None:
+    """Add a waitlisted user; an email that already exists, in any status, is left unchanged."""
+    keys = list(
+        conn.execute(
+            text("""
+                SELECT key FROM topics
+                WHERE enabled AND NOT beta AND key = ANY(:keys)
+                ORDER BY position
+            """),
+            {"keys": list(topics)},
+        ).scalars()
+    )
+    conn.execute(
+        text("""
+            INSERT INTO users (email, status, requested_topics, created_at)
+            VALUES (:email, 'waitlisted', :topics, :now)
+            ON CONFLICT (email) DO NOTHING
+        """),
+        {"email": email, "topics": keys, "now": now},
+    )
+
+
+def lapse_invites(conn: Connection, *, now: dt.datetime) -> int:
+    """Send invited users whose invite is no longer live back to the waitlist.
+
+    ``invited_at`` stays: it is history and puts them behind the never-invited.
+    """
+    return conn.execute(
+        text("""
+            UPDATE users SET status = 'waitlisted'
+            WHERE status = 'invited'
+              AND invited_at <= CAST(:now AS timestamptz) - CAST(:ttl AS interval)
+        """),
+        {"now": now, "ttl": INVITE_TTL},
+    ).rowcount
+
+
+def slots(conn: Connection, *, cap: int, now: dt.datetime) -> Slots:
+    active, invited = conn.execute(
+        text("""
+            SELECT count(*) FILTER (WHERE status = 'active' AND listener_id IS NOT NULL),
+                   count(*) FILTER (WHERE status = 'invited'
+                       AND invited_at > CAST(:now AS timestamptz) - CAST(:ttl AS interval))
+            FROM users
+        """),
+        {"now": now, "ttl": INVITE_TTL},
+    ).one()
+    return Slots(cap, active, invited, max(0, cap - active - invited))
+
+
+# Never-invited first, then oldest first.
+_ORDER = "ORDER BY (invited_at IS NOT NULL), created_at, id"
+
+
+def invite_next(conn: Connection, n: int, *, cap: int, now: dt.datetime) -> list[Invite]:
+    """Invite up to ``n`` waitlisted users, never past ``cap``. Mailing is the caller's job."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _INVITE_LOCK})
+    lapse_invites(conn, now=now)
+    take = min(n, slots(conn, cap=cap, now=now).free)
+    if take < 1:
+        return []
+    rows = conn.execute(
+        text(f"SELECT id, email FROM users WHERE status = 'waitlisted' {_ORDER} LIMIT :n"),
+        {"n": take},
+    ).all()
+    invites = []
+    for user_id, email in rows:
+        token = secrets.token_urlsafe(32)
+        conn.execute(
+            text("UPDATE users SET status = 'invited', invited_at = :now WHERE id = :u"),
+            {"now": now, "u": user_id},
+        )
+        conn.execute(
+            text("""
+                INSERT INTO signin_links (token_hash, user_id, purpose, expires_at)
+                VALUES (:h, :u, 'invite', :exp)
+            """),
+            {"h": _hash(token), "u": user_id, "exp": now + INVITE_TTL},
+        )
+        invites.append(Invite(user_id, email, token))
+    return invites
+
+
+_WAITING = """
+    status = 'waitlisted'
+    OR (status = 'invited'
+        AND invited_at <= CAST(:now AS timestamptz) - CAST(:ttl AS interval))
+"""
+
+
+def waitlist(conn: Connection, *, now: dt.datetime, limit: int) -> list[WaitlistEntry]:
+    """The first ``limit`` waiting users (lapsed invites too), in invite order."""
+    rows = conn.execute(
+        text(f"""
+            SELECT id, email, requested_topics, created_at, invited_at FROM users
+            WHERE {_WAITING}
+            {_ORDER}
+            LIMIT :limit
+        """),
+        {"now": now, "ttl": INVITE_TTL, "limit": limit},
+    ).all()
+    return [WaitlistEntry(r[0], r[1], tuple(r[2]), r[3], r[4]) for r in rows]
+
+
+def waitlist_count(conn: Connection, *, now: dt.datetime) -> int:
+    """How many people ``waitlist`` would return without a limit."""
+    return conn.execute(
+        text(f"SELECT count(*) FROM users WHERE {_WAITING}"), {"now": now, "ttl": INVITE_TTL}
+    ).scalar_one()
+
+
+def topic_demand(conn: Connection, *, now: dt.datetime | None = None) -> list[tuple[str, str, int]]:
+    """``(key, name, count)`` for each topic waitlisted users asked for, most wanted first.
+
+    With ``now``, an invited user whose invite has lapsed counts too, as the waitlist shows them.
+    """
+    return [
+        (r[0], r[1], r[2])
+        for r in conn.execute(
+            text("""
+                SELECT t.key, t.name, count(*) AS n
+                FROM users u CROSS JOIN LATERAL unnest(u.requested_topics) AS k(key)
+                JOIN topics t ON t.key = k.key
+                WHERE u.status = 'waitlisted'
+                   OR (u.status = 'invited' AND CAST(:now AS timestamptz) IS NOT NULL
+                       AND u.invited_at <= CAST(:now AS timestamptz) - CAST(:ttl AS interval))
+                GROUP BY t.key, t.name, t.position
+                ORDER BY n DESC, t.position
+            """),
+            {"now": now, "ttl": INVITE_TTL},
+        ).all()
+    ]
+
+
+def offered_topics(conn: Connection) -> list[tuple[str, str]]:
+    """``(key, name)`` of each topic the waitlist form offers: enabled, not beta, catalog order."""
+    return [
+        (r[0], r[1])
+        for r in conn.execute(
+            text("SELECT key, name FROM topics WHERE enabled AND NOT beta ORDER BY position")
+        ).all()
+    ]
+
+
+def topic_names(conn: Connection) -> list[tuple[str, str, bool]]:
+    """``(key, name, enabled)`` of every topic, for showing stored keys as names."""
+    return [
+        (r[0], r[1], r[2])
+        for r in conn.execute(text("SELECT key, name, enabled FROM topics")).all()
+    ]

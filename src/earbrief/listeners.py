@@ -55,10 +55,16 @@ def create(conn: Connection, name: str) -> Listener:
 
 
 def all_listeners(conn: Connection) -> list[Listener]:
-    """Every listener, primary first: the order the daily run makes episodes in."""
+    """Every started listener, primary first: the order the daily run makes episodes in.
+
+    A listener made by activation is unstarted (``started_at`` NULL) until onboarding finishes
+    (EAR-55, decision 0007), and the run builds nothing for them.
+    """
     return [
         Listener(*row)
-        for row in conn.execute(text("SELECT id, name FROM listeners ORDER BY id")).all()
+        for row in conn.execute(
+            text("SELECT id, name FROM listeners WHERE started_at IS NOT NULL ORDER BY id")
+        ).all()
     ]
 
 

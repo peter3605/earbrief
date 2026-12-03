@@ -279,7 +279,8 @@ def test_a_session_ends_at_expiry_and_for_a_waitlisted_or_deleted_user(conn: Con
     for status in ("waitlisted", "deleted"):
         conn.execute(text("UPDATE users SET status = :s"), {"s": status})
         assert accounts.resolve_session(conn, token, now=T0) is None
-    conn.execute(text("UPDATE users SET status = 'invited'"))
+    # EAR-55: an invited user counts only while the invite is live (invited_at is set by inviting).
+    conn.execute(text("UPDATE users SET status = 'invited', invited_at = :t"), {"t": T0})
     assert accounts.resolve_session(conn, token, now=T0) is not None
 
 
