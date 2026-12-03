@@ -85,7 +85,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | blocked |
 | EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
-| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | todo |
+| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
 
 ## Phase C: after the web launch work
 

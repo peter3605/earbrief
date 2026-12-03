@@ -53,6 +53,7 @@ EXPECTED_STATUS = {
     "player": 200,
     "admin": 200,
     "metrics": 200,
+    "admin_listeners": 200,
     "setup": 200,
 }
 

@@ -260,6 +260,7 @@ def render(out: Path) -> list[Path]:
                 "player": ("GET", f"/listen/{episode}", {"params": {"t": FEED}}),
                 "admin": ("GET", "/admin", {"params": {"t": ADMIN}}),
                 "metrics": ("GET", "/admin/metrics", {"params": {"t": ADMIN}}),
+                "admin_listeners": ("GET", "/admin/listeners", {"params": {"t": ADMIN}}),
                 "setup": ("GET", "/setup", {"params": {"t": ADMIN}}),
             }
             out.mkdir(parents=True, exist_ok=True)

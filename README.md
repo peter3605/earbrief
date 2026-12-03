@@ -870,6 +870,28 @@ uv run pytest tests/test_web.py
   `no-store` and `Referrer-Policy: no-referrer`, so the token in the URL does
   not leak to a source site through a followed link.
   `uv run pytest tests/test_admin_auth.py`
+- **`GET /admin/listeners?t=<token>`** (EAR-66) lists every listener, so one costing far
+  more than the rest, or one whose episodes keep failing, stands out. Same guard as
+  `/admin/metrics`: a missing or wrong token, or `ADMIN_TOKEN` unset, is a 404 before any database
+  connection opens, and a signed-in listener's session (even the admin user's) does not open it.
+  `no-store`, `noindex`; no email, feed token or feed URL is shown. `/admin` names it as text, and the
+  sort links carry no token (no page body shows the token). It reads existing tables only (`src/earbrief/listener_report.py`), in a fixed number of
+  queries however many listeners there are. Windows are by `episode_date` and end on
+  `/admin/metrics`' "today": 7 days is today minus 6 to today, 30 days today minus 29 to today.
+  - **Listener:** `listeners.id` and name. **Status:** `users.status`, or `primary` for listener 1
+    with no user, or `no account`; "(onboarding)" is added while `listeners.started_at` is empty.
+    **Signed up:** `users.created_at`, else `listeners.created_at`.
+  - **Topics:** names from `listener_topics`, alphabetical. **Last episode:** the date and title
+    of the latest *published* episode (a newer failed one is not shown).
+  - **Cost, 7 / 30 days:** the sum of `pipeline_runs.cost_cents`, in dollars. Click a cost header
+    to sort by it (`sort=cost_7d` or `cost_30d`, descending, ties by id); the default is 30 days,
+    and an unknown `sort` falls back to it.
+  - **Rating rate (30 days):** rated story segments over story segments of the listener's
+    published episodes (the `/admin/metrics` definition); "—" when there are none.
+  - **Failed runs:** `pipeline_runs` whose `outcome` is not `published`.
+  - **Footer:** "Deleted accounts" is `retired_spend` priced with `SpendConfig` (a deleted
+    listener's usage, design 18.9); "All listeners" is the listed rows plus that line.
+  `uv run pytest tests/test_listener_report.py`
 - **`GET /feedback?e=<episode id>&t=<token>`** is the feedback page for one
   published episode. It has a text box for preferences in plain English, a
   thumbs up/down for each story segment, and every rule parsed so far, each

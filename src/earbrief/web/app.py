@@ -158,6 +158,7 @@ from earbrief import (
     email_in,
     feed_tokens,
     jobs,
+    listener_report,
     listens,
     mailer,
     metrics,
@@ -1890,6 +1891,26 @@ def create_app(
                 "charts": metrics.charts(m, cap_cents),
                 "cap_cents": cap_cents,
                 **metrics.TEMPLATE_HELPERS,
+            },
+            headers=PRIVATE_HEADERS,
+        )
+
+    @app.get(
+        "/admin/listeners", include_in_schema=False, dependencies=[Depends(require_admin_token)]
+    )
+    def admin_listeners(
+        request: Request, conn: Conn, today: Today, t: str | None = None, sort: str = ""
+    ) -> HTMLResponse:
+        sort = sort if sort in listener_report.SORTS else listener_report.DEFAULT_SORT
+        rows = listener_report.listener_rows(conn, today, sort=sort)
+        return TEMPLATES.TemplateResponse(
+            request,
+            "admin_listeners.html",
+            {
+                "today": today,
+                "rows": rows,
+                "totals": listener_report.totals(conn, today, rows),
+                "sort": sort,
             },
             headers=PRIVATE_HEADERS,
         )

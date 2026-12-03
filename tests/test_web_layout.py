@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
 INDEXABLE = {"index", "how_it_works", "privacy", "terms"}
-TABLE_PAGES = {"admin", "metrics", "setup"}
+TABLE_PAGES = {"admin", "admin_listeners", "metrics", "setup"}
 XSS = "<script>alert(1)</script>"
 
 
@@ -149,6 +149,7 @@ def test_every_page_renders(pages):
         "player",
         "admin",
         "metrics",
+        "admin_listeners",
         "setup",
         "onboarding_topics",
         "onboarding_about",
@@ -173,6 +174,7 @@ def test_every_page_renders(pages):
             "player",
             "admin",
             "metrics",
+            "admin_listeners",
             "setup",
             "waitlist",
             "waitlist_done",
