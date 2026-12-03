@@ -163,7 +163,15 @@ committed it under EAR-59; please confirm the narrowed assertion is acceptable.
 
 Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal was about `sed` editing a test file chained with the test run. A refused action is never redone another way, including with the Edit tool (CLAUDE.md rule 11).
 
+- 2026-12-03, EAR-61: the implementer's direct `pytest` run was refused by the permission guard. It did not retry and used only `scripts/test.sh`, as the rules say. Harmless.
+- 2026-12-03: the orchestrator's `kill` of five stale background zsh watcher loops (`while pgrep -f "scripts/test.sh"; do sleep ...; done`, left by agents earlier in this session) was refused ("Destructive or Unwanted Actions"). I did not retry. The loops match their own `pgrep`, so they never end and make `pgrep scripts/test.sh` show hits when nothing is running. They only sleep, and they end with the session. To clear them sooner: `pkill -f 'while pgrep -f'`.
+- 2026-12-03, EAR-61 tester round 2: one Bash call that appended a test and ran `pkill -f "scripts/test.sh" -n` (meant to restart its own suite run, but the pattern could match others' processes) was refused ("Interfere With Workloads"). Nothing in it ran. It did not retry, and its file is unchanged (checked).
+- 2026-12-03, **EAR-61 split → EAR-61b (please confirm and groom onto the board).** Both fix rounds were used. Tester round 3 failed only on public wording: "every name and number is checked against its sources" is not true by default, because the traffic and weather segment (on unless `LOCAL_SEGMENT` is set, live NWS and DC road-closure data) and the model-written open and sign-off are not grounded. `/how-it-works` also said nothing is fetched beyond the feeds. EAR-61 is committed with those sentences removed, not reworded. EAR-61b would write accurate wording: grounding of the news stories only, the local segment's live data named as a source, and "dropped after failing its check" rather than "fails twice". The reviewer's later passes also removed "One model call writes the episode", "a weak draft gets one rewrite", "a grounded script" and the diagram's "grounded segments", so EAR-61b should also say what writes the script. The "Script, then check it" stage now reads awkwardly ("A smaller model then scores the draft..."). A product question for you in EAR-61b: should the local segment's numbers be grounded against the NWS data, so that the stronger claim becomes true?
+
 ## Blocked tasks
+
+### EAR-61b: Public site, accurate trust and sources wording (split from EAR-61)
+- Blocked: split after EAR-61's fix rounds ran out (step 9). Nothing to stash; EAR-61 was committed with the untrue sentences removed. Needs Peter to confirm the split and groom it onto the board (see "Needs Peter").
 
 ### Waiting on blocked work: the rest of Phase B and all of Phase C (2026-12-01)
 Not started; nothing stashed. Each depends, directly or through another task, on a blocked task:

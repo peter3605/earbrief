@@ -30,6 +30,7 @@ ESCAPED = "&lt;script&gt;alert(57)&lt;/script&gt;"
 
 EXPECTED_STATUS = {
     "index": 200,
+    "how_it_works": 200,
     "privacy": 200,
     "terms": 200,
     "signin": 200,

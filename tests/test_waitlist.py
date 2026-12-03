@@ -269,8 +269,27 @@ def test_with_sign_in_off_there_is_no_waitlist_no_invite_and_no_link(
     assert count(conn, "users") == 0
 
 
-def test_with_sign_in_on_the_index_links_to_the_waitlist(site: Site) -> None:
-    assert 'href="/waitlist"' in site.client.get("/").text
+def test_with_sign_in_on_the_index_has_the_inline_waitlist_form(site: Site) -> None:
+    # EAR-61: the link became an inline form that posts to /waitlist.
+    assert 'action="/waitlist"' in site.client.get("/").text
+
+
+def test_the_inline_home_form_posts_to_the_waitlist_like_its_own_page(
+    site: Site, conn: Connection
+) -> None:
+    # EAR-61: the fields the home page's form carries, posted to /waitlist, behave as the
+    # waitlist page's form does (a waitlisted row and the same confirmation page).
+    form = re.search(r'<form[^>]*action="/waitlist".*?</form>', site.client.get("/").text, re.S)
+    assert form
+    names = re.findall(r'<input[^>]*name="([^"]+)"', form.group(0))
+    assert names == ["email"]
+    fields = {name: "inline@x.test" for name in names}
+    inline = site.client.post("/waitlist", data=fields)
+    full = site.client.post("/waitlist", data={"email": "page@x.test"})
+    assert inline.status_code == full.status_code == 200
+    assert inline.text == full.text
+    assert row(conn, "inline@x.test").status == "waitlisted"
+    assert site.client.post("/waitlist", data={"email": "nope"}).status_code == 400
 
 
 # ── The cap and invite order ────────────────────────────────────────────────

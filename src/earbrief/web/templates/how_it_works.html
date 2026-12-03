@@ -1,0 +1,158 @@
+{#- The engineering write-up (EAR-61, docs/specs/public-site.md): the architecture and the stages,
+    moved from the old home page and brought up to date for many listeners. Static, like the home
+    page: no database, no listener data, no request state (EI-5). -#}
+{% extends "_public.html" %}
+{% from "_og.html" import og %}
+{% set description = "How earbrief is built: an allowlist of sources, per-listener episodes and a learning loop, from ingest to a private podcast feed." %}
+{% block robots %}{% endblock %}
+{% block title %}How earbrief is built{% endblock %}
+{% block head %}
+  <meta name="description" content="{{ description }}">
+  {{ og("How earbrief is built", description, og_url, og_image) }}
+  {% include "_favicon.html" %}
+{% endblock %}
+{% block page_class %}page--index{% endblock %}
+{% block content %}
+  <header class="hero">
+    <h1>How earbrief is built</h1>
+    <p class="lede">A scheduled worker reads an allowlist of credible sources, writes each listener a
+      script, voices it, and publishes it to a
+      private feed that any podcast app can play. This is how, stage by stage.</p>
+  </header>
+
+    <section aria-labelledby="architecture-heading">
+      <h2 id="architecture-heading">Architecture</h2>
+      <p>One container image runs two services: a worker that builds every listener's episode each
+        morning, and a small web service that serves the feeds, the audio, the account pages and this
+        site. Postgres with pgvector holds everything between them. Both run on one shared box; the
+        worker is started by a timer rather than running all day.</p>
+      <figure>
+        <svg class="diagram" viewBox="0 0 360 690" role="img" aria-labelledby="diagram-title diagram-desc">
+          <title id="diagram-title">earbrief architecture</title>
+          <desc id="diagram-desc">Allowlisted sources feed a morning worker with seven stages: ingest, normalize and
+            cluster once for everyone, then rank and select, script, text to speech and publish for each
+            listener. The web service serves each listener's private RSS feed and the range-served audio to
+            a podcast app. Listening and typed feedback are stored as learning signals, which shape the
+            ranking stage.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="head" d="M0,0 L10,5 L0,10 z"/>
+            </marker>
+          </defs>
+
+          <rect class="box" x="16" y="8" width="300" height="62" rx="10"/>
+          <text class="title" x="30" y="32">Allowlisted sources</text>
+          <text class="sub" x="30" y="52">Outlets and primary feeds, each hand-scored</text>
+
+          <line class="line" x1="166" y1="70" x2="166" y2="94" marker-end="url(#arrow)"/>
+
+          <rect class="box" x="16" y="96" width="300" height="320" rx="10"/>
+          <text class="title" x="30" y="119">Morning worker</text>
+          <text class="sub" x="302" y="119" text-anchor="end">05:00 ET, resumable</text>
+          {% for label, output in [
+            ("Ingest", "raw items"),
+            ("Normalize · LLM", "items + embeddings"),
+            ("Cluster", "stories, shared"),
+            ("Rank & select", "each listener's picks"),
+            ("Script · LLM", "segments"),
+            ("TTS", "segment audio"),
+            ("Publish", "MP3 + chapters each"),
+          ] %}
+            {% set y = 132 + 40 * loop.index0 %}
+            <rect class="stage" x="28" y="{{ y }}" width="276" height="34" rx="6"/>
+            <circle class="num" cx="45" cy="{{ y + 17 }}" r="10"/>
+            <text class="num-text" x="45" y="{{ y + 21.5 }}" text-anchor="middle">{{ loop.index }}</text>
+            <text x="63" y="{{ y + 21.5 }}">{{ label }}</text>
+            <text class="sub" x="294" y="{{ y + 21.5 }}" text-anchor="end">{{ output }}</text>
+          {% endfor %}
+
+          <line class="line" x1="166" y1="416" x2="166" y2="440" marker-end="url(#arrow)"/>
+
+          <rect class="box" x="16" y="442" width="300" height="74" rx="10"/>
+          <text class="title" x="30" y="465">Web service</text>
+          <text class="sub" x="30" y="485">/feed.xml · a private RSS feed per listener</text>
+          <text class="sub" x="30" y="503">/audio/{id}.mp3 · range-served, requests logged</text>
+
+          <line class="line" x1="166" y1="516" x2="166" y2="540" marker-end="url(#arrow)"/>
+          <text class="sub" x="176" y="533">feed + audio</text>
+
+          <rect class="box" x="16" y="542" width="300" height="40" rx="10"/>
+          <text class="title" x="30" y="567">Any podcast app</text>
+
+          <line class="line" x1="166" y1="582" x2="166" y2="606" marker-end="url(#arrow)"/>
+          <text class="sub" x="176" y="599">listening + typed feedback</text>
+
+          <rect class="box" x="16" y="608" width="300" height="74" rx="10"/>
+          <text class="title" x="30" y="631">Learning signals</text>
+          <text class="sub" x="30" y="651">listen events · preference rules</text>
+          <text class="sub" x="30" y="669">profile vector · topic priors</text>
+
+          <path class="line" d="M316,645 H342 V269 H306" marker-end="url(#arrow)"/>
+          <text class="sub" transform="translate(354 460) rotate(-90)" text-anchor="middle">shapes ranking</text>
+        </svg>
+        <figcaption class="muted">The model calls (normalize, script and its judge) sit between
+          deterministic stages. Credibility, ranking, grounding and scheduling are plain code.</figcaption>
+      </figure>
+    </section>
+
+    <section aria-labelledby="listeners-heading">
+      <h2 id="listeners-heading">Many listeners, one pipeline</h2>
+      <ul class="points">
+        <li><strong>Waitlist, then invite.</strong> Anyone can join the waitlist. The number of active
+          listeners is capped, invites are sent in batches by hand, and an invite unused for 14 days
+          lapses and frees its place.</li>
+        <li><strong>Sign-in by emailed link.</strong> A single-use link, valid for 15 minutes, sets a
+          session. There are no passwords.</li>
+        <li><strong>Onboarding.</strong> A new listener picks topics from a catalog, can say in their
+          own words what they want more or less of, and gets a private feed link for their podcast app.
+          {% if first_episode_jobs %}Finishing queues their first episode, which a worker job builds
+          within minutes.{% else %}Their first episode arrives the next morning.{% endif %}</li>
+        <li><strong>One episode per listener a day.</strong> The shared stages run once; then each
+          listener's episode is ranked, scripted, voiced and published in its own run (the box builds up to two at once), from the same pool of
+          stories and with that listener's topics, rules and profile deciding what reaches them.
+          Editorial rules are the same for everyone.</li>
+        <li><strong>Spend is capped.</strong> Each episode has its own daily cap, and work stops
+          before any paid stage that would exceed it.</li>
+        <li><strong>Audio.</strong> Episodes are written to disk on the box and copied to S3 by a
+          host timer; the containers hold no AWS credentials.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="how-heading">
+      <h2 id="how-heading">How it works</h2>
+      <ol class="stages">
+        <li><strong>Only allowlisted sources.</strong> Every feed is added by hand with a trust score. No
+          aggregators, no social platforms.</li>
+        <li><strong>Normalize.</strong> A small model turns each item into structured JSON (a clean headline,
+          a two-sentence summary, topics, entities, whether it is fact, analysis or opinion, and which outlet it
+          cites). The reply is validated against a schema and cached by content hash, then embedded.</li>
+        <li><strong>Cluster, and count sources honestly.</strong> Items about the same event become one story.
+          Two outlets repeating the same original report count as one independent source, not two, and no
+          single source supplies more than three stories an episode.</li>
+        <li><strong>Credibility rules in code.</strong> A story from a single source below a trust of 0.85 is not
+          eligible, speculation never runs, and an episode carries at most one analysis segment.</li>
+        <li><strong>Rank and select.</strong> Stories are scored on relevance to the listener, importance,
+          recency, trust and corroboration, then picked by maximal marginal relevance so five angles on one
+          event cannot fill the show. It aims for at least three topics; a thin day runs with the topics it has.</li>
+        <li><strong>Script, then check it.</strong> A smaller model then scores the draft on voice, transitions and repetition.</li>
+        <li><strong>Voice and publish.</strong> Each segment is voiced separately and cached by its text, then
+          the segments are joined, loudness-normalized to &minus;16 LUFS and encoded at a constant 128 kbps,
+          so a byte offset maps straight to a moment in the episode. Chapter markers mark every segment.</li>
+        <li><strong>Thumbs are the signal.</strong> Podcast apps such as Apple Podcasts download a whole
+          episode at once, so a fetch says only that a device got the episode, never which segments were played.
+          The web service records each audio request, with hashed IP and user agent, but counts it only
+          per episode, as one device fetching the episode, never as segments played. What it learns from is a thumbs up or down on each
+          segment in the <code>/listen</code> player, and preferences typed in plain English. IP addresses are
+          stored only as keyed hashes. Typed feedback becomes plain rules (&ldquo;less transfer gossip&rdquo;)
+          that are shown back and can be switched off one by one.</li>
+      </ol>
+
+      <h3>Built to run unattended</h3>
+      <p>A run is idempotent per day and resumes from its last checkpoint, so a crash during voicing restarts
+        at voicing without refetching a feed or calling a model. A daily spend cap for each episode halts
+        work before any paid stage that would exceed it.</p>
+    </section>
+
+
+    <p><a href="/">Hear a sample</a></p>
+{% endblock %}

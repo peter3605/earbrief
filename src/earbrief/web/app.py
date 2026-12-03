@@ -1,9 +1,12 @@
 """The FastAPI application: health, the private feed, and the episode audio.
 
-- ``GET /`` — the public demo page (design section 5.1): the checked-in sample
-  episode with an inline player, the architecture diagram, how it works. It is
-  rendered from the sample's files alone, never from config, the database or
-  the request, so neither a token nor any listening data can reach it. The
+- ``GET /`` — the public product page (EAR-61, ``docs/specs/public-site.md``): what
+  earbrief is, the checked-in sample episode with an inline player, why it can be
+  trusted, and the waitlist form when sign-in is on. ``GET /how-it-works`` is the
+  architecture write-up. Both read the sample's files and the sign-in switch,
+  ``PUBLIC_BASE_URL`` (for Open Graph URLs) and ``FIRST_EPISODE_JOBS`` (the
+  first-episode sentence) only, all config: never the database or the
+  request, so neither a token nor any listening data can reach them. The
   sample and its JSON are served from ``/static``, outside listen logging: a
   demo visitor is not the listener. :mod:`earbrief.web.sample` installs one.
 - ``GET /privacy`` and ``GET /terms`` — the draft legal pages (EAR-62), public,
@@ -189,7 +192,15 @@ ET.register_namespace("podcast", PODCAST_NS)
 CHAPTERS_TYPE = "application/json+chapters"
 CHAPTERS_VERSION = "1.2.0"
 
-TEMPLATES = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+def _shell_context(request: Request) -> dict[str, object]:
+    # The public header shows "Sign in" only when sign-in is on (EI-11). Config only: no database.
+    return {"signin_on": request.app.state.config.signin_on}
+
+
+TEMPLATES = Jinja2Templates(
+    directory=Path(__file__).parent / "templates", context_processors=[_shell_context]
+)
 
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
@@ -1049,13 +1060,32 @@ def create_app(
         log.warning("no demo sample in %s: / will say so", samples.SAMPLE_DIR)
     app.mount("/static", StaticFiles(directory=samples.STATIC_DIR, check_dir=False), name="static")
 
+    def share_context(path: str) -> dict[str, str | None]:
+        """Open Graph URLs for a public page: absolute, so only with ``PUBLIC_BASE_URL`` (EI-11)."""
+        if not config.public_base_url:
+            return {"og_url": None, "og_image": None}
+        return {
+            "og_url": config.absolute(path),
+            "og_image": config.absolute("/static/og/earbrief-og.png"),
+        }
+
+    # Public (EI-5): the context is the sample, the sign-in switch and the base URL's
+    # derivatives; no database and no listener data.
     @app.get("/", include_in_schema=False)
     def home(request: Request) -> HTMLResponse:
-        # The context is the sample and nothing else; see the module docstring.
         return TEMPLATES.TemplateResponse(
             request,
             "index.html",
-            {"sample": sample, "waitlist_on": config.signin_on},
+            {"sample": sample, "waitlist_on": config.signin_on, **share_context("/")},
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    @app.get("/how-it-works", include_in_schema=False)
+    def how_it_works(request: Request) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(
+            request,
+            "how_it_works.html",
+            {**share_context("/how-it-works"), "first_episode_jobs": config.first_episode_jobs},
             headers={"Cache-Control": "public, max-age=3600"},
         )
 

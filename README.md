@@ -790,7 +790,7 @@ uv run pytest tests/test_web.py
   the viewport meta and `no-referrer`) and links the one stylesheet,
   `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
   tables in `.table-wrap`, each focusable with a region role and label). Pages are `noindex` unless they override the `robots`
-  block (`/`, `/privacy`, `/terms`). No template has a `<style>` element or a
+  block (`/`, `/how-it-works`, `/privacy`, `/terms`). No template has a `<style>` element or a
   `style=` attribute. `tests/test_web_layout.py` renders every page and checks
   the structure (one h1, labels, button and link text, `alt`, wrapped tables),
   escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
@@ -944,12 +944,35 @@ uv run pytest tests/test_web.py
   and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
-- **`GET /`** is the public demo page. It has the sample episode with an inline
-  player and its chapters, the architecture diagram, and how it works. No token
-  is needed, and it is indexable. It renders from the checked-in sample alone,
-  never from config or the database, so no token and no listening data can
-  appear in it. The sample is served from `/static/sample/` and is not logged
-  as a listen.
+- **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision
+  `docs/decisions/0014-public-site.md`). It opens with what earbrief is and, with sign-in on, an inline
+  waitlist form (one email field posting to `/waitlist`, no topics boxes) and an "Already invited?
+  Sign in" line; with sign-in off there is no form and no link, and a line says earbrief is not open
+  to new listeners yet. Then the sample episode with an inline player (`preload="none"`) and its
+  chapters, "Why you can trust it" (each point maps to code or DESIGN), and a link to
+  `/how-it-works`. No token is needed and it is indexable.
+- **`GET /how-it-works`** is the engineering write-up that used to be on `/`: the architecture
+  diagram, how listeners join, and the stages. Public and indexable. Both pages read only the sample's
+  files, the sign-in switch, `PUBLIC_BASE_URL` and (`/how-it-works`'s first-episode sentence)
+  `FIRST_EPISODE_JOBS`, all config: never the database or listener data (EI-5). The
+  public header has a short nav (How it works; Sign in only with sign-in on) and the footer links
+  How it works, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
+  listen.
+  - **Sharing.** Both pages carry Open Graph and Twitter tags. `og:url` and the `og:image` tags are
+    absolute, so they need `PUBLIC_BASE_URL`; unset, they are left out and the pages still render.
+    The image is `static/og/earbrief-og.png` (1200x630), made from `static/og/earbrief-og.svg`; remake
+    it with headless Chrome (the command is in the SVG's metadata):
+
+    ```sh
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
+        --hide-scrollbars --window-size=1200,630 \
+        --screenshot=src/earbrief/web/static/og/earbrief-og.png \
+        file://$PWD/src/earbrief/web/static/og/earbrief-og.svg
+    ```
+
+    Lighthouse is not in the repo: tests hold page weight (under 40 KB), `preload="none"`, no
+    external request and labelled controls; the mobile score is checked on production after merge.
+  `uv run pytest tests/test_public_site.py tests/test_web.py -k "public or demo or home or how_it_works"`
   - **Installing the sample.** Listen to the episode first, because what is
     spoken cannot be removed, though a whole segment can be. Then run:
 

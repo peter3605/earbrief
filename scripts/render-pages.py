@@ -220,6 +220,7 @@ def render(out: Path) -> list[Path]:
             mine = {SESSION_COOKIE: seeded["session"]}
             pages = {
                 "index": ("GET", "/", {}),
+                "how_it_works": ("GET", "/how-it-works", {}),
                 "privacy": ("GET", "/privacy", {}),
                 "terms": ("GET", "/terms", {}),
                 "signin": ("GET", "/signin", {}),

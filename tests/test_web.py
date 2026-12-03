@@ -492,7 +492,7 @@ def every_secret_config(tmp_path: Path) -> WebConfig:
     )
 
 
-def test_the_demo_page_is_public_and_has_the_player_diagram_and_how_it_works(
+def test_the_home_page_is_public_and_has_the_player_and_the_trust_points(
     client: TestClient,
 ) -> None:
     response = client.get("/")
@@ -502,13 +502,24 @@ def test_the_demo_page_is_public_and_has_the_player_diagram_and_how_it_works(
     page = response.text
     sample = samples.load()
     assert sample is not None
-    assert f'<audio id="sample" controls preload="metadata" src="{sample.audio_path}">' in page
-    assert 'id="architecture-heading"' in page
-    assert '<svg class="diagram"' in page
-    assert 'id="how-heading"' in page
+    assert f'<audio id="sample" controls preload="none" src="{sample.audio_path}">' in page
+    assert 'id="trust-heading"' in page
     for chapter in sample.chapters:
         assert str(escape(chapter.title)) in page
     # Public: indexable, unlike every token page.
+    assert "noindex" not in page
+    assert "noindex" not in response.headers.get("x-robots-tag", "")
+
+
+def test_how_it_works_is_public_and_has_the_diagram_and_the_stages(client: TestClient) -> None:
+    response = client.get("/how-it-works")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    page = response.text
+    assert 'id="architecture-heading"' in page
+    assert '<svg class="diagram"' in page
+    assert 'id="how-heading"' in page
     assert "noindex" not in page
     assert "noindex" not in response.headers.get("x-robots-tag", "")
 
@@ -706,7 +717,8 @@ def test_a_token_with_percent_and_non_ascii_characters_round_trips(
 
 def test_the_demo_page_says_thumbs_are_the_signal_not_byte_ranges(client: TestClient) -> None:
     # EAR-25: podcast apps fetch the whole file, so ranges cannot show what was played.
-    page = client.get("/").text.lower()
+    # EAR-61: the write-up moved to /how-it-works.
+    page = client.get("/how-it-works").text.lower()
 
     assert "thumbs" in page
     assert "per episode" in page
@@ -721,7 +733,7 @@ def test_the_demo_pages_signal_step_names_thumbs_listen_and_episode_fetches_only
     # EAR-45: step 8 itself, not just somewhere on the page, says the signal is thumbs in /listen
     # and typed rules, and that fetches count per episode. Any wording that has byte ranges
     # showing playback again fails here.
-    page = client.get("/").text
+    page = client.get("/how-it-works").text
     start = page.lower().index("the signal.</strong>")
     step = page[page.rindex("<li>", 0, start) : page.index("</li>", start)].lower()
 
@@ -739,7 +751,7 @@ def test_the_demo_pages_signal_step_does_not_say_less_is_recorded_than_is(
 ) -> None:
     # EAR-45 review: listens.py writes a row for every audio request, so step 8 must say each
     # request is recorded, and must not claim it logs per-episode fetches "and nothing more".
-    page = client.get("/").text
+    page = client.get("/how-it-works").text
     start = page.lower().index("the signal.</strong>")
     raw = page[page.rindex("<li>", 0, start) : page.index("</li>", start)]
     step = " ".join(raw.lower().split())

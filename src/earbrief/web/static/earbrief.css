@@ -362,3 +362,11 @@ svg.chart .not-yet { fill: var(--none); }
 
 /* A hidden control stays hidden even where a class sets its display. */
 [hidden] { display: none !important; }
+
+/* ── Public site (EAR-61) ───────────────────────────────────────────────── */
+
+.page--index .hero__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; margin: 1.25rem 0 .5rem; }
+.page--index .hero__form .field { flex: 1 1 14rem; margin: 0; }
+.page--index ul.points { padding-left: 1.25rem; }
+.page--index ul.points li { margin: .75rem 0; }
+.page--index a.button { display: inline-block; text-decoration: none; }

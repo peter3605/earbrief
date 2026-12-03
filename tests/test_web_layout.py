@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
-INDEXABLE = {"index", "privacy", "terms"}
+INDEXABLE = {"index", "how_it_works", "privacy", "terms"}
 TABLE_PAGES = {"admin", "metrics", "setup"}
 XSS = "<script>alert(1)</script>"
 
@@ -129,6 +129,7 @@ def test_stylesheet_is_served_as_css():
 def test_every_page_renders(pages):
     expected = {
         "index",
+        "how_it_works",
         "privacy",
         "terms",
         "signin",
