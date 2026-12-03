@@ -1,0 +1,31 @@
+<!doctype html>
+{#- The one page shell (EAR-57, docs/specs/web-layout.md). Every page extends this, directly or
+    through _public.html. It sets no-referrer on every page because private URLs carry tokens
+    (EI-8), and noindex unless a page opts in. Nothing here reads listener data or request state. -#}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  {% block robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+  <title>{% block title %}earbrief{% endblock %}</title>
+  {% block head %}{% endblock %}
+  <link rel="stylesheet" href="/static/earbrief.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header__inner">
+      {% block wordmark %}<span class="wordmark">Earbrief</span>{% endblock %}
+      {% block nav %}{% endblock %}
+    </div>
+  </header>
+  <main id="main" class="page {% block page_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    {% include "_footer.html" %}
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

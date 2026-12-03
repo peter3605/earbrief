@@ -38,6 +38,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
 
+- [ ] EAR-57: on production, open `/`, `/feedback?t=…` and `/listen/<name>?t=…` from a phone in light and in dark mode. Nothing scrolls sideways, buttons are easy to tap, and the player still plays and its thumbs still work.
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).

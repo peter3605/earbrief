@@ -1,91 +1,46 @@
-<!doctype html>
 {#- The web player for one published episode (EAR-B12). Behind the feed token.
     Thumbs post to /listen/<id>/rate, which writes segment_ratings through the
     same function as POST /feedback/rate. The script only keeps playback going
     while a thumb is saved; without it every control still works as a form. -#}
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow">
-  <title>earbrief player</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #fbfaf7; --surface: #ffffff; --text: #1c1b19; --muted: #57554f;
-      --rule: #d6d2c8; --accent: #1d5a8c; --accent-soft: #e3edf6;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #141413; --surface: #1d1c1a; --text: #ecebe6; --muted: #aeaca5;
-        --rule: #3d3c38; --accent: #8cc2f0; --accent-soft: #1d2b38;
-      }
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .wrap { max-width: 40rem; margin: 0 auto; padding: 1.5rem 16px 3rem; }
-    h1 { font-size: 1.3rem; margin: 0 0 .25rem; }
-    a { color: var(--accent); }
-    a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-    .muted { color: var(--muted); }
-    audio { width: 100%; margin: 1rem 0 .5rem; }
-    .chapters { list-style: none; padding: 0; margin: .5rem 0 0; }
-    .chapters li { display: flex; align-items: center; gap: .5rem; border-top: 1px solid var(--rule); }
-    .chapters li.current { background: var(--accent-soft); }
-    .seek {
-      display: flex; gap: .75rem; flex: 1; min-width: 0;
-      padding: .6rem .25rem; border: 0; background: none;
-      color: var(--text); font: inherit; text-align: left; cursor: pointer;
-    }
-    .seek time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 2.75rem; }
-    .thumbs { display: flex; gap: .25rem; flex: none; }
-    .thumbs form { margin: 0; }
-    .thumbs button {
-      font: inherit; padding: .2rem .55rem; cursor: pointer;
-      border: 1px solid var(--rule); border-radius: .4rem; background: var(--surface); color: var(--text);
-    }
-    .thumbs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
-    .status { min-height: 1.5rem; font-size: .95rem; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h1>{{ title }}</h1>
-    <p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
+{% extends "base.html" %}
+{% block title %}earbrief player{% endblock %}
+{% block page_class %}page--player{% endblock %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  <p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
 
-    <audio id="player" controls preload="metadata" src="{{ audio_src }}">
-      Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
-    </audio>
-    <p class="status muted" id="status" role="status"></p>
+  <audio id="player" controls preload="metadata" src="{{ audio_src }}">
+    Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
+  </audio>
+  <p class="player-status muted" id="status" role="status"></p>
 
-    {% if chapters %}
-      <ol class="chapters" aria-label="Chapters">
-        {% for chapter in chapters %}
-          <li data-start="{{ chapter.start_s }}" data-end="{{ chapter.end_s }}"
-              {% if chapter.segment_id %}id="chapter-{{ chapter.segment_id }}"{% endif %}>
-            <button type="button" class="seek" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button>
-            {% if chapter.segment_id %}
-              <div class="thumbs">
-                {% for value, label in [(1, "👍"), (-1, "👎")] %}
-                  <form method="post" action="{{ rate_url }}">
-                    <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
-                    <input type="hidden" name="rating" value="{{ value }}">
-                    <button type="submit" data-rating="{{ value }}"
-                            aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}: {{ chapter.title }}"
-                            aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
-                  </form>
-                {% endfor %}
-              </div>
-            {% endif %}
-          </li>
-        {% endfor %}
-      </ol>
-    {% else %}
-      <p class="muted">This episode has no chapters.</p>
-    {% endif %}
-  </div>
-
+  {% if chapters %}
+    <ol class="chapters" aria-label="Chapters">
+      {% for chapter in chapters %}
+        <li data-start="{{ chapter.start_s }}" data-end="{{ chapter.end_s }}"
+            {% if chapter.segment_id %}id="chapter-{{ chapter.segment_id }}"{% endif %}>
+          <button type="button" class="seek" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button>
+          {% if chapter.segment_id %}
+            <div class="thumbs">
+              {% for value, label in [(1, "👍"), (-1, "👎")] %}
+                <form method="post" action="{{ rate_url }}">
+                  <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
+                  <input type="hidden" name="rating" value="{{ value }}">
+                  <button type="submit" data-rating="{{ value }}"
+                          aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}: {{ chapter.title }}"
+                          aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
+                </form>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="muted">This episode has no chapters.</p>
+  {% endif %}
+{% endblock %}
+{% block scripts %}
   <script>
     (function () {
       var audio = document.getElementById("player");
@@ -133,6 +88,4 @@
       });
     })();
   </script>
-  {% include "_footer.html" %}
-</body>
-</html>
+{% endblock %}

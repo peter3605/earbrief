@@ -895,6 +895,15 @@ SETUP_MESSAGES = {
 }
 
 
+def arm_signal(arm: dict) -> str:
+    """What an arm has learned, in plain words: the thumbs it has had, or that it has none yet."""
+    trials = arm["trials"]
+    if not trials:
+        return "no signal yet"
+    liked = max(0, min(trials, round(arm["alpha"] - profiles.PRIORS[arm["prior"]].alpha)))
+    return f"liked {liked} of {trials} {'time' if trials == 1 else 'times'}"
+
+
 def setup_context(conn: Connection, config: WebConfig, token: str, message: str | None) -> dict:
     want, dont_want = profiles.default_answers(config.interests_path)
     return {
@@ -902,7 +911,7 @@ def setup_context(conn: Connection, config: WebConfig, token: str, message: str 
         "want": want,
         "dont_want": dont_want,
         "profile": profiles.load(conn),
-        "arms": profiles.arms(conn),
+        "arms": [{**arm, "signal": arm_signal(arm)} for arm in profiles.arms(conn)],
         "message": SETUP_MESSAGES.get(message or ""),
     }
 

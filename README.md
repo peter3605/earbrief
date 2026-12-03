@@ -747,6 +747,19 @@ uv run pytest tests/test_web.py
   grace period links with itself. The feed is built per request, so past
   episodes get the links too.
   `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
+- **Pages and the stylesheet.** Every page extends `templates/base.html` (the
+  header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
+  the viewport meta and `no-referrer`) and links the one stylesheet,
+  `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
+  tables in `.table-wrap`). Pages are `noindex` unless they override the `robots`
+  block (`/`, `/privacy`, `/terms`). No template has a `<style>` element or a
+  `style=` attribute. `tests/test_web_layout.py` renders every page and checks
+  the structure (one h1, labels, button and link text, `alt`, wrapped tables),
+  escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
+  `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
+  data (rolled back, loop database only) plus `static/earbrief.css`, for
+  screenshots and axe.
+  `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
 - **The token is the only access control.** A missing or wrong token gets 404,
   the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
   the app serves no feed at all.

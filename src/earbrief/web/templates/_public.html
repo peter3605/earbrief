@@ -1,0 +1,6 @@
+{#- The thin layout for public pages: the base shell, with the wordmark linking home. Private pages
+    (feed token, admin token, session) extend base.html directly and show a plain wordmark, as
+    they have no reason to link home. Every page sends no-referrer, which is what keeps a token
+    out of any Referer. -#}
+{% extends "base.html" %}
+{% block wordmark %}<a class="wordmark" href="/">Earbrief</a>{% endblock %}

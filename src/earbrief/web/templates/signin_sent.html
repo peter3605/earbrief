@@ -1,7 +1,7 @@
-{% extends "_account_base.html" %}
+{% extends "_public.html" %}
 {% block title %}Check your email{% endblock %}
-{% block body %}
+{% block content %}
   <h1>Check your email</h1>
-  <p>If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>
+  <p class="notice notice--ok" role="status">If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>
   <p class="muted"><a href="/signin">Back</a></p>
 {% endblock %}

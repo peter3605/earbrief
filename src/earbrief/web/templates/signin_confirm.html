@@ -1,9 +1,9 @@
-{% extends "_account_base.html" %}
+{% extends "_public.html" %}
 {% block title %}Confirm sign-in{% endblock %}
-{% block body %}
+{% block content %}
   <h1>Confirm sign-in</h1>
   <form method="post" action="/signin/confirm">
     <input type="hidden" name="t" value="{{ token }}">
-    <button type="submit">Sign in to earbrief</button>
+    <button type="submit" class="button--primary">Sign in to earbrief</button>
   </form>
 {% endblock %}

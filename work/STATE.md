@@ -47,8 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-02 (third run): EAR-51, EAR-54, EAR-55 and EAR-56 are done (committed below). Next: EAR-57
-(the web app's shared layout and design system), then Phase B in table order. Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56 and EAR-57 are done. **EAR-58 is next.** Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -106,4 +105,4 @@ snapshot is in `var/snapshots/`.
   - EAR-59's jobs call `guards.global_cap_reached`.
   - EAR-60 must extend `global_spent_cents` with `retired_spend` for the date (DESIGN §18.9).
   - Optional: the comment at `run.py:389-390` could mention the concurrency-above-1 rule.
-
+- EAR-57 done: `base.html` and `static/earbrief.css` (no framework, no fonts, no HTMX: decision 0009); every page extends base, with no inline CSS; `noindex` by default, and `no-referrer` everywhere; `/setup` in plain words with a "Model detail" disclosure; the structure and contrast tests and the probes; `scripts/render-pages.py`. Two fix rounds. Round 1: the disclosure triangle, `overflow-wrap`, tightened label checks and small tidy-ups. Round 2: put back `.status` and `table { overflow-wrap: normal }`. Screenshots and axe are in `docs/screens/EAR-57/`. Carry into EAR-58: give each `.table-wrap` `tabindex="0"`, `role="region"` and an `aria-label` (axe scrollable-region-focusable). Needs Peter: a follow-up story for the metrics page's accessibility (chart fills, svg names, empty th). Reviewer notes: `/setup` still says "Exploration priors" and "graduated", which EAR-60 could reword; the spec's contrast list could name `--control` on `--bg`.

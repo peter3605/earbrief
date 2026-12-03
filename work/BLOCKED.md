@@ -5,6 +5,16 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-57: a follow-up story for the metrics page's accessibility (2026-12-03)
+The axe run and the reviewer found three problems on admin pages that were there before EAR-57 and
+are outside its brief (`docs/screens/EAR-57/README.md`):
+- the light-mode chart fills on `/admin/metrics` are under 3:1;
+- the 8 chart `<svg role="img">` have no accessible name;
+- the action column on the `/admin` waitlist table has an empty `<th>`.
+Each chart already has a text legend and a table of the same numbers. Please groom one small story
+for this; the loop has not created it. (The new keyboard-scroll problem on `.table-wrap` is carried
+into EAR-58's brief.)
+
 ### EAR-39: a test that cannot fail (2026-12-01)
 `tests/test_candidates.py::test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap`
 passes even against broken code (only two Formula 1 stories picked against a cap of three). The tester
