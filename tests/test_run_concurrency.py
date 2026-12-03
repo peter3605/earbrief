@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOPIC = "secret-topic-ear56"
 WIPED = (
     "sources, normalize_cache, episodes, daily_spend, preferences, profile, bandit_arms, "
-    "feed_tokens, pipeline_runs, global_cap_alerts"
+    "feed_tokens, pipeline_runs, global_cap_alerts, jobs, morning_runs"
 )
 
 

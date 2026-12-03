@@ -47,7 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57 and EAR-58 are done. **EAR-59 is next.** Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58 and EAR-59 are done. **EAR-60 is next.** Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -119,4 +119,15 @@ Carry into EAR-59: a lock so a double-tapped "Continue" cannot seed twice or mak
 onboarding's model calls are outside the daily spend cap (`guards.global_cap_reached`); the
 subscribe-page "first episode tomorrow" line. Carry into EAR-60: delete `listener_topics` before
 the listener; link the new-feed-link form from the account page and hide it when the feed is off.
+
+### EAR-59 (2026-12-03): first-episode jobs
+Built to `docs/specs/first-episode-jobs.md` (decision 0011): migration 0026 (`jobs`, `morning_runs`),
+`src/earbrief/jobs.py` (`python -m earbrief.jobs run-next`, one job a tick, quiet window 04:45 ET
+until the morning run finishes or 08:00, try-lock, 15-minute deadline, no retries), the morning run's
+`EPISODE_BUILD_LOCK` (waits up to 20 min, then runs with an alert) and marker, `check_published`
+leaving out late joiners, the double-submit guard, `GET /onboarding/first-episode` and polling, and
+the `jobs` compose service. Off until Peter applies `docs/checklists/apps-infra/EAR-59.md` and sets
+`FIRST_EPISODE_JOBS: "1"` on web. Review round 1 PASS with two should-fix items plus timeout spend;
+fix round 1 done; tester PASS (1743 passed, `== all checks passed`); review round 2 PASS. Needs Peter:
+one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` rows before the listener.
 

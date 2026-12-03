@@ -14,7 +14,8 @@
   set; off, ``/signin`` says so and the rest are 404. The logic is in
   :mod:`earbrief.accounts`; the session cookie is read by one dependency,
   :func:`current_user`. No existing route accepts the cookie.
-- ``GET/POST /onboarding/topics``, ``/onboarding/about``, ``GET /onboarding/subscribe`` and
+- ``GET/POST /onboarding/topics``, ``/onboarding/about``, ``GET /onboarding/subscribe``,
+  ``GET /onboarding/first-episode`` (the first-episode job's progress, JSON, EAR-59) and
   ``POST /onboarding/feed-link`` — onboarding for an unstarted listener (EAR-58,
   ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`.
 - ``GET /healthz`` — for the deploy target to probe.
@@ -152,6 +153,7 @@ from earbrief import (
     accounts,
     email_in,
     feed_tokens,
+    jobs,
     listens,
     mailer,
     metrics,
@@ -258,6 +260,9 @@ class WebConfig:
     mailer: Mailer | None = None
     #: The most active listeners plus live invites (EAR-55). 0 invites no one.
     max_active_listeners: int = DEFAULT_MAX_ACTIVE
+    #: Finishing onboarding queues a first-episode job (EAR-59). Off until the timer that
+    #: runs the jobs exists (``FIRST_EPISODE_JOBS=1``).
+    first_episode_jobs: bool = False
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -276,6 +281,7 @@ class WebConfig:
             legal_contact_email=os.environ.get("LEGAL_CONTACT_EMAIL") or None,
             mailer=mailer.from_env(),
             max_active_listeners=_max_active_from_env(),
+            first_episode_jobs=os.environ.get("FIRST_EPISODE_JOBS", "").strip() == "1",
         )
 
     @property
@@ -1223,9 +1229,11 @@ def create_app(
         return response
 
     def subscribe_page(
-        request: Request, user: accounts.SessionUser, token: str | None
+        request: Request, user: accounts.SessionUser, conn: Connection, token: str | None
     ) -> HTMLResponse:
         """Step 3. ``token`` is the raw token just issued, or None for the page without a URL."""
+        assert user.listener_id is not None
+        state = jobs.first_episode_state(conn, user.listener_id)
         feed_url = config.absolute("/feed.xml?t=" + token) if token and config.serves_feed else None
         return onboarding_page(
             request,
@@ -1234,6 +1242,8 @@ def create_app(
             feed_url=feed_url,
             app_links=onboarding.app_links(feed_url) if feed_url else [],
             started_only=token is None,
+            first_state=state,
+            first_message=jobs.MESSAGES[state],
         )
 
     def topics_page(
@@ -1374,7 +1384,9 @@ def create_app(
             shows,
         )
         token = onboarding.complete(conn, listener_id, text_raw, result, now=now)
-        return subscribe_page(request, user, token)
+        if config.first_episode_jobs:
+            jobs.enqueue_first_episode(conn, listener_id, now=now)
+        return subscribe_page(request, user, conn, token)
 
     @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
     def onboarding_subscribe(request: Request, conn: Tx, user: CurrentUser) -> Response:
@@ -1382,7 +1394,24 @@ def create_app(
             return not_found(request)
         if not onboarding.is_started(conn, user.listener_id):
             return redirect_to(request, user, "/onboarding/topics")
-        return subscribe_page(request, user, None)
+        return subscribe_page(request, user, conn, None)
+
+    @app.get("/onboarding/first-episode", include_in_schema=False, dependencies=signin_guard)
+    def onboarding_first_episode(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        """The session user's own first-episode state, for the subscribe page's polling script.
+
+        No token, URL or email in it (EI-4, EI-8).
+        """
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        state = jobs.first_episode_state(conn, user.listener_id)
+        response = JSONResponse(
+            {"state": state, "message": jobs.MESSAGES[state]},
+            headers={"Cache-Control": "no-store"},
+        )
+        if user.renewed:
+            _set_session_cookie(response, request.cookies[SESSION_COOKIE])
+        return response
 
     @app.post("/onboarding/feed-link", include_in_schema=False, dependencies=signin_guard)
     def onboarding_feed_link(request: Request, conn: Tx, user: CurrentUser, now: Now) -> Response:
@@ -1390,7 +1419,8 @@ def create_app(
             return not_found(request)
         if not onboarding.is_started(conn, user.listener_id):
             return redirect_to(request, user, "/onboarding/topics")
-        return subscribe_page(request, user, onboarding.finish(conn, user.listener_id, now=now))
+        token = onboarding.finish(conn, user.listener_id, now=now)
+        return subscribe_page(request, user, conn, token)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

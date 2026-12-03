@@ -78,7 +78,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | done |
 | EAR-57 | Build the web app's shared layout and design system | EAR-46 | done |
 | EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | done |
-| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | todo |
+| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | done |
 | EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | todo |
 | EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | todo |
 | EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |

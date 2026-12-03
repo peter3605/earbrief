@@ -172,7 +172,17 @@ def complete(
 
     The ``/setup`` rule: no result (a failed parse) keeps the text with no rules; a parse with a
     failed embed keeps the rules with no seed. A model failure never stops onboarding.
+
+    The listener's row is locked first: a double submit waits for the first request to commit,
+    then finds the listener started, stores no second setup row and does not seed again. It still
+    returns a working token (EAR-59).
     """
+    already = conn.execute(
+        text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
+        {"l": listener_id},
+    ).scalar()
+    if already:
+        return finish(conn, listener_id, now=now)
     if result is None:
         preferences.store(conn, text_raw, [], episode_id=None, setup=True, listener_id=listener_id)
     else:

@@ -42,6 +42,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
 - [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
 - [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
+- [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing.
+- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your feed" and the episode appears in a real podcast app within about five minutes.
+- [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
 
 ## Later (needs days of data)
 

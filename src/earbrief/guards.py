@@ -100,6 +100,14 @@ _EPISODE_STATUS = text("""
     SELECT status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
 
+# True for a listener who started after that date's morning run did: they were not in it, and
+# their first episode is the first-episode job's (EAR-59). No marker row: not late, as before.
+_JOINED_AFTER_RUN = text("""
+    SELECT l.started_at > m.started_at
+    FROM listeners l JOIN morning_runs m ON m.episode_date = :date
+    WHERE l.id = :listener
+""")
+
 
 class SpendCapExceededError(RuntimeError):
     """The next paid stage would take the day over its cap."""
@@ -322,10 +330,15 @@ async def check_published(
 ) -> bool:
     """Alert unless every listener's ``episode_date`` episode is published.
 
-    One alert names every listener still without one. True when it was sent.
+    One alert names every listener still without one. True when it was sent. A listener who
+    started after that day's morning run began is left out: their episode is the job's (EAR-59).
     """
     missing = []
     for listener in all_listeners(conn):
+        if conn.execute(
+            _JOINED_AFTER_RUN, {"listener": listener.id, "date": episode_date}
+        ).scalar():
+            continue
         status = conn.execute(
             _EPISODE_STATUS, {"listener": listener.id, "date": episode_date}
         ).scalar()

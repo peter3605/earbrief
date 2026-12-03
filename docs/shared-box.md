@@ -11,6 +11,7 @@ infrastructure side is apps-infra's README, "earbrief".
 | web | container `earbrief-api` (compose project `earbrief-box`, service `web`) | the feed, the audio, admin and feedback pages. Behind the shared Caddy at https://earbrief.peterho.dev, reached over the `edge` network. 160m memory cap. |
 | worker | `docker compose run` of service `worker`, from `earbrief-run.timer` at 05:00 America/New_York | the daily run. Its last line is `status=published` or `status=failed stage=<stage>`. 384m cap. |
 | check | service `check`, from `earbrief-check.timer` at 06:00 America/New_York | one ntfy push unless today's episode is published |
+| jobs | service `jobs`, from `earbrief-first-episodes.timer` every minute (apps-infra, `docs/checklists/apps-infra/EAR-59.md`) | `python -m earbrief.jobs run-next`: builds at most one queued first-episode job and exits, doing nothing with none queued. 384m cap. |
 | audio | `/opt/earbrief/audio` on the host, owned by uid 10001 | mounted read-write into the worker and read-only into web at `/data/audio`. `earbrief-audio-sync.timer` copies `episodes/*.mp3` to `s3://earbrief-audio-426433020884/episodes/` hourly. |
 | database | RDS `shared-postgres`, database and login `earbrief` | pgvector, created once by the master user |
 | secrets | SSM `/earbrief/<NAME>` | rendered into `/opt/earbrief/.env` (mode 600) on every deploy |
@@ -193,6 +194,22 @@ systemctl list-timers 'earbrief-*' --all
 systemctl start earbrief-job@run                    # (re)run today now; resumes where it stopped
 sudo -u earbrief docker compose -f /opt/earbrief/docker-compose.box.yml logs --tail=50 web   # no cd: ssm-user cannot enter /opt/earbrief
 ```
+
+First-episode jobs (EAR-59). The timer runs one a minute and the web service queues them only
+with `FIRST_EPISODE_JOBS=1`. To read a job and run one by hand:
+
+```sh
+journalctl -u earbrief-job@first-episodes -n 30 --no-pager   # "jobs: nothing queued" is normal
+sudo -u earbrief docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run --rm jobs
+```
+
+A job's `status` is `queued`, `running`, `published`, `failed` or `skipped`, and `outcome`
+names the failed stage, `timeout`, `stale`, `global_spend_cap` or `already_published`
+(`select id, listener_id, status, outcome, episode_date from jobs order by id desc` in psql).
+A failed job is not retried: the listener's episode comes with the next morning run. A run
+printed `another episode build holds the lock` while the morning run is going: it tries again
+next minute. After a morning run, check `morning_runs` has `finished_at` for the date, and that
+the run's journal has no "did not get the episode-build lock" warning.
 
 From the laptop: `aws s3 ls s3://earbrief-audio-426433020884/episodes/`.
 

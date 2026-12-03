@@ -23,3 +23,15 @@
     <p class="field__hint">Every field on this page may be left empty.</p>
   </form>
 {% endblock %}
+{% block scripts %}
+  <script>
+    (function () {
+      var form = document.querySelector('form[action="/onboarding/about"]');
+      if (!form) return;
+      form.addEventListener("submit", function () {
+        var button = form.querySelector('button[type="submit"]');
+        if (button) setTimeout(function () { button.disabled = true; }, 0);
+      });
+    })();
+  </script>
+{% endblock %}

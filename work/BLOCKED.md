@@ -125,6 +125,22 @@ dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out
 Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
 later, a story could look for a dated F1 feed. No action needed now.
 
+### EAR-59: one test expectation narrowed by a fix (2026-12-03)
+`test_the_runner_prints_no_secret` asserted the job's output never named the listener. Review fix 1
+made a job's run line and failure alert name the listener (`[late]`, as the multi-listener morning
+run does), so that assertion was replaced by "no `@` and no `/feed.xml`"; the feed-token assertion is
+kept. The tester added `test_a_real_accounts_job_names_it_only_by_its_listener_label_everywhere`
+(a real invited account: stdout, stderr, the log and the ntfy request show `listener-<id>` and never
+the token, email, `@` or feed URL). Tester and reviewer judge coverage stronger than before. I
+committed it under EAR-59; please confirm the narrowed assertion is acceptable.
+
+### EAR-59 follow-ups, not urgent (2026-12-03)
+- An unexpected error inside a job (not a timeout, not a stage failure) still loses the spend of the
+  stage in flight; the timeout path accounts for it. A small follow-up story could share that path.
+- `_account_for_timeout` writes `daily_spend` as an absolute value; a concurrent writer for the same
+  listener and date would be overwritten. Only possible if the morning run went ahead without the
+  lock (it waits 20 min; a job stops at 15).
+
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
 - Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.

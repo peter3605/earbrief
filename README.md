@@ -65,6 +65,42 @@ already published is not stopped. A cap check that fails is logged and ignored.
 Unset means no global cap and nothing is written for it.
 `uv run pytest tests/test_run_concurrency.py` covers it.
 
+**The build lock and the marker** (EAR-59, `src/earbrief/jobs.py`). The run holds one
+Postgres session-level advisory lock, `EPISODE_BUILD_LOCK`, on a connection of its own
+from before sessionize until it ends, so a first-episode job (below) never builds at the
+same time. It waits up to 20 minutes for it; past that it logs, sends one ntfy alert
+("earbrief: morning run did not get the build lock") and runs anyway, because the
+primary's episode matters more (`(listener_id, episode_date)` still allows only one
+episode). `--dry-run` takes no lock. The run also keeps `morning_runs`: `started_at`,
+`stories_built_at` (the first time the day's stories exist) and `finished_at` (written
+even when the run fails). Every marker write is best effort: a failure is logged and the
+run goes on. `uv run pytest tests/test_jobs.py` covers it.
+
+**First-episode jobs.** With `FIRST_EPISODE_JOBS=1` on the web service, finishing
+onboarding queues one `first_episode` job per account (`jobs` table, unique per listener
+and kind). `python -m earbrief.jobs run-next` (compose service `jobs`, started once a
+minute by `earbrief-first-episodes.timer`) handles at most one job and exits. It does
+nothing from 04:45 ET until today's morning run has finished (or until 08:00), takes the
+lock without waiting, dates the job by the latest day whose stories are built
+(`morning_runs.stories_built_at`, else the latest run that reached `cluster`), and runs
+that one listener through the morning run's own path with `shared=False`: no ingest,
+normalize or cluster. It stops 15 minutes after it starts, at a checkpoint, so nothing
+half-built is published. A job's status is one of:
+
+| Status | Meaning (`outcome`) |
+|---|---|
+| `queued` | waiting for its turn |
+| `running` | building; `stale` marks a job whose process died (over 20 minutes) |
+| `published` | the episode is in the feed (`already_published`: it already was) |
+| `failed` | the failed stage, `timeout`, `stale` or `error`; never retried |
+| `skipped` | `global_spend_cap`; never retried |
+
+A failed or skipped listener gets their episode from the next morning run. Read them with
+`SELECT id, listener_id, status, outcome, episode_date FROM jobs ORDER BY id DESC;`.
+Run one by hand on the box (see `docs/shared-box.md`) with
+`docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run --rm jobs`.
+The 06:00 check leaves out a listener who started after that morning's run began.
+
 ### Design decisions
 
 - **Grounding before voicing.** The model writes the script, but plain code
@@ -993,6 +1029,12 @@ uv run pytest tests/test_web.py
     `feed_tokens.GRACE`). Chosen topics are stored in `listener_topics`; the ranking does not
     read them yet. Every route is a 404 without a session or without a listener, and a started
     user is sent to `/account` from steps 1 and 2.
+    Finishing is safe to submit twice (the listener row is locked, one setup row, one job) and
+    the button disables on submit. With `FIRST_EPISODE_JOBS=1` it queues the first-episode job
+    (above); the subscribe page shows its state in a `role="status"` notice and polls
+    `GET /onboarding/first-episode` (JSON `state` and `message`, `no-store`, the session user's
+    own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
+    JavaScript. `uv run pytest tests/test_jobs.py` covers it.
 
   `uv run pytest tests/test_onboarding.py tests/test_web_layout.py`
 
@@ -1042,6 +1084,7 @@ and 2 when `NTFY_TOPIC` is unset.
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
 | `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. Not set on the box until EAR-47 measures |
+| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |

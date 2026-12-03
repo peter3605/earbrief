@@ -15,9 +15,10 @@
 # contract.
 #
 # The daily run is not started from here. apps-infra installs the systemd
-# timers (earbrief-run, earbrief-check, earbrief-audio-sync) that call
-# `docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run
-# --rm worker|check` as the earbrief user.
+# timers (earbrief-run, earbrief-check, earbrief-audio-sync,
+# earbrief-first-episodes) that call `docker compose -f
+# /opt/earbrief/docker-compose.box.yml --profile jobs run --rm
+# worker|check|jobs` as the earbrief user.
 #
 # Its own project name, so a laptop running this file never adopts the dev
 # stack (docker-compose.yml, project `earbrief`).
@@ -137,6 +138,20 @@ services:
     command: ["python", "-m", "earbrief.guards", "check-published"]
     restart: "no"
     mem_limit: 160m
+
+  # The first-episode runner (earbrief-first-episodes.timer, every minute, EAR-59): builds
+  # at most one queued first-episode job and exits. Does nothing with no jobs.
+  # FIRST_EPISODE_JOBS is a web setting and is deliberately not set here.
+  jobs:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["python", "-m", "earbrief.jobs", "run-next"]
+    environment:
+      <<: *settings
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    mem_limit: 384m
 
   # One-shot jobs on the new image, before web is replaced: `alembic upgrade
   # head` (the default command), then `worker --dry-run`. deploy-box.sh runs

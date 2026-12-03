@@ -34,6 +34,11 @@ the next. The exit status is 1 if any listener's episode failed, and the
 outcome line names the first failure (with ``listener=<name>`` when it is not
 the primary listener's).
 
+**First-episode jobs** (EAR-59, ``docs/specs/first-episode-jobs.md``). The run holds the
+episode-build lock from :mod:`earbrief.jobs` for its whole length (waiting up to 20 minutes for
+a job, then running anyway with an alert) and records when it started, built the stories and
+finished in ``morning_runs``, which the job runner reads.
+
 Every run that reaches the database, published or failed, also leaves one
 ``pipeline_runs`` row per listener with its per-stage timings, usage and cost
 (:mod:`earbrief.runs`), which ``/admin/metrics`` charts.
@@ -49,7 +54,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,11 +64,12 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
-from earbrief import llm, normalize, profile, runs, script, sessionize, tts
+from earbrief import jobs, llm, normalize, profile, runs, script, sessionize, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import (
     GLOBAL_CAP_STAGE,
     SPEND_CAP_STAGE,
+    SpendConfig,
     alert_best_effort,
     global_cap_reached,
     global_spent_cents,
@@ -365,6 +371,38 @@ async def _main(episode_date: dt.date) -> int:
 
     config = PipelineConfig.from_env()
     engine = create_engine(database_url(), poolclass=NullPool)
+    # A first-episode job may be building: wait for it (up to 20 minutes), then run anyway with
+    # an alert. The primary's episode matters more than an overlap (EAR-59, EI-11).
+    lock = jobs.acquire_waiting(engine)
+    try:
+        if lock is None:
+            await _alert_no_lock()
+        jobs.mark_started(engine, episode_date)
+        try:
+            return await _run_morning(engine, ready, config, episode_date)
+        finally:
+            jobs.mark_finished(engine, episode_date)
+    finally:
+        jobs.release(lock)
+        engine.dispose()
+
+
+async def _alert_no_lock() -> None:
+    try:
+        async with new_client() as http:
+            await alert_best_effort(
+                http,
+                "The morning run could not take the episode-build lock (a first-episode job "
+                "may still be building); it ran without it.",
+                title=jobs.LOCK_ALERT_TITLE,
+            )
+    except Exception as exc:  # no alert failure is worth the morning's episode
+        log.error("lock alert not sent: %s", type(exc).__name__)
+
+
+async def _run_morning(
+    engine: Engine, ready: Preflight, config: PipelineConfig, episode_date: dt.date
+) -> int:
     before_ms: dict[str, int] = {}
     clock = time.monotonic()
     sessionize_best_effort(engine)
@@ -389,12 +427,16 @@ async def _main(episode_date: dt.date) -> int:
                 # Each listener's run builds the day's stories until one has: a run
                 # that resumes past them, or finds its episode published, skips them.
                 shared_done = False
+                built_marked = False
                 # The primary first and alone; then one at a time while the shared
                 # stages are not built (concurrent runs would race on them).
                 while pending and not (shared_done and limits.concurrency > 1):
                     listener = pending.pop(0)
                     result, stage = await flow.run_one(conn, listener, shared=not shared_done)
                     stages[listener.id] = stage
+                    if not built_marked and _built_stories(result):
+                        built_marked = True
+                        jobs.mark_stories_built(engine, episode_date)
                     if limits.concurrency > 1:
                         shared_done = shared_done or _built_stories(result)
                     else:
@@ -408,8 +450,6 @@ async def _main(episode_date: dt.date) -> int:
         print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
         print(outcome("database"), file=sys.stderr)
         return 1
-    finally:
-        engine.dispose()
     # The first failure in listener order, not in finishing order: its stage, and the
     # listener's name unless primary.
     for listener in listeners:
@@ -555,29 +595,49 @@ class _Morning:
         """One alert per episode date, kept in ``global_cap_alerts`` (best effort)."""
         if not self.skipped:
             return
-        cap = self.limits.global_cap_cents
-        try:
-            with self.engine.begin() as conn:
-                sent = conn.execute(
-                    text("""
-                        INSERT INTO global_cap_alerts (episode_date) VALUES (:date)
-                        ON CONFLICT DO NOTHING RETURNING episode_date
-                    """),
-                    {"date": self.episode_date},
-                ).first()
-                spent = global_spent_cents(
-                    conn, episode_date=self.episode_date, config=self.config.spend
-                )
-            if sent is None:
-                return
-            await alert_best_effort(
-                self.http,
-                f"{self.episode_date}: the day has spent {spent:.1f} of {cap} cents. "
-                f"{len(self.skipped)} listener(s) got no episode this run.",
-                title=GLOBAL_CAP_ALERT_TITLE,
-            )
-        except Exception as exc:  # no alert failure is worth the run's exit status
-            log.error("global spend cap alert not sent: %s", type(exc).__name__)
+        await alert_global_cap_once(
+            self.engine,
+            self.http,
+            episode_date=self.episode_date,
+            spend=self.config.spend,
+            cap_cents=self.limits.global_cap_cents,
+            skipped=len(self.skipped),
+        )
+
+
+async def alert_global_cap_once(
+    engine: Engine,
+    http: httpx.AsyncClient,
+    *,
+    episode_date: dt.date,
+    spend: SpendConfig,
+    cap_cents: int | None,
+    skipped: int,
+) -> None:
+    """One alert per episode date, kept in ``global_cap_alerts`` (best effort).
+
+    Shared by the morning run and the first-episode jobs, so a day that both skip still alerts once.
+    """
+    try:
+        with engine.begin() as conn:
+            sent = conn.execute(
+                text("""
+                    INSERT INTO global_cap_alerts (episode_date) VALUES (:date)
+                    ON CONFLICT DO NOTHING RETURNING episode_date
+                """),
+                {"date": episode_date},
+            ).first()
+            spent = global_spent_cents(conn, episode_date=episode_date, config=spend)
+        if sent is None:
+            return
+        await alert_best_effort(
+            http,
+            f"{episode_date}: the day has spent {spent:.1f} of {cap_cents} cents. "
+            f"{skipped} listener(s) got no episode this run.",
+            title=GLOBAL_CAP_ALERT_TITLE,
+        )
+    except Exception as exc:  # no alert failure is worth the run's exit status
+        log.error("global spend cap alert not sent: %s", type(exc).__name__)
 
 
 async def _run_listener(
@@ -592,12 +652,19 @@ async def _run_listener(
     shared: bool,
     labelled: bool,
     before_ms: dict[str, int],
+    checkpoint: Callable[[], None] | None = None,
+    tokens: llm.TokenBudget | None = None,
+    chars: tts.CharacterBudget | None = None,
 ) -> tuple[PipelineResult, str | None]:
-    """One listener's run: their result, and the stage that failed (None: published)."""
+    """One listener's run: their result, and the stage that failed (None: published).
+
+    ``checkpoint`` is what commits after each stage; a first-episode job passes one that also
+    enforces its deadline (EAR-59), and keeps the budgets so it can account for a run it stops.
+    """
     started_at = dt.datetime.now(dt.UTC)
     # Each listener's run has budgets of its own, as each has a spend cap of its own.
-    tokens = llm.TokenBudget.from_env()
-    chars = tts.CharacterBudget.from_env()
+    tokens = tokens or llm.TokenBudget.from_env()
+    chars = chars or tts.CharacterBudget.from_env()
     prefix = f"[{listener.name}] " if labelled else ""
 
     def run_row(result: PipelineResult, failed_stage: str | None) -> runs.RunRecord:
@@ -623,7 +690,7 @@ async def _run_listener(
             config=config,
             tokens=tokens,
             characters=chars,
-            checkpoint=conn.commit,
+            checkpoint=checkpoint or conn.commit,
             listener_id=listener.id,
             shared=shared,
             topics=ready.topics,
