@@ -259,3 +259,27 @@ Board: https://www.notion.so/42a074d920fe8121879ff31923ffb2a2 · Estimate XS · 
 **Done when:** tests/test_candidates.py no longer has test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap; test_a_capped_source_pick_displaced_by_exploration_is_not_selected_not_source_cap still covers the case; scripts/test.sh passes.
 
 **Notes and traps:** Peter approved deleting it on 2026-12-01.
+
+## EAR-61b: Make the public site's wording on trust and sources true on every path
+
+Board: https://www.notion.so/42c074d920fe816fa5f3e420c8f20fa5 · Estimate S · Seq 81.5 (added 2026-12-04)
+
+**Done when:** / and /how-it-works say that the news stories' names and numbers are checked against their sources; describe the traffic and weather segment as written by code from live NWS and DC road-closure data, not by a model; say what writes the script and what checks it in words that hold on every path (backfill calls, retries, the reframe call, a spent budget); name the NWS and DC GIS fetch alongside the allowlisted feeds; the claims tests check each of these, including any 'grounded', 'every' or 'one call' wording; scripts/test.sh passes.
+
+**Notes and traps:** Split from EAR-61 after its fix rounds ran out. Peter, 2026-12-04: do not ground the local segment's numbers; describe it accurately instead. Check every quantified claim against code that has a thin-day or fallback branch.
+
+## EAR-57b: Fix the admin pages' accessibility: chart contrast, chart names, the empty table header
+
+Board: https://www.notion.so/42c074d920fe81bab530c134d4bbf19f · Estimate XS · Seq 77.5 (added 2026-12-04)
+
+**Done when:** On /admin/metrics the light-mode chart fills reach 3:1 against their background; each chart <svg role="img"> has an accessible name; the /admin waitlist table's action column has a header (visually hidden if need be); the axe run in docs/screens shows none of the three; scripts/test.sh passes.
+
+**Notes and traps:** Found by EAR-57's axe run and reviewer; predates it. Each chart already has a text legend and a table of the same numbers.
+
+## EAR-59b: Account for the in-flight stage's spend when a first-episode job fails unexpectedly
+
+Board: https://www.notion.so/42c074d920fe8160b92bd8bb3293d086 · Estimate XS · Seq 79.5 (added 2026-12-04)
+
+**Done when:** A first-episode job that raises an unexpected error (not a timeout, not a stage failure) records the spend of the stage that was running, through the same path the timeout uses; a test raises mid-stage and finds that spend in daily_spend; scripts/test.sh passes.
+
+**Notes and traps:** From EAR-59's review. The absolute daily_spend write is accepted as is.

@@ -48,15 +48,9 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). EAR-B32a is done (6a3c203). EAR-B32b is done (EAR-B32 In Review). EAR-B26 is blocked (pyjwt not added), so B27 to B30 cannot start. **Run finished.** Next: B26, B27, B28, B29, B30. Build-governor
-refusals so far this run: 2 (the counter resets when a call goes through).
-
-Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
-resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
-rules: reports quote the suite's last line, and the orchestrator may make doc-only review fixes
-itself. The loop's settings moved to `.claude/settings.local.json` (untracked) so they never reach
-`main`. EAR-50b, EAR-62a, EAR-39b and EAR-B33 are on the board. EAR-44 stays blocked until a
-snapshot is in `var/snapshots/`.
+2026-12-04, between runs: Peter added `pyjwt[crypto]` (886276a) and answered every open entry in
+`work/BLOCKED.md`. Next run, in order: EAR-61b, EAR-57b, EAR-59b, then Phase C (EAR-B26 to B30);
+see PLAN.md, "Fourth run". New CLAUDE.md rule 13: no wait loops. EAR-44 stays blocked (no snapshot).
 
 ## Log
 

@@ -39,6 +39,16 @@ tests are still the implementer's.
 final `scripts/test.sh` run (`== all checks passed`, or the step that failed) is not DONE or PASS;
 send it back. In the first run one implementer reported a passing suite it had not run.
 
+**Fourth run (Peter's answers, 2026-12-04).** `pyjwt[crypto]` is in `pyproject.toml` (886276a), so
+EAR-B26 is unblocked. Order: EAR-61b, EAR-57b, EAR-59b, then Phase C (EAR-B26, B27, B28, B29, B30).
+- **EAR-61b:** describe the traffic and weather segment as written by code from live NWS and DC
+  road-closure data, not by a model, rather than grounding its numbers. Grounding is claimed for
+  the news stories only. Say what writes the script and what checks it, true on every path.
+- **iOS (B27 on):** the app lives in `ios/` in this repo, built with XcodeGen, tested by
+  `scripts/ios-test.sh` on a simulator, which the tester runs. Do not add an iOS job to CI: macOS
+  runners cost money on this private repo. Signing, devices, TestFlight and App Store work go in
+  `after-merge.md`.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -82,10 +92,12 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | done |
 | EAR-60b | Delete an account: every listener row, its audio, and retired spend (split from EAR-60) | EAR-60, EAR-59 | done |
 | EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | done |
-| EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | blocked |
+| EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | todo |
 | EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
+| EAR-57b | Fix the admin pages' accessibility: chart contrast, chart names, the empty table header (from EAR-57's review) | EAR-57 | todo |
+| EAR-59b | Account for the spend of the stage in flight when a first-episode job fails unexpectedly (from EAR-59's review) | EAR-59 | todo |
 
 ## Phase C: after the web launch work
 
@@ -95,7 +107,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 |---|---|---|---|
 | EAR-B32a | Deliver by time zone, part 1: each listener's time zone (schema, onboarding, account) | EAR-56 | done |
 | EAR-B32b | Deliver by time zone, part 2: the hourly tick, local episode dates and the per-listener check | EAR-B32a | done |
-| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | blocked |
+| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | todo |
 | EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
 | EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |

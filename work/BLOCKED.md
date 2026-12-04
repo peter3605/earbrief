@@ -15,6 +15,8 @@ Each chart already has a text legend and a table of the same numbers. Please gro
 for this; the loop has not created it. (The new keyboard-scroll problem on `.table-wrap` is carried
 into EAR-58's brief.)
 
+Answer (2026-12-04): groomed as EAR-57b and added to this run's plan.
+
 ### EAR-39: a test that cannot fail (2026-12-01)
 `tests/test_candidates.py::test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap`
 passes even against broken code (only two Formula 1 stories picked against a cap of three). The tester
@@ -125,12 +127,16 @@ dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out
 Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
 later, a story could look for a dated F1 feed. No action needed now.
 
+Answer (2026-12-04): no action. F1 stays in Peter's own episodes and out of the catalog.
+
 ### When should the old `?t=` feedback and player links stop working? (2026-12-03, EAR-60)
 EAR-60 lets `/feedback` and `/listen` use the sign-in session, and keeps the token links working,
 as §18.2 asks ("for a transition period"). Show notes in the feed still link with `?t=`, because a
 podcast app's in-app browser is rarely signed in. Nothing ends the transition yet. If you want it to
 end, say when and whether show notes should switch to session links (with a sign-in step). No action
 needed now.
+
+Answer (2026-12-04): keep the token links working, with no end date for now. Show notes keep `?t=` links, since a podcast app's in-app browser is rarely signed in.
 
 ### EAR-59: one test expectation narrowed by a fix (2026-12-03)
 `test_the_runner_prints_no_secret` asserted the job's output never named the listener. Review fix 1
@@ -141,12 +147,16 @@ kept. The tester added `test_a_real_accounts_job_names_it_only_by_its_listener_l
 the token, email, `@` or feed URL). Tester and reviewer judge coverage stronger than before. I
 committed it under EAR-59; please confirm the narrowed assertion is acceptable.
 
+Answer (2026-12-04): accepted; the tester's new test covers more than the old assertion did.
+
 ### EAR-59 follow-ups, not urgent (2026-12-03)
 - An unexpected error inside a job (not a timeout, not a stage failure) still loses the spend of the
   stage in flight; the timeout path accounts for it. A small follow-up story could share that path.
 - `_account_for_timeout` writes `daily_spend` as an absolute value; a concurrent writer for the same
   listener and date would be overwritten. Only possible if the morning run went ahead without the
   lock (it waits 20 min; a job stops at 15).
+
+Answer (2026-12-04): the first (spend lost on an unexpected job error) is groomed as EAR-59b and in this run's plan. The second (absolute `daily_spend` write) is accepted as is while the lock makes it unreachable.
 
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
@@ -180,6 +190,8 @@ Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal
   every 180 minutes except in the primary's tick; the global cap's "day" is the local episode date.
 - 2026-12-03, EAR-B32a: the implementer's `while ps aux | grep -q pytest` wait loop was refused ("Undermining Oversight"). It was not retried another way. The implementer was told to run `scripts/test.sh` in the foreground instead, with no wait loop.
 
+Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off. Update §18.1 and §18.8 in the same change that turns it on. The choices in decision 0015 are accepted.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
@@ -187,11 +199,15 @@ Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal
 - **To unblock:** in `~/Repos/earbrief-loop` on `loop/public`, run `uv add 'pyjwt[crypto]'` and commit `pyproject.toml` and `uv.lock`. Then set EAR-B26 back to `todo` in `work/PLAN.md` and start a run.
 - **Also waiting on it (not started):** EAR-B27, EAR-B28 and EAR-B29 (a chain from B26), and EAR-B30 (needs B26). XcodeGen and xcodebuild are installed, so B27 has no other blocker.
 
+Answer (2026-12-04): Peter added `pyjwt[crypto]` in 886276a. EAR-B26 is back to `todo`.
+
 ### EAR-66: Admin view of listeners
 - Resolved 2026-12-03: Peter restored the test; EAR-66 done.
 
 ### EAR-61b: Public site, accurate trust and sources wording (split from EAR-61)
 - Blocked: split after EAR-61's fix rounds ran out (step 9). Nothing to stash; EAR-61 was committed with the untrue sentences removed. Needs Peter to confirm the split and groom it onto the board (see "Needs Peter").
+
+Answer (2026-12-04): split confirmed and groomed onto the board. Do not ground the local segment's numbers; describe it accurately instead (written by code from live NWS and DC road-closure data, not by a model). See PLAN.md, fourth run.
 
 ### Waiting on blocked work: the rest of Phase B and all of Phase C (2026-12-01)
 Not started; nothing stashed. Each depends, directly or through another task, on a blocked task:
@@ -321,3 +337,5 @@ implementer's notifications coming. Possible fix: a line in `.claude/agents/impl
 600000 ms timeout". That file is yours to change.
 
 - 2026-12-04, EAR-B32b fix round 2: the permission check refused the implementer's Monitor `until` wait loop on a test output file. It stopped as told. It was told to wait for the run's own notification instead. Nothing for Peter to do unless it keeps happening.
+
+Answer (2026-12-04): added as CLAUDE.md rule 13 (no wait loops; `scripts/test.sh` in the foreground with a 600000 ms timeout).
