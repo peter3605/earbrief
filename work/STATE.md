@@ -155,3 +155,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
   - If writing the failed row times out on a lock, a waiting tick retries that listener.
   - The "error" row records 0 tokens.
   - The name `shared_stage_runs.finished_at` is misleading.
+- 2026-12-04 CI red on 6e7d7e1: `test_a_single_primary_is_reported_in_todays_short_form` depended on the real date, because migration 0023 defaults `started_at` to now(). Fix round EAR-B32-ci was test-only (the test now sets `started_at` itself). Tester PASS (`== all checks passed`). Reviewer PASS. Added an after-merge line: merge 0023 outside 05:00-07:00 ET.

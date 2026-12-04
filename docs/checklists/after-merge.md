@@ -10,6 +10,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-38: confirm the proposed trust score (0.80, outlet class default) for the new sports outlet(s) in `config/sources.yaml`.
 - [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
+- [ ] Migration 0023 (`listeners.started_at`): when it first deploys, existing listeners, the primary included, get `started_at` = the deploy time. Merge any piece that contains 0023 outside 05:00–07:00 ET, and ideally before that day's morning run. Otherwise that day's missed-episode check skips the primary as a listener who joined after the run. Publishing is unaffected, and from the next day the check is normal. (Found in EAR-B32's CI fix round.)
 
 ## After deploy
 

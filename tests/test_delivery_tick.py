@@ -722,6 +722,10 @@ async def test_a_listener_who_started_after_0500_local_today_is_not_named(
 
 
 async def test_a_single_primary_is_reported_in_todays_short_form(conn: Connection) -> None:
+    # The primary's started_at defaults to the real now() when the database is made, so pin it.
+    conn.execute(
+        text("UPDATE listeners SET started_at = :s WHERE id = :p"), {"s": STARTED, "p": PRIMARY}
+    )
     (push,) = await check(conn, at("2026-12-03T11:30"))  # 06:30 ET
     assert push.content.decode() == "No episode published for 2026-12-03 (status: no episode)."
 
