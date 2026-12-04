@@ -87,13 +87,14 @@ def test_foreign_origin_is_403_site_origin_and_no_origin_save(env: Env) -> None:
 # ── Empty and missing field ────────────────────────────────────────────────
 
 
-def test_account_empty_zone_is_400_and_missing_saves_et(env: Env) -> None:
+def test_account_empty_or_missing_zone_is_400_and_changes_nothing(env: Env) -> None:
     set_time_zone(env.conn, env.me, "Asia/Tokyo")
     r = env.client.post(PATH, data={"time_zone": ""}, follow_redirects=False)
     assert r.status_code == 400 and "Pick a time zone from the list." in r.text
     assert zone_of(env.conn, env.me) == "Asia/Tokyo"
     r = env.client.post(PATH, data={"other": "x"}, follow_redirects=False)
-    assert r.status_code == 303 and zone_of(env.conn, env.me) == DEFAULT_TIME_ZONE
+    assert r.status_code == 400 and "Pick a time zone from the list." in r.text
+    assert zone_of(env.conn, env.me) == "Asia/Tokyo"
 
 
 def test_onboarding_empty_zone_is_400_and_starts_nothing(site: OSite, conn: Connection) -> None:

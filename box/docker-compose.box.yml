@@ -139,6 +139,32 @@ services:
     restart: "no"
     mem_limit: 160m
 
+  # The hourly tick (EAR-B32b; the timer is apps-infra's, see
+  # docs/checklists/apps-infra/EAR-B32.md): builds each listener whose local
+  # time is 05:00-06:00. Does nothing until DELIVERY_BY_TIME_ZONE is set, which
+  # is deliberately not set here.
+  tick:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["worker", "--tick"]
+    environment:
+      <<: *settings
+      AUDIO_CLEANUP: "1"
+      LISTENER_CONCURRENCY: "2"
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    mem_limit: 384m
+
+  # The hourly check: one ntfy push naming listeners still without an episode
+  # an hour after their 05:00. Does nothing until the flag is set.
+  check-tick:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["python", "-m", "earbrief.guards", "check-published", "--tick"]
+    restart: "no"
+    mem_limit: 160m
+
   # The first-episode runner (earbrief-first-episodes.timer, every minute, EAR-59): builds
   # at most one queued first-episode job and exits. Does nothing with no jobs.
   # FIRST_EPISODE_JOBS is a web setting and is deliberately not set here.

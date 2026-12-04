@@ -15,6 +15,10 @@ segments out.
 scheduler at 06:00 and sends one ntfy notification unless the day's episode is
 ``published``, the only status the run treats as final.
 
+With ``DELIVERY_BY_TIME_ZONE`` on, ``check-published`` (without ``--date``) and
+``check-published --tick`` run hourly and name each listener whose local 06:00 hour has come
+without a published episode (EAR-B32b, :func:`check_tick`); off, ``--tick`` does nothing.
+
 Exit status of the check: 0 when it ran (alert sent or not needed), 1 when the
 alert could not be delivered or the database could not be read, 2 when
 ``NTFY_TOPIC`` is unset. A broken alarm must not look like a quiet morning.
@@ -40,6 +44,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
+from earbrief import delivery
 from earbrief.db import database_url
 from earbrief.ingest import new_client
 from earbrief.listeners import PRIMARY, all_listeners
@@ -360,6 +365,59 @@ async def check_published(
     return True
 
 
+def _missed_message(missed: list[delivery.Missed], *, started: int) -> str:
+    """The tick check's push, in the format of :func:`check_published`.
+
+    Listeners are named by their listener name, as today; dates are each one's local date.
+    """
+    dates = ", ".join(sorted({str(m.episode_date) for m in missed}))
+    if len(missed) == 1 and missed[0].listener.id == PRIMARY and started == 1:
+        return f"No episode published for {dates} (status: {missed[0].status or 'no episode'})."
+    detail = ", ".join(f"{m.listener.name}: {m.status or 'no episode'}" for m in missed)
+    return f"No episode published for {dates} ({detail})."
+
+
+async def check_tick(
+    conn: Connection, client: httpx.AsyncClient, *, now: dt.datetime, alerts: AlertConfig
+) -> bool:
+    """The hourly check (EAR-B32b): one push naming every listener whose local 06:00 hour has
+    come without a published episode. True when it was sent.
+    """
+    missed = delivery.missed_listeners(conn, now)
+    if not missed:
+        return False
+    await notify(
+        client,
+        alerts,
+        _missed_message(missed, started=len(all_listeners(conn))),
+        title="earbrief: missed publish",
+    )
+    return True
+
+
+async def _check_tick_command(now: dt.datetime, alerts: AlertConfig) -> int:
+    engine = create_engine(database_url(), poolclass=NullPool)
+    async with new_client() as http:
+        try:
+            with engine.connect() as conn:
+                sent = await check_tick(conn, http, now=now, alerts=alerts)
+        except OperationalError:
+            print("cannot read the database; alerting", file=sys.stderr)
+            await alert_best_effort(
+                http,
+                "Could not check the episodes: the database is unreachable.",
+                title="earbrief: missed publish",
+            )
+            return 1
+        except AlertError as exc:
+            print(f"alert not delivered: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            engine.dispose()
+    print("tick check: " + ("missed episodes, alert sent" if sent else "nothing missed"))
+    return 0
+
+
 async def _check_command(episode_date: dt.date, alerts: AlertConfig) -> int:
     engine = create_engine(database_url(), poolclass=NullPool)
     async with new_client() as http:
@@ -395,15 +453,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument(
         "--date",
         type=dt.date.fromisoformat,
-        default=dt.datetime.now(dt.UTC).date(),
-        help="episode date, YYYY-MM-DD (default: today, UTC, as for the run)",
+        default=None,
+        help="episode date, YYYY-MM-DD (default: today, UTC, as for the run). Always the "
+        "one-date check, whether or not delivery by time zone is on",
+    )
+    check.add_argument(
+        "--tick",
+        action="store_true",
+        help="the hourly per-listener check (needs DELIVERY_BY_TIME_ZONE; otherwise does nothing)",
     )
     args = parser.parse_args(argv)
+    if args.tick and args.date is not None:
+        parser.error("--tick and --date cannot be used together")
+    settings = delivery.DeliveryConfig.from_env()
+    if args.tick and not settings.enabled:
+        print("delivery by time zone is off; nothing checked")
+        return 0
     alerts = AlertConfig.from_env()
     if alerts is None:
         print("NTFY_TOPIC is not set; the check cannot alert anyone", file=sys.stderr)
         return 2
-    return anyio.run(_check_command, args.date, alerts)
+    if settings.enabled and args.date is None:
+        return anyio.run(_check_tick_command, dt.datetime.now(dt.UTC), alerts)
+    return anyio.run(_check_command, args.date or dt.datetime.now(dt.UTC).date(), alerts)
 
 
 if __name__ == "__main__":

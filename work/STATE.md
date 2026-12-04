@@ -47,7 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). **Now: Phase C, EAR-B32a** (time zones; EAR-B32 split into B32a and B32b), then B32b, B26, B27, B28, B29, B30. Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). EAR-B32a is done (6a3c203). EAR-B32b is done (EAR-B32 In Review). **Now: Phase C, EAR-B26**, then B27, B27, B28, B29, B30. Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -143,3 +143,14 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - Phase C started. EAR-B32 split into B32a (time zone stored and asked) and B32b (hourly tick behind `DELIVERY_BY_TIME_ZONE`, off by default). Decision 0015, spec `docs/specs/time-zone-delivery.md`. Both commit under EAR-B32; the board goes In Review after B32b. Now: EAR-B32a.
 - 2026-12-03 20:46: Stopped five wait-loop shells left by earlier sessions (EAR-60b, EAR-61 and one of the orchestrator's), 10–13 h old. Each ran `while pgrep -f "scripts/test.sh"`, and that pattern matches the loop's own command line, so the loop could never end. Only the EAR-B32a full run is left. Agents keep the rule: no pgrep/ps wait loops.
 - 2026-12-03: EAR-B32a done. Tester PASS (1943 passed, `== all checks passed`; added tests/test_time_zones_probes.py). Reviewer PASS with one should-fix: the account form with no `time_zone` field resets the zone to ET. That fix moves into EAR-B32b's brief, because the reset only matters once the tick ships. Decision 0015's wording now matches the alias exclusion. Committed under EAR-B32. The board stays In Progress until EAR-B32b.
+- 2026-12-03: EAR-B32b: implementer DONE (2018 passed after the tester's probes). Tester PASS. Reviewer CHANGES:
+  - Blocker: removing the ET timer leaves the `earbrief-run-silent` alarm watching Job=run, which nothing reports any more.
+  - Should-fix 1: the tick works out who is due before taking the build lock.
+  - Should-fix 2: the rollout order is not "any order".
+  - Should-fix 3: doc wording.
+  I fixed the blocker and should-fix 2 and 3 myself (doc text only): the apps-infra checklist was rewritten with part A (timers) and part B (remove the ET timers, alarm to Job=tick), plus after-merge, decision 0015, the spec and the README. Should-fix 1 is with the implementer as fix round 1.
+- 2026-12-04 EAR-B32b fix round 1 moved the due check after the lock (`_due_after_wait`). Tester round 2 FAILED: a crash outside a PipelineError left no `pipeline_runs` row, so a tick that had waited for the lock built that listener again. Fix round 2 writes a failed row (outcome "error") and catches `SQLAlchemyError` in the recheck; the full suite passed. Tester round 3 PASS (2026 passed, `== all checks passed`). Reviewer round 2 PASS. Committed as EAR-B32 part 2.
+  Low-risk notes, not changed:
+  - If writing the failed row times out on a lock, a waiting tick retries that listener.
+  - The "error" row records 0 tokens.
+  - The name `shared_stage_runs.finished_at` is misleading.

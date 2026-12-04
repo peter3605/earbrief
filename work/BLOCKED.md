@@ -305,3 +305,14 @@ draft labels from item text for you to check.
 Answer (2026-12-01): Peter will put a `pg_dump` in `var/snapshots/`. Until it is there, leave EAR-44 blocked.
 
 ## Answered
+
+### Agent shell hygiene (for Peter, low priority)
+Agents keep leaving wait loops behind after they stop a test run. On 2026-12-03 and 12-04 I stopped
+twelve idle shells left this way: five that waited on `pgrep -f scripts/test.sh` (which matches its
+own command line) and seven that waited on output files from runs the agent had stopped with
+TaskStop. None did any work, but they kept agents listed as "waiting on shells" and kept the
+implementer's notifications coming. Possible fix: a line in `.claude/agents/implementer.md` and
+`tester.md` saying "never write a wait loop; run `scripts/test.sh` in the foreground with a
+600000 ms timeout". That file is yours to change.
+
+- 2026-12-04, EAR-B32b fix round 2: the permission check refused the implementer's Monitor `until` wait loop on a test output file. It stopped as told. It was told to wait for the run's own notification instead. Nothing for Peter to do unless it keeps happening.

@@ -238,6 +238,7 @@ async def run_pipeline(
     listener_id: int = PRIMARY,
     shared: bool = True,
     topics: Sequence[Topic] | None = None,
+    window_end: dt.datetime | None = None,
 ) -> PipelineResult:
     """Run ``episode_date``'s pipeline from wherever its last run stopped.
 
@@ -250,6 +251,9 @@ async def run_pipeline(
     that stage leaves behind (a failed script marks the episode ``failed``).
     Before each paid stage the day's projected spend is checked, and a breach
     raises it with ``stage`` set to ``SPEND_CAP_STAGE`` before that stage starts.
+
+    ``window_end`` (EAR-B32b): a delivery tick's cutoff. The stories normalize, cluster and the
+    script use end there (:func:`earbrief.script.window`); None keeps the day's own window.
     """
     status = episode_status(conn, episode_date, listener_id=listener_id)
     result = PipelineResult(episode_date=episode_date, listener_id=listener_id, started_from=status)
@@ -331,7 +335,7 @@ async def run_pipeline(
                 config=config.normalize,
                 budget=tokens,
                 on_batch=save,
-                window=window(episode_date),
+                window=window(episode_date, window_end),
                 reserve=config.script_reserve_tokens,
                 can_spend=keeps_reserve if hold_back else None,
             )
@@ -341,7 +345,9 @@ async def run_pipeline(
 
     if "cluster" in todo:
         with result.timed("cluster"):
-            result.cluster = cluster(conn, episode_date=episode_date, config=config.cluster)
+            result.cluster = cluster(
+                conn, episode_date=episode_date, config=config.cluster, window_end=window_end
+            )
             result.stages_run.append("cluster")
             checkpoint()
         log.info(
@@ -376,6 +382,7 @@ async def run_pipeline(
                     local=local,
                     can_spend=lambda n: spend.allows(tokens=n),
                     listener_id=listener_id,
+                    window_end=window_end,
                 )
             except ScriptError as exc:
                 save()  # keeps the 'failed' status

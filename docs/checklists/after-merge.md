@@ -47,6 +47,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
 - [ ] EAR-60: sign in on a phone and use each account page: play and rate today's episode on `/account`, change topics, add a rule in your own words and switch one off, get a new feed link and update the podcast app with it (the old link keeps working for 7 days).
 
+- [ ] EAR-B32: apply `docs/checklists/apps-infra/EAR-B32.md` (the two hourly timers at any time; then setting `DELIVERY_BY_TIME_ZONE=1`, removing the 05:00 and 06:00 ET timers and moving the `earbrief-run-silent` alarm to `Job=tick` together, on one day, outside 04:45–07:00 ET). The first morning with the flag on, the primary is on time on `/admin/metrics`, no ntfy alert arrives, and `journalctl -u earbrief-job@tick` shows ticks that build nobody in other hours. A day later `earbrief-run-silent` is OK. DESIGN §18.1 and §18.8 still describe one 05:00 ET run (Needs Peter).
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).

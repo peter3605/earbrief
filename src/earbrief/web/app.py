@@ -1370,14 +1370,16 @@ def create_app(
             error=error,
         )
 
-    def posted_zone(request: Request) -> str:
-        """The form's ``time_zone``: ET when the field is absent, ``""`` when it is empty.
+    def posted_zone(request: Request, missing: str = listener_zones.DEFAULT_TIME_ZONE) -> str:
+        """The form's ``time_zone``: ``missing`` when the field is absent, ``""`` when empty.
 
+        Onboarding keeps ET for a missing field (an old cached page); the account route passes
+        ``""`` so a missing field is invalid and cannot move a listener's delivery time.
         FastAPI turns an empty form value into the default, so read the (cached) form itself.
         """
         form = anyio.from_thread.run(request.form)
         value = form.get("time_zone")
-        return listener_zones.DEFAULT_TIME_ZONE if value is None else str(value)
+        return missing if value is None else str(value)
 
     def about_page(
         request: Request,
@@ -1601,7 +1603,7 @@ def create_app(
         if isinstance(listener, Response):
             return listener
         assert user is not None
-        zone = posted_zone(request)
+        zone = posted_zone(request, missing="")
         if not listener_zones.valid_time_zone(zone):
             return topics_form(
                 request,

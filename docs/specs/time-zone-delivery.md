@@ -106,4 +106,17 @@ is built first, as today; an error choosing or building another listener never s
 `docs/checklists/apps-infra/EAR-B32.md`: two hourly timers on the box (`earbrief-tick`, `worker
 --tick` at minute 0; `earbrief-check-tick`, `check-published --tick` at minute 0), then
 `DELIVERY_BY_TIME_ZONE=1` in the box compose or `/earbrief/DELIVERY_BY_TIME_ZONE`, then removing the
-05:00 and 06:00 ET timers. Any order is safe.
+05:00 and 06:00 ET timers and moving the `earbrief-run-silent` alarm to `Job=tick`. The timers can
+go in at any time; the flag and the removal go together, on one day outside 04:45–07:00 ET.
+
+## As built (EAR-B32b)
+- Shared-stage freshness is in a new table, `shared_stage_runs` (migration 0029). `morning_runs`
+  is written only by ticks that include the primary, so it still means "the primary's run" for the
+  jobs quiet window and `latest_built_date`.
+- A real tick's story window ends at `now + 30 minutes` (`WINDOW_SLACK`). The reason: items
+  without `published_at` are dated by `fetched_at`, which is after the tick starts. An item
+  published later than that is never used. Tests with an injected `now` use no slack.
+- `worker --date D` stays the dated classic run (every started listener), with the flag on or off.
+  `--tick` together with `--date` is rejected.
+- A failure of a listener other than the primary is logged by id and skipped. The tick then exits 1,
+  so the box's JobFailed alert fires.

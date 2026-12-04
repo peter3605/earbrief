@@ -1087,8 +1087,10 @@ uv run pytest tests/test_web.py
     `docs/decisions/0015-time-zone-delivery.md`): the `/onboarding/about` step asks for one
     (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
     browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
-    changed on `/account/topics` (`POST /account/time-zone`). Nothing schedules by it until
-    EAR-B32b: the run, the check and the feed are unchanged.
+    changed on `/account/topics` (`POST /account/time-zone`; a missing field is a 400 and changes
+    nothing). With `DELIVERY_BY_TIME_ZONE` on, the hourly tick and check schedule by it (see
+    "Delivery by time zone" under "Alarms"); with it unset nothing does and the run, the check and
+    the feed are unchanged.
 
   - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
     `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
@@ -1185,6 +1187,50 @@ source, best effort (`NTFY_TOPIC` unset or ntfy down is logged and ingest carrie
 on). Tests: `tests/test_ingest.py -k disable`.
 
 To receive alerts, install the ntfy app and subscribe to the topic.
+
+### Delivery by time zone (EAR-B32b)
+
+Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-time-zone-delivery.md`
+(`src/earbrief/delivery.py`). With `DELIVERY_BY_TIME_ZONE` on, each listener's episode is built at
+05:00 in their own zone, dated by their local date, and missed at 06:00 local.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DELIVERY_BY_TIME_ZONE` | *(unset: off)* | `1` or `true` turns it on; anything else is off, and every command behaves as before. Set on the box by Peter after merge, not in compose |
+| `SHARED_REFRESH_MINUTES` | `180` | How long a tick reuses the shared stages (ingest, normalize, cluster) built by an earlier tick. Clamped to 30-1440; text means 180. Read only with the flag on |
+
+| Command | Flag off | Flag on |
+|---|---|---|
+| `worker` | UTC date, every started listener (as before) | a tick at the current time |
+| `worker --tick` | logs "delivery by time zone is off", exits 0, builds nothing | a tick |
+| `worker --date D` | the dated run | still the dated run (every started listener, date `D`); not a tick |
+| `check-published` | as before (`--date`, default today UTC) | a tick check |
+| `check-published --tick` | sends nothing, exits 0 | a tick check |
+
+A **tick** builds each started listener whose local time is in [05:00, 06:00) and who has no
+published episode for their local date. Two listeners due in one tick can carry different dates
+(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, and a failure choosing or
+building any other listener is logged by id and skipped, so it never costs the primary's episode.
+A `time_zone` outside the list counts as `America/New_York`, logged once per tick. A rerun is
+idempotent per (listener, date): a published episode is left alone and a failed one resumes (EI-6).
+Ticks run on the hour in UTC, so a zone on the :30 or :45 (Asia/Kolkata, Asia/Kathmandu) is built
+at 05:30 or 05:45 local, not at 05:00, and a tick the
+box misses is not caught up: that hour's listeners get no episode until their next day (the check
+names them).
+
+The shared stages run when the primary is due (05:00 ET) and are reused by later ticks within
+`SHARED_REFRESH_MINUTES`; a tick finding them older runs them again. When they last finished is
+kept in `shared_stage_runs`, apart from `morning_runs`, which stays the primary's morning run: a
+tick without the primary never ends the first-episode jobs' quiet window (04:45-08:00 ET) and
+`latest_built_date` still names a date with stories. The story window keeps its 48 hours and ends
+at the tick's time (plus a 30-minute allowance for stories with no publication time, which are
+dated by when they were fetched).
+
+The **tick check** (`check-published --tick`, hourly) sends one push naming every listener (by
+name, as today's check does) whose local time is in [06:00, 07:00), who started before 05:00 local and has no published
+episode for their local date. One who started later is the first-episode job's. An unreachable
+database alerts as before. First-episode jobs, flag on, build yesterday's local date before 05:00
+local and today's from 05:00 local. Tests: `tests/test_delivery_tick.py`.
 
 ### Production database (RDS)
 

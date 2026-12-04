@@ -11,6 +11,8 @@ infrastructure side is apps-infra's README, "earbrief".
 | web | container `earbrief-api` (compose project `earbrief-box`, service `web`) | the feed, the audio, admin and feedback pages. Behind the shared Caddy at https://earbrief.peterho.dev, reached over the `edge` network. 160m memory cap. |
 | worker | `docker compose run` of service `worker`, from `earbrief-run.timer` at 05:00 America/New_York | the daily run. Its last line is `status=published` or `status=failed stage=<stage>`. 384m cap. |
 | check | service `check`, from `earbrief-check.timer` at 06:00 America/New_York | one ntfy push unless today's episode is published |
+| tick | service `tick`, from an hourly timer, after EAR-B32's apps-infra change (`docs/checklists/apps-infra/EAR-B32.md`) | `worker --tick`: builds each listener whose local time is 05:00-06:00. Does nothing until `DELIVERY_BY_TIME_ZONE` is set. 384m cap. |
+| check-tick | service `check-tick`, from an hourly timer, after EAR-B32's apps-infra change | `check-published --tick`: one ntfy push naming listeners still without an episode at 06:00 local. Does nothing until the flag is set. |
 | jobs | service `jobs`, from `earbrief-first-episodes.timer` every minute (apps-infra, `docs/checklists/apps-infra/EAR-59.md`) | `python -m earbrief.jobs run-next`: builds at most one queued first-episode job and exits, doing nothing with none queued. 384m cap. |
 | audio | `/opt/earbrief/audio` on the host, owned by uid 10001 | mounted read-write into the worker and read-only into web at `/data/audio`. `earbrief-audio-sync.timer` copies `episodes/*.mp3` to `s3://earbrief-audio-426433020884/episodes/` hourly. |
 | database | RDS `shared-postgres`, database and login `earbrief` | pgvector, created once by the master user |

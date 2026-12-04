@@ -35,7 +35,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import audio_deletions, llm, runs, tts
+from earbrief import audio_deletions, delivery, llm, runs, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import global_cap_reached
 from earbrief.ingest import new_client
@@ -275,6 +275,7 @@ async def run_next(
     http: httpx.AsyncClient,
     deadline_s: float = JOB_BUDGET_S,
     monotonic: Callable[[], float] = time.monotonic,
+    delivery_config: delivery.DeliveryConfig | None = None,
 ) -> int:
     """Handle at most one queued job. Exit status: 0 for any job outcome, 1 for a runner error."""
     # A deleted account's audio leaves the box on every tick, even in the morning run's window
@@ -315,6 +316,7 @@ async def run_next(
                 http=http,
                 deadline_s=deadline_s,
                 monotonic=monotonic,
+                by_time_zone=delivery_config is not None and delivery_config.enabled,
             )
         finally:
             release(lock)
@@ -333,6 +335,7 @@ async def _run_job(
     http: httpx.AsyncClient,
     deadline_s: float,
     monotonic: Callable[[], float],
+    by_time_zone: bool = False,
 ) -> int:
     from earbrief import run as morning
 
@@ -341,6 +344,12 @@ async def _run_job(
         conn.rollback()
         print("jobs: no day's stories are built yet; the job stays queued")
         return 0
+    window_end = None
+    if by_time_zone:
+        # The listener's own local date (spec "First-episode jobs"); the stories built so far
+        # end now, so the script's window does too.
+        day = delivery.job_episode_date(now, delivery.listener_zone(conn, listener.id))
+        window_end = now
     if episode_status(conn, day, listener_id=listener.id) == "published":
         _settle(conn, job_id, "published", "already_published", day)
         print(f"jobs: job {job_id} already has its {day} episode")
@@ -402,6 +411,7 @@ async def _run_job(
                 checkpoint=checkpoint,
                 tokens=tokens,
                 chars=chars,
+                window_end=window_end,
             )
     except (JobTimeout, TimeoutError):
         conn.rollback()
@@ -526,6 +536,7 @@ async def _run_next_command() -> int:
                 config=config,
                 limits=limits,
                 http=http,
+                delivery_config=delivery.DeliveryConfig.from_env(),
             )
     except OperationalError:
         print(f"cannot reach {display_database_url()}", file=sys.stderr)

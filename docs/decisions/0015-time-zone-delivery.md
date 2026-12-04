@@ -17,9 +17,10 @@ Date: 2026-12-03. Story: EAR-B32. Spec: `docs/specs/time-zone-delivery.md`.
   over a catch-up window because retries every hour would multiply the spend of a failing run.
   Zones offset by :30 or :45 start at 05:30 or 05:45 local; that is accepted and documented.
 - **Two new commands that do nothing while the flag is off** (`worker --tick`,
-  `check-published --tick`), so Peter can install the hourly timers, set the flag and remove the old
-  05:00 and 06:00 ET timers in any order without a double build or an hourly alert. With the flag
-  on, the plain commands behave as a tick too, so a leftover ET timer is harmless.
+  `check-published --tick`), so Peter can install the hourly timers before anything changes. Setting the flag and removing the
+  old 05:00 and 06:00 ET timers go together, on one day outside 04:45–07:00 ET: the flag on with an
+  ET timer left would start two runs at 05:00 ET, and the ET timers gone with the flag off would build
+  nothing. With the flag on, the plain commands behave as a tick too.
 - **`episode_date` is the listener's local date** when the flag is on. With it off it stays the UTC
   date, as today. For an ET listener at 05:00 the two are the same date.
 - **The shared stages run in a tick that includes the primary listener**, so his stories are as

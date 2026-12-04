@@ -228,12 +228,19 @@ def _log_similarities(report: ClusterReport) -> None:
 
 
 def cluster(
-    conn: Connection, *, episode_date: dt.date, config: ClusterConfig | None = None
+    conn: Connection,
+    *,
+    episode_date: dt.date,
+    config: ClusterConfig | None = None,
+    window_end: dt.datetime | None = None,
 ) -> ClusterReport:
-    """Put every unclustered item in ``episode_date``'s window into a story."""
+    """Put every unclustered item in ``episode_date``'s window into a story.
+
+    ``window_end`` is a delivery tick's instant (:func:`earbrief.script.window`).
+    """
     config = config or ClusterConfig()
     report = ClusterReport()
-    start, end = window(episode_date)
+    start, end = window(episode_date, window_end)
     parent_since = end - dt.timedelta(days=PARENT_LOOKBACK_DAYS)
 
     aliases = publisher_aliases(conn)
