@@ -5,49 +5,50 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-Run finished 2026-12-01. Every task in `PLAN.md` is `done` or `blocked`. The work is on `loop/public` in draft
-PR #60. Nothing is merged.
+**Third run, finished 2026-12-04.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
+`loop/public` in draft PR #60. Nothing is merged. (The first run's summary is in the Log, 2026-12-01.)
 
-**Done (10 tasks, each its own commit, in review on the board):** EAR-37 (show-note links), EAR-39 (why a
-story was left out; migration 0018), EAR-38 (sports second outlet; publisher-based independence; migration
-0019), EAR-40 (signed audio and chapter URLs), EAR-41 (source auto-disable alert), EAR-42
-(follow_up_bonus), EAR-43 (open, transitions, lead), EAR-50 and EAR-50b (forwarded newsletters private to
-the primary; migration 0020), and EAR-65 (audio cleanup on the box).
+**Done this run (in review on the board):**
+- EAR-51: the topic catalog.
+- EAR-54 to EAR-60b: accounts with magic-link sign-in, the waitlist and invites, the global spend cap,
+  the shared layout, onboarding, first episodes, the account pages, and account deletion.
+- EAR-61 and EAR-66: the public site and the admin listeners view.
+- EAR-B32, in two commits: each listener's time zone (6a3c203), then the hourly delivery tick
+  (fb2fe7d). The tick is behind `DELIVERY_BY_TIME_ZONE`, which is off by default.
 
-**Blocked, with work stashed (details and unblock steps in `work/BLOCKED.md`):**
-- EAR-44: no production snapshot to tune on. Needs a `pg_dump`.
-- EAR-45 and EAR-46: DESIGN text. Small review edits remain; the two stashes conflict in §2 and §5.1.
-- EAR-48: source terms. Small doc fixes remain.
-- EAR-62: legal pages and the AI disclosure. One format error and one test to split.
+**Blocked (details in `work/BLOCKED.md`, "Blocked tasks"):**
+- EAR-B26 (the iOS API): needs `pyjwt[crypto]`. Run `uv add 'pyjwt[crypto]'` on `loop/public`,
+  commit, and set B26 back to `todo`. EAR-B27 to EAR-B30 wait on it and were not started.
+  XcodeGen and xcodebuild are installed.
+- EAR-61b (public site trust wording, split from EAR-61): confirm the split and groom it.
+- EAR-44: still needs a production snapshot in `var/snapshots/`.
 
-**Blocked by dependency, not started:** EAR-51 (needs EAR-48), EAR-54 to EAR-61 and EAR-66 (need EAR-46),
-and all of Phase C.
+**Needs Peter (open entries in `work/BLOCKED.md`):**
+- EAR-B32: DESIGN §18.1 and §18.8 still describe one 05:00 ET run.
+- EAR-57: a metrics-page accessibility follow-up.
+- Formula 1's feed has no entry dates.
+- When the old `?t=` links stop working (EAR-60).
+- EAR-59: a narrowed test expectation, and its follow-ups.
+- Agent shell hygiene: wait loops left orphaned. I cleaned them up, and nothing is running now.
 
-**Needs Peter, most urgent first:**
-1. Production logs hold raw client IPs and feed tokens today, in both uvicorn and Caddy (EI-8).
-   The fix is in the EAR-62 stash and its apps-infra checklist.
-2. Answer EAR-46 and EAR-48 (they unblock most of Phase B), and say whether Sign in with Apple and
-   Playwright may become dependencies.
-3. Confirm the proposed 0.80 trust scores (EAR-38), publisher-based independence, and the EAR-50b split
-   (groom it onto the board).
-4. The rest are in `work/BLOCKED.md`. That includes the guard refusals, the DESIGN §7 wording (EAR-42) and
-   the judge's transitions score (EAR-43).
+**After merge:** `docs/checklists/after-merge.md`. The largest item is EAR-B32's apps-infra change
+(`docs/checklists/apps-infra/EAR-B32.md`), in this order:
+1. Deploy.
+2. Add the hourly timers.
+3. On one day, outside 04:45–07:00 ET, set the flag and remove the ET timers. The silent-run alarm
+   moves to `Job=tick` in the same step.
 
-**After merge:** `docs/checklists/after-merge.md`. That covers: the `MEDIA_SIGNING_KEY` SSM parameter
-(EAR-40; unset keeps today's behaviour), the first morning's listening checks (EAR-37, EAR-43), the S3
-expiry rule (EAR-65, optional), and the first Monday's NFL check (EAR-38).
-
-**Merging in pieces:** the commits are linear and each passes CI. Branch from a commit and merge that
-branch to take a prefix:
-- (a) `ecc458a`, Phase A: the loop setup and EAR-37 to EAR-43, with migrations 0018 and 0019.
-- (b) `f25fe9e`: adds the newsletter privacy, migration 0020. The block commits between (a) and (b)
-  change only `work/` files.
-- (c) `f4c5473`: adds the audio cleanup. It is on as soon as it deploys (`AUDIO_CLEANUP=1` in the box
-  compose file) and deletes old episode files on the box.
+**Merging in pieces (all after cfb54b2):** the history is linear. To take a prefix, branch at a
+commit and merge that branch.
+- (a) `da25c5c`: the docs and legal drafts (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62) and
+  the topic catalog (EAR-51).
+- (b) `964cc47`: accounts through account deletion (EAR-54 to EAR-60b). Keep deletion with accounts.
+- (c) `4332ee8`: the public site (EAR-61) and the admin listeners view (EAR-66).
+- (d) `fb2fe7d`: time-zone delivery (EAR-B32). It changes nothing until the flag is set.
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). EAR-B32a is done (6a3c203). EAR-B32b is done (EAR-B32 In Review). **Now: Phase C, EAR-B26**, then B27, B27, B28, B29, B30. Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). EAR-B32a is done (6a3c203). EAR-B32b is done (EAR-B32 In Review). EAR-B26 is blocked (pyjwt not added), so B27 to B30 cannot start. **Run finished.** Next: B26, B27, B28, B29, B30. Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the

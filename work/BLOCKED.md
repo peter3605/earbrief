@@ -182,6 +182,11 @@ Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal
 
 ## Blocked tasks
 
+### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
+- **Why:** checking Apple identity tokens against Apple's published keys needs `pyjwt[crypto]`. You approved that dependency, but it is not in `pyproject.toml` on `loop/public` or on `origin/main`, and the loop may not add dependencies.
+- **To unblock:** in `~/Repos/earbrief-loop` on `loop/public`, run `uv add 'pyjwt[crypto]'` and commit `pyproject.toml` and `uv.lock`. Then set EAR-B26 back to `todo` in `work/PLAN.md` and start a run.
+- **Also waiting on it (not started):** EAR-B27, EAR-B28 and EAR-B29 (a chain from B26), and EAR-B30 (needs B26). XcodeGen and xcodebuild are installed, so B27 has no other blocker.
+
 ### EAR-66: Admin view of listeners
 - Resolved 2026-12-03: Peter restored the test; EAR-66 done.
 

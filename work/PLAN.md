@@ -95,7 +95,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 |---|---|---|---|
 | EAR-B32a | Deliver by time zone, part 1: each listener's time zone (schema, onboarding, account) | EAR-56 | done |
 | EAR-B32b | Deliver by time zone, part 2: the hourly tick, local episode dates and the per-listener check | EAR-B32a | done |
-| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | todo |
+| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | blocked |
 | EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
 | EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |
