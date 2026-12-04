@@ -166,6 +166,7 @@ from earbrief import (
     opml,
     preferences,
 )
+from earbrief import listeners as listener_zones
 from earbrief import profile as profiles
 from earbrief.db import database_url
 from earbrief.guards import SpendConfig
@@ -202,6 +203,8 @@ def _shell_context(request: Request) -> dict[str, object]:
 TEMPLATES = Jinja2Templates(
     directory=Path(__file__).parent / "templates", context_processors=[_shell_context]
 )
+
+TEMPLATES.env.globals["time_zones"] = listener_zones.TIME_ZONES
 
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
@@ -1367,6 +1370,15 @@ def create_app(
             error=error,
         )
 
+    def posted_zone(request: Request) -> str:
+        """The form's ``time_zone``: ET when the field is absent, ``""`` when it is empty.
+
+        FastAPI turns an empty form value into the default, so read the (cached) form itself.
+        """
+        form = anyio.from_thread.run(request.form)
+        value = form.get("time_zone")
+        return listener_zones.DEFAULT_TIME_ZONE if value is None else str(value)
+
     def about_page(
         request: Request,
         user: accounts.SessionUser,
@@ -1374,6 +1386,7 @@ def create_app(
         error: str | None = None,
         want: str = "",
         dont_want: str = "",
+        time_zone: str = listener_zones.DEFAULT_TIME_ZONE,
     ) -> HTMLResponse:
         return onboarding_page(
             request,
@@ -1383,6 +1396,7 @@ def create_app(
             error=error,
             want=want,
             dont_want=dont_want,
+            time_zone=time_zone,
         )
 
     def not_found(request: Request) -> HTMLResponse:
@@ -1448,6 +1462,12 @@ def create_app(
         chosen = onboarding.chosen_topics(conn, listener_id)
         if not chosen:
             return redirect_to(request, user, "/onboarding/topics")
+        # A missing field (an old cached page) means the default; a bad one is refused.
+        zone = posted_zone(request)
+        if not listener_zones.valid_time_zone(zone):
+            return about_page(
+                request, user, 400, "Pick a time zone from the list.", want, dont_want
+            )
         key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
         if not accounts.allow(
             conn, "onboarding", key, limit=ONBOARDING_LIMIT, window=SIGNIN_WINDOW, now=now
@@ -1459,6 +1479,7 @@ def create_app(
                 "Too many tries. Wait an hour and try again.",
                 want,
                 dont_want,
+                zone,
             )
         data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
         shows: list[str] = []
@@ -1468,7 +1489,7 @@ def create_app(
             except opml.OPMLError as exc:
                 log.info("onboarding: OPML upload refused: %s", exc)
                 return about_page(
-                    request, user, 400, "That file isn't an OPML export.", want, dont_want
+                    request, user, 400, "That file isn't an OPML export.", want, dont_want, zone
                 )
         text_raw = onboarding.seed_text(chosen, want, dont_want)
         result = anyio.from_thread.run(
@@ -1480,6 +1501,7 @@ def create_app(
             config,
             shows,
         )
+        listener_zones.set_time_zone(conn, listener_id, zone)
         token = onboarding.complete(conn, listener_id, text_raw, result, now=now)
         if config.first_episode_jobs:
             jobs.enqueue_first_episode(conn, listener_id, now=now)
@@ -1534,6 +1556,8 @@ def create_app(
         status: int = 200,
         error: str | None = None,
         saved: bool = False,
+        zone_saved: bool = False,
+        time_zone: str | None = None,
     ) -> HTMLResponse:
         offered, regions = onboarding.topic_groups(conn)
         return account_page(
@@ -1546,18 +1570,50 @@ def create_app(
             checked=checked,
             error=error,
             saved=saved,
+            zone_saved=zone_saved,
+            time_zone=time_zone or listener_zones.listener_time_zone(conn, listener).key,
         )
 
     @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
     def account_topics(
-        request: Request, conn: Tx, user: CurrentUser, saved: str | None = None
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        saved: str | None = None,
+        zone: str | None = None,
     ) -> Response:
         listener = started_listener(request, conn, user)
         if isinstance(listener, Response):
             return listener
         assert user is not None
         checked = set(onboarding.saved_keys(conn, listener))
-        return topics_form(request, user, conn, listener, checked, saved=saved == "1")
+        return topics_form(
+            request, user, conn, listener, checked, saved=saved == "1", zone_saved=zone == "1"
+        )
+
+    @app.post("/account/time-zone", include_in_schema=False, dependencies=account_post)
+    def account_time_zone_save(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+    ) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        zone = posted_zone(request)
+        if not listener_zones.valid_time_zone(zone):
+            return topics_form(
+                request,
+                user,
+                conn,
+                listener,
+                set(onboarding.saved_keys(conn, listener)),
+                400,
+                error="Pick a time zone from the list.",
+            )
+        listener_zones.set_time_zone(conn, listener, zone)
+        return redirect_to(request, user, "/account/topics?zone=1")
 
     @app.post("/account/topics", include_in_schema=False, dependencies=account_post)
     def account_topics_save(

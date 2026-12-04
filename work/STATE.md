@@ -47,7 +47,7 @@ branch to take a prefix:
 
 ## Now
 
-2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). **Next: Phase C** (EAR-B32, B26, B27, B28, B29, B30). Build-governor
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). **Now: Phase C, EAR-B32a** (time zones; EAR-B32 split into B32a and B32b), then B32b, B26, B27, B28, B29, B30. Build-governor
 refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
@@ -140,3 +140,6 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - EAR-66: the guard refused the restore again when the implementer ran it. Waiting for Peter to run `git checkout HEAD -- tests/test_admin_auth.py` or add a permission rule. The work stays in the tree.
 - EAR-66: Peter restored `tests/test_admin_auth.py` to HEAD. The implementer was resumed for steps 2 to 4.
 - EAR-66 done: `/admin/listeners` (listener_report.py, 4 queries) with the token in no page body. Tester PASS (1913 passed, 5 probe tests added); reviewer PASS. Known limit, chosen by the spec: the sort links carry no token, so following one gives 404 until `?t=` is added back by hand. A possible follow-up for Peter.
+- Phase C started. EAR-B32 split into B32a (time zone stored and asked) and B32b (hourly tick behind `DELIVERY_BY_TIME_ZONE`, off by default). Decision 0015, spec `docs/specs/time-zone-delivery.md`. Both commit under EAR-B32; the board goes In Review after B32b. Now: EAR-B32a.
+- 2026-12-03 20:46: Stopped five wait-loop shells left by earlier sessions (EAR-60b, EAR-61 and one of the orchestrator's), 10–13 h old. Each ran `while pgrep -f "scripts/test.sh"`, and that pattern matches the loop's own command line, so the loop could never end. Only the EAR-B32a full run is left. Agents keep the rule: no pgrep/ps wait loops.
+- 2026-12-03: EAR-B32a done. Tester PASS (1943 passed, `== all checks passed`; added tests/test_time_zones_probes.py). Reviewer PASS with one should-fix: the account form with no `time_zone` field resets the zone to ET. That fix moves into EAR-B32b's brief, because the reset only matters once the tick ships. Decision 0015's wording now matches the alias exclusion. Committed under EAR-B32. The board stays In Progress until EAR-B32b.

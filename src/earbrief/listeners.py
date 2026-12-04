@@ -10,6 +10,7 @@ is taken.
 from __future__ import annotations
 
 import re
+import zoneinfo
 from dataclasses import dataclass
 
 from sqlalchemy import Connection, text
@@ -75,3 +76,50 @@ def by_name(conn: Connection, name: str) -> Listener:
     if row is None:
         raise ListenerError(f"no listener named {name!r}")
     return Listener(*row)
+
+
+# ── Time zones (EAR-B32a, docs/specs/time-zone-delivery.md) ─────────────────
+
+#: A listener's zone until they choose one: the primary's, so no schedule changes.
+DEFAULT_TIME_ZONE = "America/New_York"
+
+
+_AREA_CITY = re.compile(r"[A-Z][A-Za-z_]+(/[A-Za-z0-9_+-]+)+")
+
+
+def _zone_names() -> tuple[str, ...]:
+    """``Area/City`` names from the image's tz database, plus ``UTC``; legacy aliases left out."""
+    return tuple(
+        sorted(
+            name
+            for name in zoneinfo.available_timezones()
+            if name == "UTC"
+            or (_AREA_CITY.fullmatch(name) and not name.startswith(("Etc/", "US/")))
+        )
+    )
+
+
+#: Every zone a listener may choose, sorted.
+TIME_ZONES: tuple[str, ...] = _zone_names()
+_TIME_ZONE_SET = frozenset(TIME_ZONES)
+
+
+def valid_time_zone(name: str) -> bool:
+    return name in _TIME_ZONE_SET
+
+
+def set_time_zone(conn: Connection, listener_id: int, name: str) -> None:
+    """Save the listener's own zone (EI-4). Raises ``ValueError`` for a name not in the list."""
+    if not valid_time_zone(name):
+        raise ValueError(f"unknown time zone {name!r}")
+    conn.execute(
+        text("UPDATE listeners SET time_zone = :zone WHERE id = :id"),
+        {"zone": name, "id": listener_id},
+    )
+
+
+def listener_time_zone(conn: Connection, listener_id: int) -> zoneinfo.ZoneInfo:
+    name = conn.execute(
+        text("SELECT time_zone FROM listeners WHERE id = :id"), {"id": listener_id}
+    ).scalar_one_or_none()
+    return zoneinfo.ZoneInfo(name or DEFAULT_TIME_ZONE)

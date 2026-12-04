@@ -19,6 +19,7 @@
       <span class="field__hint" id="subscriptions-hint">An OPML export from your podcast app (in most apps, under Settings, then Export or Share subscriptions). Each show’s title and description joins your interests.</span>
       <input id="subscriptions" name="subscriptions" type="file" aria-describedby="subscriptions-hint" accept=".opml,.xml,text/x-opml,application/xml,text/xml">
     </div>
+    {% include "_time_zone_select.html" %}
     <button type="submit" class="button--primary">Continue</button>
     <p class="field__hint">Every field on this page may be left empty.</p>
   </form>
@@ -28,6 +29,15 @@
     (function () {
       var form = document.querySelector('form[action="/onboarding/about"]');
       if (!form) return;
+      var select = form.querySelector('select[name="time_zone"]');
+      try {
+        var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (select && zone) {
+          for (var i = 0; i < select.options.length; i++) {
+            if (select.options[i].value === zone) { select.selectedIndex = i; break; }
+          }
+        }
+      } catch (e) {}
       form.addEventListener("submit", function () {
         var button = form.querySelector('button[type="submit"]');
         if (button) setTimeout(function () { button.disabled = true; }, 0);

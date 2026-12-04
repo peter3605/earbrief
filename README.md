@@ -1083,6 +1083,12 @@ uv run pytest tests/test_web.py
     `GET /onboarding/first-episode` (JSON `state` and `message`, `no-store`, the session user's
     own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
     JavaScript. `uv run pytest tests/test_jobs.py` covers it.
+    **Time zone** (EAR-B32a; spec `docs/specs/time-zone-delivery.md`, decision
+    `docs/decisions/0015-time-zone-delivery.md`): the `/onboarding/about` step asks for one
+    (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
+    browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
+    changed on `/account/topics` (`POST /account/time-zone`). Nothing schedules by it until
+    EAR-B32b: the run, the check and the feed are unchanged.
 
   - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
     `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
