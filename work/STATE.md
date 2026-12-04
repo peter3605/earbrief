@@ -44,7 +44,7 @@ commit and merge that branch.
   the topic catalog (EAR-51).
 - (b) `964cc47`: accounts through account deletion (EAR-54 to EAR-60b). Keep deletion with accounts.
 - (c) `4332ee8`: the public site (EAR-61) and the admin listeners view (EAR-66).
-- (d) `fb2fe7d`: time-zone delivery (EAR-B32). It changes nothing until the flag is set.
+- (d) `679045f`: time-zone delivery (EAR-B32), with its CI fix. It changes nothing until the flag is set. Merge any piece that contains migration 0023 outside 05:00–07:00 ET (see after-merge).
 
 ## Now
 
