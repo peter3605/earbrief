@@ -273,6 +273,7 @@ with no failure. The slow tests were existing, unchanged ones that shell out to 
 Load is 4.1 to 5.1 on 8 cores, and about 4.5 with no test running. CI's `check` job takes 18 to 27
 minutes. Rule 12 needs a full-run last line, and rule 13 forbids background runs, so no task can pass
 until one of these changes:
+- A retry on Peter's "try again" (same day) also hit the cap, at 44% with no failures and load about 4.5. Retrying at this load will not help.
 - **(a)** Peter frees the machine and says "try now"; the next session reruns the tester on
   EAR-B28a, then review and commit.
 - **(b)** Peter allows a green CI run on the pushed commit to stand in for the local full run.
