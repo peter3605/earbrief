@@ -1241,6 +1241,23 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 
   `uv run pytest tests/test_api.py tests/test_api_listener.py tests/test_episodes.py tests/test_apple.py`
 
+### The iOS app (EAR-B27)
+
+The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app.md`, decision
+0017). It talks only to `/api/v1`. This part (B27a) has the API client for every route, sign-in by
+emailed link or Apple, the token in the Keychain, and Settings (sign out, link Apple, delete
+account); onboarding, topics, rules and episodes follow in B27b.
+
+- **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
+  builds the app and runs the unit tests on the first available iPhone simulator, with no signing.
+  It ends with `== ios checks passed`.
+- **CI does not build it**, and neither does `scripts/test.sh`: macOS runners cost money. Run the
+  script before merging a change under `ios/`.
+- **The schema check:** the tests read `docs/api/openapi.json` and fail if a route the client calls
+  is renamed or removed, or a new route has no client method.
+- The generated `ios/Earbrief.xcodeproj` and `ios/build/` are git-ignored; `ios/` is in
+  `.dockerignore`. See `ios/README.md` for pointing a Debug build at a local server.
+
 ### Alarms: spend cap and missed publish
 
 `src/earbrief/guards.py` holds both alarms from design section 11.

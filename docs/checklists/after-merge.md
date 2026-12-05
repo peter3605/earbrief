@@ -75,3 +75,15 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## EAR-66: admin listeners view
 - [ ] Open `/admin/listeners` in production and check the primary listener's 30-day cost against `/admin/metrics`, and that the totals include deleted accounts.
+
+## EAR-B27: the iOS app
+- [ ] EAR-B27 (iOS app): confirm or change the bundle id `dev.peterho.earbrief` in
+      `ios/project.yml`. Then set `DEVELOPMENT_TEAM`, add the Sign in with Apple capability for the
+      App ID in the developer portal, and set `APPLE_BUNDLE_ID` on the box to the same bundle id
+      (see the EAR-B26 item).
+- [ ] EAR-B27: run the app on your phone from Xcode. Check Sign in with Apple, both with an invited
+      email and with a private relay address (expect "no invite", then sign in by link and use
+      "Link Sign in with Apple"), and the emailed link pasted in.
+- [ ] EAR-B27: TestFlight. Archive, upload, and install on your phone.
+- [ ] EAR-B27 (after part 2): on the device, check the Apple Podcasts, Overcast and Pocket Casts subscribe links
+      on the subscribe step.

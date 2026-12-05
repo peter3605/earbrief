@@ -48,7 +48,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. Now: EAR-B27a.
+2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. B27a done (part 1 of 2). Now: EAR-B27b.
 The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
 to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
 a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
@@ -160,3 +160,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05 EAR-B26b done (part 2 of 3): src/earbrief/episodes.py (published_episode, list_episodes, episode_segments, rate_segment; the web player, feedback and rating routes now call it), nine routes (topics, rules, episodes, rating, feed link). Tester PASS (full run `== all checks passed`), reviewer PASS, no fix rounds. Carried to B26c: make RatingIn strict (JSON `true` is accepted as 1 today).
 - 2026-12-05 Plan change: EAR-B27 split into B27a and B27b; B28 now depends on B27b. Decision 0017 (iOS 17.0 minimum, no packages, xcodeproj not committed, bundle id placeholder dev.peterho.earbrief), spec docs/specs/ios-app.md. Xcode 26.6, XcodeGen and an iOS 26.5 simulator are installed.
 - 2026-12-05 EAR-B26c done (part 3 of 3): onboarding.interpret_setup and submit_about (web and API share them), POST /api/v1/onboarding/about, GET /api/v1/onboarding/first-episode, RatingIn takes only integers 1 and -1 (before-validator). Tester PASS (2253 passed, `== all checks passed`; added a real two-connection race test), reviewer PASS, no fix rounds. Reviewer's should-fix (onboarding imports the private account._run; make it a public run_async) logged in BLOCKED.md follow-ups (B27a touches no Python). EAR-B26 story In Review.
+- 2026-12-05 EAR-B27a done (part 1 of 2): ios/ XcodeGen project (iOS 17, Swift 6, no packages), APIClient over all 18 /api/v1 routes, Keychain token store, AuthModel, LinkToken, the Apple nonce helper, RootView, SignInView, SettingsView; scripts/ios-test.sh. Tester PASS (59 iOS tests, `== ios checks passed`; `== all checks passed`), reviewer PASS, no fix rounds. Reviewer's should-fix (Apple cancel shows an error) carried into B27b via the spec. Spec now says a non-confirm URL is accepted only with host `earbrief`. CI green on 98125b5.
