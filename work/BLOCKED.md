@@ -243,6 +243,18 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
 - From EAR-B26c: the API takes OPML as JSON text, so an export that declares a non-UTF-8 encoding
   would give garbled non-ASCII show names instead of an error. A file upload route would fix it.
 
+### The run stopped: no allowed way to wait for build capacity (2026-12-05)
+- **What happened:** the build governor refused to start the EAR-B27b implementer (machine at
+  capacity, 4 of 1 slots held). Rule 11 says to `sleep 300` and retry, but the harness blocks a
+  foreground `sleep 300`. Its only suggestion is a polling loop, which rule 13 forbids. So I
+  stopped rather than retry another way.
+- **State:** EAR-B26 is done (In Review) and EAR-B27a is committed (31cece1). EAR-B27b's spec
+  section and brief are written but uncommitted, and nothing is implemented. EAR-B27b, B28, B29
+  and B30 are `todo`.
+- **To resume:** start a run when the machine is quieter. To stop this happening again, either
+  let the harness allow the single `sleep 300`, or change rule 11 to name a wait the harness
+  allows.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)

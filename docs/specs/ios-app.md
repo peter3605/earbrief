@@ -139,19 +139,70 @@ scripts/ios-test.sh
 | `transport` | Can't reach earbrief. Check your connection. |
 | anything else | Something went wrong. Try again. |
 
-## B27b (outline; detail in its brief)
+## B27b: onboarding, topics, rules, episode list, feed link
 
-Onboarding, topics, rules and the episode list.
+The app adds no client methods; it uses the B27a `EarbriefAPI`. Each screen has a `@MainActor
+@Observable` view model that takes an `EarbriefAPI` and is unit tested against the fake. Views hold
+no logic beyond binding.
 
-- **Onboarding** follows the web's steps:
-  - topics (`PUT /topics`);
-  - your own words, with an optional OPML file through `fileImporter` (read as UTF-8 text) and a
-    time zone picker defaulting to `TimeZone.current` (`POST /onboarding/about`);
-  - subscribe or listen here, with the feed URL, copy, and the three app links in the formats of
-    `onboarding.app_links`;
-  - the first-episode state, polled every 10 s for up to 15 minutes while on screen.
-- The home tabs are Episodes (the list, read only until B28), Topics, Rules and Settings.
-- View models are tested against a fake `EarbriefAPI`.
-- Carried from B27a's review: cancelling the Apple sheet shows nothing. A pure
-  `AppleSignIn.isCancel(_:)` (true for `ASAuthorizationError.canceled`) is checked before
-  `appleFailed()` in both Apple handlers, and unit tested with `.canceled` and `.failed`.
+### Onboarding (`listener.started == false`)
+
+`OnboardingModel` replaces B27a's placeholder. Its `step` is `.topics`, `.about`, `.subscribe` or
+`.firstEpisode`, the web's order. It starts at `.topics`.
+
+- **Topics.** Load `GET /topics` and show each topic's name, description and `region_name`, with
+  `chosen` as the starting tick. "Next" calls `PUT /topics` with the ticked keys. With none ticked
+  the button is disabled. On 422 `no_topics` show "Pick at least one topic." On success go to
+  `.about`.
+- **Your own words.** Two text fields, "What do you want to hear about?" and "Anything you don't
+  want?" (each at most 2000 characters; the model trims to that). An optional OPML file through
+  `fileImporter` (`.xml` and `public.opml` if declared, else `.xml`/`.data`): read as UTF-8 text.
+  A file that is not UTF-8 or is over 1,000,000 bytes (the server's `opml.MAX_OPML_BYTES`) is
+  rejected in the app with "That file can't be read. Export your podcasts as OPML and try again."
+  A time-zone picker defaulting to `TimeZone.current.identifier`. "Next" calls
+  `onboardingAbout(...)`. Replies:
+  - 201: keep `feed_url` (may be null) and go to `.subscribe`.
+  - 409 `already_started`: call `AuthModel.refresh()` (re-read `me()`), which shows home.
+  - 409 `topics_needed`: back to `.topics` with "Pick at least one topic."
+  - 422 `time_zone`: "Pick your time zone from the list."
+  - 422 `opml`: "That file can't be read. Export your podcasts as OPML and try again."
+  - other 422: "That's too long. Shorten it and try again."
+  - otherwise the B27a error table.
+- **Subscribe or listen here.** With a `feed_url`: show it, a "Copy" button (`UIPasteboard`), and
+  the three app links from a pure `SubscribeLinks.make(feedURL:) -> [(name, URL)]`. Its formats
+  match `onboarding.app_links` exactly (Apple Podcasts `podcast://` + URL without scheme; Overcast
+  `overcast://x-callback-url/add?url=` + the URL percent-encoded with no safe characters; Pocket
+  Casts `pktc://subscribe/` + URL without scheme), tested with the same vectors as the Python
+  tests. Say once that the link is shown only now and a new one can be made in Settings. With
+  `feed_url` null: "Your episodes will appear in the Episodes tab." Either way, "Done" goes to
+  `.firstEpisode`.
+- **First episode.** `FirstEpisodeModel` calls `firstEpisode()` and shows `message` as the server
+  sends it. While `state` is `queued` or `running` it polls every 10 s, for at most 15 minutes,
+  and only while the screen is shown (start on appear, cancel on disappear). Other states stop
+  polling. The sleep and clock are injected so tests run instantly. "Go to my episodes" calls
+  `AuthModel.refresh()`, which shows home now that the listener has started.
+
+### Home (`listener.started == true`)
+
+A `TabView` with Episodes, Topics, Rules and Settings.
+
+- **Episodes.** `GET /episodes`, newest first as served: title and date per row. Pull to refresh.
+  Empty: "No episodes yet. Your first one arrives in the morning." Rows do not open anything until
+  B28.
+- **Topics.** The same list as onboarding's topics, with "Save" (`PUT /topics`). On success show
+  "Saved." On 422 `no_topics` "Pick at least one topic."
+- **Rules.** `GET /rules`: groups newest first, each with its text and its rules, each rule with a
+  toggle (`PATCH`, optimistic; on failure revert and show the error sentence). A field and "Add"
+  (`POST /rules`). Replies: `saved` "Added N rules." (`rule_count`), `no-rules` "No rules found in
+  that. Try saying what to skip or prefer.", `unparsed` "Saved. It will be read again later.";
+  422 `empty` "Type a rule first.", 422 `too_long` "That's too long. Shorten it and try again.",
+  429 the table's sentence. After an add, reload.
+- **Settings.** B27a's settings plus "New feed link" (`POST /me/feed-link`): confirm first ("Your
+  old link keeps working for 7 days"), then show the URL with Copy and the three app links. A 404
+  means the feed is off: "This server doesn't serve a feed. Listen in the Episodes tab."
+
+### Carried from B27a's review
+
+Cancelling the Apple sheet shows nothing. A pure `AppleSignIn.isCancel(_:)` (true for
+`ASAuthorizationError.canceled`) is checked before `appleFailed()` in both Apple handlers, and unit
+tested with `.canceled` and `.failed`.
