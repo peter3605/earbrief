@@ -212,6 +212,12 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
 - Hovering a bar sets opacity .75, which drops it to 2.74:1 in light mode while the pointer is on
   it. A small follow-up could use an outline instead. Groom one if you want it.
 
+### EAR-59b follow-up: guard the job timeout branch like the error branch (2026-12-05, not urgent)
+
+EAR-59b's review: if writing the run row raises inside the timeout branch of `jobs._run_job`, the job
+stays `running` until the stale sweep (20 minutes) marks it failed. The error branch now has an
+outer try/except; the timeout branch could get the same. Groom as a small story if wanted.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)

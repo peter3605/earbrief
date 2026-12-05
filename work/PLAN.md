@@ -97,7 +97,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
 | EAR-57b | Fix the admin pages' accessibility: chart contrast, chart names, the empty table header (from EAR-57's review) | EAR-57 | done |
-| EAR-59b | Account for the spend of the stage in flight when a first-episode job fails unexpectedly (from EAR-59's review) | EAR-59 | todo |
+| EAR-59b | Account for the spend of the stage in flight when a first-episode job fails unexpectedly (from EAR-59's review) | EAR-59 | done |
 
 ## Phase C: after the web launch work
 
