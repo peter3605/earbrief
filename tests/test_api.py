@@ -755,11 +755,17 @@ B26B_PATHS = {
 }
 
 
+B26C_PATHS = {
+    f"{API}/onboarding/about": {"post"},
+    f"{API}/onboarding/first-episode": {"get"},
+}
+
+
 def test_the_schema_holds_the_api_paths_and_no_others(site: Api) -> None:
     r = site.client.get(f"{API}/openapi.json")
     assert r.status_code == 200
     paths = r.json()["paths"]
-    assert {p: set(ops) for p, ops in paths.items()} == {**B26A_PATHS, **B26B_PATHS}
+    assert {p: set(ops) for p, ops in paths.items()} == {**B26A_PATHS, **B26B_PATHS, **B26C_PATHS}
     assert r.json()["info"] == {"title": "earbrief API", "version": "1"}
     assert all(p.startswith(f"{API}/") for p in paths)
 

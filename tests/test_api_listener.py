@@ -28,7 +28,7 @@ from earbrief import accounts, feed_tokens, listeners, preferences
 from earbrief.llm import OfflineLLMClient
 from earbrief.web import api, media
 from earbrief.web.app import WebConfig
-from test_api import API, B26A_PATHS, B26B_PATHS, EMAIL, Api, listener_user, make_user
+from test_api import API, B26A_PATHS, B26B_PATHS, B26C_PATHS, EMAIL, Api, listener_user, make_user
 from test_apple import AUD, NOW
 from test_multi_listener import owned_by
 from test_onboarding import seed_catalog, topics_of
@@ -492,4 +492,4 @@ def test_the_schema_holds_every_b26b_path(world: World) -> None:
     paths = world.client.get(f"{API}/openapi.json").json()["paths"]
     for path, ops in B26B_PATHS.items():
         assert set(paths[path]) == ops, path
-    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS)
+    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS) | set(B26C_PATHS)

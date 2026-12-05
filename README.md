@@ -1068,7 +1068,8 @@ uv run pytest tests/test_web.py
     Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
     topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
     words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
-    bad OPML is a 400 with the text kept) and the subscribe page. The typed text is seeded through
+    bad OPML is a 400 with the text kept; the step is `onboarding.submit_about`, shared with the
+    JSON API) and the subscribe page. The typed text is seeded through
     the same parse and embed path as `/setup`, for the user's own listener; a model failure never
     blocks. Finishing starts the listener and issues its feed token. The feed link is shown
     once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
@@ -1153,9 +1154,9 @@ uv run pytest tests/test_web.py
 
 ### The JSON API (EAR-B26)
 
-The iOS app talks to `/api/v1` (`src/earbrief/web/api.py`; `docs/specs/api.md`, decision 0016). This
+The iOS app talks to `/api/v1` (`src/earbrief/web/api.py`; `docs/specs/api.md`, decision 0016). It
 is built in three parts: signing in, `me` and account deletion (B26a); topics, rules, episodes,
-ratings and the feed link (B26b); onboarding (B26c, not yet). All use the same router and auth.
+ratings and the feed link (B26b); onboarding (B26c). All use the same router and auth.
 
 - **Auth is `Authorization: Bearer <token>` and nothing else.** The token comes from
   `POST /api/v1/session` (an emailed link's token) or `POST /api/v1/session/apple`. It is a session
@@ -1202,6 +1203,20 @@ ratings and the feed link (B26b); onboarding (B26c, not yet). All use the same r
   route still answers, so a missing setting breaks nothing (EI-11); the app resolves a relative URL
   against its API base. Another listener's episode, segment or rule is 404, as one that does not
   exist (EI-4).
+
+  **Onboarding routes (B26c).** Both call the service the web page calls
+  (`onboarding.submit_about`, `onboarding.interpret_setup`), so the page and the app cannot disagree.
+  The chosen topics come first (`PUT /topics`).
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `POST /onboarding/about` `{want, dont_want, opml, time_zone}` | 201 `{feed_url}`, `no-store`; `feed_url` is null when the feed is off, and the listener still starts. `want` and `dont_want` are at most 2000 characters, `opml` is the export's text (at most 1 MB), a null `time_zone` is `America/New_York` | 404, 409 `already_started` / `topics_needed`, 422 `time_zone` / `opml` / a field over its limit, 429 (5 an hour per user, checked after the zone and before any model call) |
+  | `GET /onboarding/first-episode` | 200 `{state, message}`, `no-store`, the bearer's own job only | 404 |
+
+  A bad zone costs no try; a bad OPML does, as on the web. A model failure never blocks: the text
+  is kept with no rules. With `FIRST_EPISODE_JOBS=1` one job is queued; two racing submits write
+  one setup row and one job and both get 201 (the second gets a fresh token). Neither the typed
+  text nor the OPML is logged. `uv run pytest tests/test_api_onboarding.py`.
 
   The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to
   `/api/v1/session`. Opening it in the app needs universal links, which is Peter's signing work

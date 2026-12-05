@@ -193,3 +193,7 @@ The edge cases each get a test:
 - the seed-text length with the whole real catalog chosen;
 - `Cache-Control: no-store` on every page that shows a token;
 - every new page passes the EAR-57 structure test, added to its page list.
+
+## Since EAR-B26c
+
+The about step's logic is `onboarding.submit_about`, shared with `POST /api/v1/onboarding/about`. Its order (time zone, rate limit, OPML, seed, interpret, time zone saved, `complete` under `FOR UPDATE`, first-episode job when `FIRST_EPISODE_JOBS=1`) is in `docs/specs/api.md`, "Onboarding service and routes, B26c". It replaces the order given above.

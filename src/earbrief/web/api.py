@@ -1,5 +1,5 @@
 """The JSON API for the iOS app: sign-in, sessions, ``me`` and account deletion (EAR-B26a), then
-topics, rules, episodes, ratings and the feed link (EAR-B26b).
+topics, rules, episodes, ratings and the feed link (EAR-B26b), then onboarding (EAR-B26c).
 
 ``docs/specs/api.md`` and decision 0016. Handlers parse JSON, call a service function and shape the
 reply; there is no SQL here. Auth is ``Authorization: Bearer <session token>`` and nothing else, so
@@ -27,9 +27,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException,
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from earbrief import account, accounts, episodes, listens, onboarding
+from earbrief import account, accounts, episodes, jobs, listeners, listens, onboarding, opml
 from earbrief.apple import (
     AppleIdentity,
     AppleKeys,
@@ -39,6 +39,7 @@ from earbrief.apple import (
 )
 from earbrief.publish import episode_title
 from earbrief.web.app import (
+    ONBOARDING_LIMIT,
     RULES_LIMIT,
     SIGNIN_WINDOW,
     Now,
@@ -190,6 +191,15 @@ class EpisodeDetailOut(EpisodeOut):
 class RatingIn(BaseModel):
     rating: Literal[1, -1]
 
+    @field_validator("rating", mode="before")
+    @classmethod
+    def _plain_int(cls, value: object) -> object:
+        """Pydantic's strict mode still lets ``true`` and ``1.0`` match ``Literal[1]``, so check
+        the type here: a JSON ``true`` is not a thumb (B26b review)."""
+        if type(value) is not int:
+            raise ValueError("rating must be 1 or -1")
+        return value
+
 
 class RatingOut(BaseModel):
     segment_id: int
@@ -198,6 +208,30 @@ class RatingOut(BaseModel):
 
 class FeedLinkOut(BaseModel):
     feed_url: str
+
+
+class AboutIn(BaseModel):
+    want: str = Field("", max_length=2000)
+    dont_want: str = Field("", max_length=2000)
+    opml: str | None = None
+    time_zone: str | None = Field(None, max_length=100)
+
+    @field_validator("opml")
+    @classmethod
+    def _opml_size(cls, value: str | None) -> str | None:
+        """At most ``opml.MAX_OPML_BYTES`` bytes of UTF-8, not characters."""
+        if value is not None and len(value.encode()) > opml.MAX_OPML_BYTES:
+            raise ValueError("too long")
+        return value
+
+
+class AboutOut(BaseModel):
+    feed_url: str | None
+
+
+class FirstEpisodeOut(BaseModel):
+    state: str
+    message: str
 
 
 def _responses(*codes: int) -> dict[int | str, dict[str, object]]:
@@ -609,6 +643,75 @@ def new_feed_link(request: Request, listener: Listener, conn: Tx, now: Now) -> R
     body = FeedLinkOut(feed_url=config.absolute("/feed.xml?t=" + token))
     # The one reply that carries the raw token: keep it out of every cache.
     return JSONResponse(body.model_dump(), status_code=201, headers={"Cache-Control": "no-store"})
+
+
+# ── Routes, B26c: onboarding ────────────────────────────────────────────────
+
+
+@router.post(
+    "/onboarding/about",
+    status_code=201,
+    response_model=AboutOut,
+    summary="Finish onboarding: what you want, an optional OPML export, a time zone",
+    responses=_responses(404, 409, 422, 429),
+)
+def post_about(
+    request: Request, body: AboutIn, auth: Auth, listener: Listener, conn: Tx, now: Now
+) -> Response:
+    """The web's about step through the same ``onboarding.submit_about``. The feed URL is in this
+    reply only (EI-8); the typed text and the OPML are never logged."""
+    config: WebConfig = request.app.state.config
+    assert config.listen_salt
+    if onboarding.is_started(conn, listener):
+        return _error(409, "already_started")
+    if not onboarding.saved_keys(conn, listener):
+        return _error(409, "topics_needed")
+    zone = body.time_zone if body.time_zone is not None else listeners.DEFAULT_TIME_ZONE
+    if not listeners.valid_time_zone(zone):
+        return _error(422, "time_zone")  # before the limit: a bad zone costs no try
+    key = listens.keyed_hash(config.listen_salt, str(auth.user.user_id)) or ""
+    if not accounts.allow(
+        conn, "onboarding", key, limit=ONBOARDING_LIMIT, window=SIGNIN_WINDOW, now=now
+    ):
+        return _error(429, "rate_limited")  # returned, not raised: the event must be kept
+    try:
+        token = onboarding.submit_about(
+            conn,
+            listener,
+            want=body.want,
+            dont_want=body.dont_want,
+            opml_data=body.opml.encode() if body.opml else None,
+            time_zone=zone,
+            llm=request.app.state.llm_client,
+            parse_model=config.preferences_model,
+            embed_model=config.embed_model,
+            first_episode_jobs=config.first_episode_jobs,
+            now=now,
+        )
+    except onboarding.OnboardingError as exc:
+        # Nothing was written but the rate-limit event, which must survive.
+        code = {"time-zone": "time_zone", "opml": "opml", "no-topics": "topics_needed"}[exc.args[0]]
+        return _error(409 if code == "topics_needed" else 422, code)
+    feed_url = config.absolute("/feed.xml?t=" + token) if config.serves_feed else None
+    return JSONResponse(
+        AboutOut(feed_url=feed_url).model_dump(),
+        status_code=201,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get(
+    "/onboarding/first-episode",
+    response_model=FirstEpisodeOut,
+    summary="Where the first episode stands",
+    responses=_responses(404),
+)
+def get_first_episode(listener: Listener, conn: Tx) -> Response:
+    state = jobs.first_episode_state(conn, listener)
+    return JSONResponse(
+        FirstEpisodeOut(state=state, message=jobs.MESSAGES[state]).model_dump(),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # ── Schema ─────────────────────────────────────────────────────────────────

@@ -48,7 +48,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c in progress.
+2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. Now: EAR-B27a.
 The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
 to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
 a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
@@ -158,3 +158,5 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05 EAR-B26a done (part 1 of 3): apple.py (pyjwt RS256, iss, aud, sha256 nonce, injectable key fetch with a 60 s refetch guard), migration 0030 users.apple_sub, apple_signin and link_apple (Apple never creates accounts), the /api/v1 router (bearer only), seven routes, a shared request_signin_link for web and API, the schema at /api/v1/openapi.json and docs/api/openapi.json, README section. Fix round 1: a bad bearer gets 404 (EI-4), not 401; the 401 proposal is logged for Peter. Tester PASS (2162 passed), reviewer PASS. Follow-ups logged in BLOCKED.md.
 - 2026-12-05 Read README.md for this run: the case study, the web service, the JSON API, alarms and delivery. Not read: the pipeline stage sections (180-764), which no Phase C story touches. B26b brief written; implementer running.
 - 2026-12-05 EAR-B26b done (part 2 of 3): src/earbrief/episodes.py (published_episode, list_episodes, episode_segments, rate_segment; the web player, feedback and rating routes now call it), nine routes (topics, rules, episodes, rating, feed link). Tester PASS (full run `== all checks passed`), reviewer PASS, no fix rounds. Carried to B26c: make RatingIn strict (JSON `true` is accepted as 1 today).
+- 2026-12-05 Plan change: EAR-B27 split into B27a and B27b; B28 now depends on B27b. Decision 0017 (iOS 17.0 minimum, no packages, xcodeproj not committed, bundle id placeholder dev.peterho.earbrief), spec docs/specs/ios-app.md. Xcode 26.6, XcodeGen and an iOS 26.5 simulator are installed.
+- 2026-12-05 EAR-B26c done (part 3 of 3): onboarding.interpret_setup and submit_about (web and API share them), POST /api/v1/onboarding/about, GET /api/v1/onboarding/first-episode, RatingIn takes only integers 1 and -1 (before-validator). Tester PASS (2253 passed, `== all checks passed`; added a real two-connection race test), reviewer PASS, no fix rounds. Reviewer's should-fix (onboarding imports the private account._run; make it a public run_async) logged in BLOCKED.md follow-ups (B27a touches no Python). EAR-B26 story In Review.

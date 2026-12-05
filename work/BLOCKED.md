@@ -238,6 +238,10 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
   the same way). No such user exists today.
 - When fetching Apple's keys fails, the cause is logged only at info level, and the app sees 401
   `invalid_token`.
+- From EAR-B26c's review: `onboarding.py` imports the private `account._run`. Rename it to a
+  public `run_async` used by both modules. Cosmetic.
+- From EAR-B26c: the API takes OPML as JSON text, so an export that declares a non-UTF-8 encoding
+  would give garbled non-ASCII show names instead of an error. A file upload route would fix it.
 
 ## Blocked tasks
 

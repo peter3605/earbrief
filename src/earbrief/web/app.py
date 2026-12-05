@@ -118,6 +118,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from email.utils import format_datetime
+from functools import partial
 from html import escape
 from pathlib import Path
 from typing import Annotated, TypeVar
@@ -173,7 +174,7 @@ from earbrief.db import database_url
 from earbrief.guards import SpendConfig
 from earbrief.ingest import FeedItem
 from earbrief.listeners import PRIMARY
-from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
+from earbrief.llm import LLMClient, ProviderNotConfiguredError, client_from_env
 from earbrief.mailer import Mailer, MailError
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
@@ -206,9 +207,6 @@ TEMPLATES = Jinja2Templates(
 )
 
 TEMPLATES.env.globals["time_zones"] = listener_zones.TIME_ZONES
-
-#: Tokens one setup answer may spend: one parse and one embeddings call.
-SETUP_TOKEN_CAP = 40_000
 
 _R = TypeVar("_R", bound="Response")
 
@@ -989,33 +987,6 @@ def _setup_redirect(token: str, message: str) -> RedirectResponse:
     return RedirectResponse(f"/setup?{query}", status_code=303, headers=PRIVATE_HEADERS)
 
 
-async def _interpret_setup(
-    client: LLMClient | None,
-    text_raw: str,
-    known_topics: list[str],
-    arm_topics: list[str],
-    config: WebConfig,
-    shows: list[str],
-) -> tuple[preferences.Parsed, profiles.Seed | None] | None:
-    """The parsed setup answer and its seed, or None when it could not be parsed."""
-    if client is None:
-        return None
-    try:
-        return await profiles.interpret_setup(
-            client,
-            text_raw,
-            known_topics=known_topics,
-            arm_topics=arm_topics,
-            parse_model=config.preferences_model,
-            embed_model=config.embed_model,
-            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
-            shows=shows,
-        )
-    except Exception:
-        log.exception("setup: parse failed")
-        return None
-
-
 # ── Email-in ───────────────────────────────────────────────────────────────
 
 
@@ -1488,29 +1459,30 @@ def create_app(
                 zone,
             )
         data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
-        shows: list[str] = []
-        if data:
-            try:
-                shows = opml.statements(opml.parse(data))
-            except opml.OPMLError as exc:
-                log.info("onboarding: OPML upload refused: %s", exc)
+        try:
+            token = onboarding.submit_about(
+                conn,
+                listener_id,
+                want=want,
+                dont_want=dont_want,
+                opml_data=data,
+                time_zone=zone,
+                llm=llm_client,
+                parse_model=config.preferences_model,
+                embed_model=config.embed_model,
+                first_episode_jobs=config.first_episode_jobs,
+                now=now,
+            )
+        except onboarding.OnboardingError as exc:
+            if exc.args[0] == "opml":
                 return about_page(
                     request, user, 400, "That file isn't an OPML export.", want, dont_want, zone
                 )
-        text_raw = onboarding.seed_text(chosen, want, dont_want)
-        result = anyio.from_thread.run(
-            _interpret_setup,
-            llm_client,
-            text_raw,
-            preferences.known_topics(conn),
-            profiles.arm_topics(conn, listener_id=listener_id),
-            config,
-            shows,
-        )
-        listener_zones.set_time_zone(conn, listener_id, zone)
-        token = onboarding.complete(conn, listener_id, text_raw, result, now=now)
-        if config.first_episode_jobs:
-            jobs.enqueue_first_episode(conn, listener_id, now=now)
+            if exc.args[0] == "time-zone":
+                return about_page(
+                    request, user, 400, "Pick a time zone from the list.", want, dont_want
+                )
+            return redirect_to(request, user, "/onboarding/topics")
         return subscribe_page(request, user, conn, token)
 
     @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
@@ -2178,7 +2150,16 @@ def create_app(
                 return _setup_redirect(t, "no-shows")
         known = preferences.known_topics(conn)
         result = anyio.from_thread.run(
-            _interpret_setup, llm_client, text_raw, known, profiles.arm_topics(conn), config, shows
+            partial(
+                onboarding.interpret_setup,
+                llm_client,
+                text_raw,
+                known,
+                profiles.arm_topics(conn),
+                parse_model=config.preferences_model,
+                embed_model=config.embed_model,
+                shows=shows,
+            )
         )
         if result is None:
             # The answer is kept, but with no rules it must not retire the last

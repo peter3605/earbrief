@@ -1,6 +1,67 @@
 {
   "components": {
     "schemas": {
+      "AboutIn": {
+        "properties": {
+          "dont_want": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Dont Want",
+            "type": "string"
+          },
+          "opml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opml"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "want": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Want",
+            "type": "string"
+          }
+        },
+        "title": "AboutIn",
+        "type": "object"
+      },
+      "AboutOut": {
+        "properties": {
+          "feed_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Url"
+          }
+        },
+        "required": [
+          "feed_url"
+        ],
+        "title": "AboutOut",
+        "type": "object"
+      },
       "AppleIn": {
         "properties": {
           "identity_token": {
@@ -151,6 +212,24 @@
           "feed_url"
         ],
         "title": "FeedLinkOut",
+        "type": "object"
+      },
+      "FirstEpisodeOut": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "message"
+        ],
+        "title": "FirstEpisodeOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -985,6 +1064,113 @@
           }
         ],
         "summary": "Issue a new feed link (shown once)"
+      }
+    },
+    "/api/v1/onboarding/about": {
+      "post": {
+        "description": "The web's about step through the same ``onboarding.submit_about``. The feed URL is in this\nreply only (EI-8); the typed text and the OPML are never logged.",
+        "operationId": "post_about_api_v1_onboarding_about_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AboutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AboutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Finish onboarding: what you want, an optional OPML export, a time zone"
+      }
+    },
+    "/api/v1/onboarding/first-episode": {
+      "get": {
+        "operationId": "get_first_episode_api_v1_onboarding_first_episode_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstEpisodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Where the first episode stands"
       }
     },
     "/api/v1/rules": {
