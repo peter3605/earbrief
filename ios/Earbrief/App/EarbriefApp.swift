@@ -3,10 +3,12 @@ import SwiftUI
 @main
 struct EarbriefApp: App {
     @State private var auth: AuthModel
+    private let api: any EarbriefAPI
 
     init() {
         let tokens = KeychainTokenStore()
         let api = APIClient(baseURL: Self.baseURL, tokens: tokens)
+        self.api = api
         _auth = State(initialValue: AuthModel(api: api, tokens: tokens))
     }
 
@@ -22,7 +24,7 @@ struct EarbriefApp: App {
                 // The unit tests host the app; keep it from touching the Keychain or network.
                 Color.clear
             } else {
-                RootView(auth: auth)
+                RootView(auth: auth, api: api)
             }
         }
     }

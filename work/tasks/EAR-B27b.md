@@ -80,3 +80,13 @@ None. The about step calls a model on the server; the iOS tests use the fake API
 - EI-4: the app only reads and changes its own listener's data, through its own bearer token.
 - EI-8: the feed URL is shown once and never logged; no typed text or OPML in any log.
 - EI-11: a null `feed_url` (feed off) still finishes onboarding and points to the Episodes tab.
+
+## Changes
+- 2026-12-05, fix round 1 after review (PASS with should-fixes), spec updated to match:
+  - `AuthModel.refresh()` returns its failure sentence, and the onboarding screens that call it
+    (409 `already_started`, "Go to my episodes") show it. Tested with a refresh that fails.
+  - A failed rule toggle finds the rule again by `preference_id` and `index` before reverting, so
+    a reload during the call cannot revert the wrong rule or index out of range. Tested with a
+    reload that inserts a group at index 0 while the PATCH is pending.
+  - First-episode polling keeps going after a `transport` error (next tick, within 15 minutes) and
+    stops on any other error. Tested.

@@ -179,8 +179,14 @@ no logic beyond binding.
 - **First episode.** `FirstEpisodeModel` calls `firstEpisode()` and shows `message` as the server
   sends it. While `state` is `queued` or `running` it polls every 10 s, for at most 15 minutes,
   and only while the screen is shown (start on appear, cancel on disappear). Other states stop
-  polling. The sleep and clock are injected so tests run instantly. "Go to my episodes" calls
+  polling. A `transport` error keeps polling on the next tick (within the 15 minutes) and shows
+  the transport sentence meanwhile; any other error stops polling and shows its sentence. The
+  sleep and clock are injected so tests run instantly. "Go to my episodes" calls
   `AuthModel.refresh()`, which shows home now that the listener has started.
+
+- **Refresh failures.** `AuthModel.refresh()` returns the failure sentence (`String?`, nil on
+  success). Wherever onboarding calls it (409 `already_started`, "Go to my episodes") the
+  sentence is shown on that screen.
 
 ### Home (`listener.started == true`)
 
@@ -192,7 +198,7 @@ A `TabView` with Episodes, Topics, Rules and Settings.
 - **Topics.** The same list as onboarding's topics, with "Save" (`PUT /topics`). On success show
   "Saved." On 422 `no_topics` "Pick at least one topic."
 - **Rules.** `GET /rules`: groups newest first, each with its text and its rules, each rule with a
-  toggle (`PATCH`, optimistic; on failure revert and show the error sentence). A field and "Add"
+  toggle (`PATCH`, optimistic; on failure find the rule again by `preference_id` and `index`, revert it if it is still there, and show the error sentence). A field and "Add"
   (`POST /rules`). Replies: `saved` "Added N rules." (`rule_count`), `no-rules` "No rules found in
   that. Try saying what to skip or prefer.", `unparsed` "Saved. It will be read again later.";
   422 `empty` "Type a rule first.", 422 `too_long` "That's too long. Shorten it and try again.",

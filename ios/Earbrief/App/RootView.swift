@@ -1,10 +1,29 @@
 import SwiftUI
 
+/// Which screen the auth state shows. Pure, so a test can check the routing.
+enum AppRoute: Equatable {
+    case checking, signedOut, noListener, onboarding, home
+
+    static func `for`(_ state: AuthModel.State) -> AppRoute {
+        switch state {
+        case .checking: .checking
+        case .signedOut: .signedOut
+        case .signedIn(let me):
+            switch me.listener?.started {
+            case nil: .noListener
+            case false?: .onboarding
+            case true?: .home
+            }
+        }
+    }
+}
+
 struct RootView: View {
     let auth: AuthModel
+    let api: any EarbriefAPI
 
     var body: some View {
-        switch auth.state {
+        switch AppRoute.for(auth.state) {
         case .checking:
             VStack(spacing: 16) {
                 if let error = auth.loadError {
@@ -18,14 +37,7 @@ struct RootView: View {
             .task { await auth.start() }
         case .signedOut:
             SignInView(auth: auth)
-        case .signedIn(let me):
-            signedIn(me)
-        }
-    }
-
-    @ViewBuilder
-    private func signedIn(_ me: Me) -> some View {
-        if me.listener == nil {
+        case .noListener:
             NavigationStack {
                 VStack(spacing: 16) {
                     Text("This account has no listener yet.")
@@ -34,23 +46,31 @@ struct RootView: View {
                 .padding()
                 .navigationTitle("Earbrief")
             }
-        } else if me.listener?.started == false {
-            // B27b replaces this with onboarding.
-            NavigationStack {
-                VStack(spacing: 16) {
-                    Text("Finish setting up")
-                        .font(.title2)
-                    NavigationLink("Settings") { SettingsView(auth: auth, me: me) }
-                }
-                .padding()
-                .navigationTitle("Earbrief")
+        case .onboarding:
+            OnboardingView(auth: auth, api: api)
+        case .home:
+            if case .signedIn(let me) = auth.state {
+                HomeView(auth: auth, api: api, me: me)
             }
-        } else {
-            // B27b adds Episodes, Topics and Rules tabs.
-            TabView {
-                NavigationStack { SettingsView(auth: auth, me: me) }
-                    .tabItem { Label("Settings", systemImage: "gearshape") }
-            }
+        }
+    }
+}
+
+struct HomeView: View {
+    let auth: AuthModel
+    let api: any EarbriefAPI
+    let me: Me
+
+    var body: some View {
+        TabView {
+            NavigationStack { EpisodesView(model: EpisodesModel(api: api)) }
+                .tabItem { Label("Episodes", systemImage: "headphones") }
+            NavigationStack { TopicsView(model: TopicsModel(api: api)) }
+                .tabItem { Label("Topics", systemImage: "list.bullet") }
+            NavigationStack { RulesView(model: RulesModel(api: api)) }
+                .tabItem { Label("Rules", systemImage: "slider.horizontal.3") }
+            NavigationStack { SettingsView(auth: auth, api: api, me: me) }
+                .tabItem { Label("Settings", systemImage: "gearshape") }
         }
     }
 }

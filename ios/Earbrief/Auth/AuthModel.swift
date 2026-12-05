@@ -100,7 +100,25 @@ final class AuthModel {
         }
     }
 
-    /// Apple's sheet was cancelled or failed before we had a token.
+    /// Re-reads `me()` (after onboarding, or a 409 `already_started`). A failure keeps the state and
+    /// returns its sentence for the caller to show.
+    @discardableResult
+    func refresh() async -> String? {
+        do {
+            state = .signedIn(try await api.me())
+        } catch APIError.notFound {
+            tokens.clear()
+            state = .signedOut
+        } catch {
+            let sentence = Self.sentence(for: error)
+            message = sentence
+            return sentence
+        }
+        return nil
+    }
+
+    /// Apple's sheet failed before we had a token. Cancelling is not a failure; callers check
+    /// `AppleSignIn.isCancel` first.
     func appleFailed() {
         message = Self.sentence(for: APIError.unauthorized("invalid_token"))
     }

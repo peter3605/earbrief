@@ -82,21 +82,70 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
     func linkApple(identityToken: String, nonce: String) async throws { try linkAppleResult.get() }
     func deleteAccount() async throws { try deleteResult.get() }
 
-    func topics() async throws -> [Topic] { fatalError("unused") }
-    func setTopics(_ keys: [String]) async throws -> [String] { fatalError("unused") }
-    func rules() async throws -> [RuleGroup] { fatalError("unused") }
-    func addRule(text: String) async throws -> RuleAdded { fatalError("unused") }
-    func setRule(preferenceID: Int, index: Int, active: Bool) async throws { fatalError("unused") }
-    func episodes() async throws -> [Episode] { fatalError("unused") }
+    var topicsResult: Result<[Topic], Error> = .success([])
+    var setTopicsResult: Result<[String], Error> = .success([])
+    var setTopicsSent: [[String]] = []
+    var rulesResults: [Result<[RuleGroup], Error>] = [.success([])]
+    var rulesCalls = 0
+    var addRuleResult: Result<RuleAdded, Error> = .failure(APIError.transport)
+    var addRuleSent: [String] = []
+    var setRuleResult: Result<Void, Error> = .success(())
+    var setRuleHook: (() async -> Void)?
+    var episodesResult: Result<[Episode], Error> = .success([])
+    var newFeedLinkResult: Result<String, Error> = .failure(APIError.notFound)
+    var newFeedLinkCalls = 0
+    var aboutResult: Result<String?, Error> = .success(nil)
+    struct AboutSent: Equatable { let want: String; let dontWant: String; let opml: String?; let timeZone: String? }
+    var aboutSent: [AboutSent] = []
+    var firstEpisodeResults: [Result<FirstEpisodeState, Error>] = []
+    var firstEpisodeCalls = 0
+
+    func topics() async throws -> [Topic] { try topicsResult.get() }
+    func setTopics(_ keys: [String]) async throws -> [String] {
+        setTopicsSent.append(keys)
+        return try setTopicsResult.get()
+    }
+    func rules() async throws -> [RuleGroup] {
+        let i = min(rulesCalls, rulesResults.count - 1)
+        rulesCalls += 1
+        return try rulesResults[i].get()
+    }
+    func addRule(text: String) async throws -> RuleAdded {
+        addRuleSent.append(text)
+        return try addRuleResult.get()
+    }
+    func setRule(preferenceID: Int, index: Int, active: Bool) async throws {
+        await setRuleHook?()
+        try setRuleResult.get()
+    }
+    func episodes() async throws -> [Episode] { try episodesResult.get() }
     func episode(id: Int) async throws -> EpisodeDetail { fatalError("unused") }
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply {
         fatalError("unused")
     }
-    func newFeedLink() async throws -> String { fatalError("unused") }
-    func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
-        fatalError("unused")
+    func newFeedLink() async throws -> String {
+        newFeedLinkCalls += 1
+        return try newFeedLinkResult.get()
     }
-    func firstEpisode() async throws -> FirstEpisodeState { fatalError("unused") }
+    func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
+        aboutSent.append(AboutSent(want: want, dontWant: dontWant, opml: opml, timeZone: timeZone))
+        return try aboutResult.get()
+    }
+    func firstEpisode() async throws -> FirstEpisodeState {
+        let i = min(firstEpisodeCalls, firstEpisodeResults.count - 1)
+        firstEpisodeCalls += 1
+        return try firstEpisodeResults[i].get()
+    }
+}
+
+func topic(_ key: String, chosen: Bool = false) -> Topic {
+    Topic(key: key, name: key.capitalized, description: "About \(key)", region: nil, regionName: nil, chosen: chosen)
+}
+
+func ruleGroup(id: Int = 1, rules: [(Int, Bool)] = [(0, true), (1, false)]) -> RuleGroup {
+    RuleGroup(
+        id: id, text: "skip sport", createdAt: "2026-12-01", fromSignup: false,
+        rules: rules.map { RuleItem(index: $0.0, text: "rule \($0.0)", active: $0.1) })
 }
 
 let sampleMe = Me(

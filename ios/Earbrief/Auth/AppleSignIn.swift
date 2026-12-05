@@ -31,6 +31,11 @@ enum AppleSignIn {
         return raw
     }
 
+    /// True when the person closed Apple's sheet: nothing to show.
+    static func isCancel(_ error: Error) -> Bool {
+        (error as? ASAuthorizationError)?.code == .canceled
+    }
+
     static func identityToken(from authorization: ASAuthorization) -> String? {
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
               let data = credential.identityToken

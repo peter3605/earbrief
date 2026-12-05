@@ -47,6 +47,7 @@ struct SignInView: View {
     }
 
     private func handleApple(_ result: Result<ASAuthorization, Error>) {
+        if case .failure(let error) = result, AppleSignIn.isCancel(error) { return }
         guard case .success(let authorization) = result,
               let token = AppleSignIn.identityToken(from: authorization)
         else {

@@ -1244,9 +1244,10 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 ### The iOS app (EAR-B27)
 
 The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app.md`, decision
-0017). It talks only to `/api/v1`. This part (B27a) has the API client for every route, sign-in by
-emailed link or Apple, the token in the Keychain, and Settings (sign out, link Apple, delete
-account); onboarding, topics, rules and episodes follow in B27b.
+0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
+Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
+OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics, Rules and Settings
+(new feed link, sign out, link Apple, delete account). Playing audio is B28.
 
 - **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
   builds the app and runs the unit tests on the first available iPhone simulator, with no signing.

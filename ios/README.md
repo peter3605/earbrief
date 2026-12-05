@@ -3,6 +3,9 @@
 SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app.md`; decision:
 `docs/decisions/0017-ios-app.md`.
 
+The app signs in, runs onboarding, and has Episodes (a list; nothing opens yet), Topics, Rules and
+Settings (including a new feed link) tabs.
+
 ## Generate the project
 
 The `.xcodeproj` is not committed. From the repo root:
