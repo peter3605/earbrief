@@ -22,14 +22,25 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
-from earbrief import account, accounts, episodes, jobs, listeners, listens, onboarding, opml
+from earbrief import (
+    account,
+    accounts,
+    episodes,
+    jobs,
+    listen_events,
+    listeners,
+    listens,
+    onboarding,
+    opml,
+)
 from earbrief.apple import (
     AppleIdentity,
     AppleKeys,
@@ -54,7 +65,12 @@ log = logging.getLogger(__name__)
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi.json"
 #: Session and Apple sign-ins per client address per hour (docs/specs/api.md).
 SESSION_LIMIT = 20
+#: Listening-event batches per user per hour (decision 0018).
+LISTEN_EVENTS_LIMIT = 60
 _MAX_TOKEN = 200
+_MAX_SMALLINT = 32767
+_MAX_INT = 2**31 - 1
+_MAX_BIGINT = 2**63 - 1
 _ID = re.compile(r"\d{1,18}")
 
 
@@ -204,6 +220,41 @@ class RatingIn(BaseModel):
 class RatingOut(BaseModel):
     segment_id: int
     rating: int
+
+
+class ListenEventIn(BaseModel):
+    id: UUID
+    episode_id: int = Field(ge=0, le=_MAX_BIGINT)
+    chapter: int = Field(ge=0, le=_MAX_SMALLINT)
+    kind: Literal["start", "complete", "skip", "stop"]
+    position_ms: int = Field(ge=0, le=_MAX_INT)
+    occurred_at: AwareDatetime
+
+    @field_validator("episode_id", "chapter", "position_ms", mode="before")
+    @classmethod
+    def _plain_int(cls, value: object) -> object:
+        """A JSON ``true`` or ``1.5`` is not an integer here (as for ``RatingIn``)."""
+        if type(value) is not int:
+            raise ValueError("must be an integer")
+        return value
+
+    @field_validator("occurred_at", mode="before")
+    @classmethod
+    def _text_only(cls, value: object) -> object:
+        """Only an ISO 8601 string with an offset; a bare number would be read as a timestamp."""
+        if not isinstance(value, str):
+            raise ValueError("must be an ISO 8601 string with an offset")
+        return value
+
+
+class ListenEventsIn(BaseModel):
+    events: list[ListenEventIn] = Field(min_length=1, max_length=listen_events.MAX_BATCH)
+
+
+class ListenEventsOut(BaseModel):
+    accepted: int
+    duplicates: int
+    rejected: int
 
 
 class FeedLinkOut(BaseModel):
@@ -626,6 +677,39 @@ def put_rating(
     except episodes.NotFound:
         raise ApiError(404, "not_found") from None
     return RatingOut(segment_id=sid, rating=body.rating)
+
+
+@router.post(
+    "/listen-events",
+    response_model=ListenEventsOut,
+    summary="Report what the app's player played, in batches",
+    responses=_responses(404, 422, 429),
+)
+def post_listen_events(
+    request: Request, body: ListenEventsIn, auth: Auth, listener: Listener, conn: Tx, now: Now
+) -> ListenEventsOut | JSONResponse:
+    config: WebConfig = request.app.state.config
+    assert config.listen_salt
+    # The limit comes first, so a refused batch ingests nothing.
+    key = listens.keyed_hash(config.listen_salt, str(auth.user.user_id)) or ""
+    if not accounts.allow(
+        conn, "listen_events", key, limit=LISTEN_EVENTS_LIMIT, window=SIGNIN_WINDOW, now=now
+    ):
+        return _error(429, "rate_limited")  # returned, not raised: the rate event must be kept
+    result = listen_events.ingest(
+        conn,
+        listener,
+        [
+            listen_events.EventIn(
+                e.id, e.episode_id, e.chapter, e.kind, e.position_ms, e.occurred_at
+            )
+            for e in body.events
+        ],
+        now=now,
+    )
+    return ListenEventsOut(
+        accepted=result.accepted, duplicates=result.duplicates, rejected=result.rejected
+    )
 
 
 @router.post(

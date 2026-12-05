@@ -20,7 +20,7 @@ from sqlalchemy import Connection, text
 
 from earbrief import jobs, listeners, onboarding, opml
 from earbrief.web import media
-from test_api import API, B26A_PATHS, B26B_PATHS, B26C_PATHS, EMAIL
+from test_api import API, B26A_PATHS, B26B_PATHS, B26C_PATHS, B28A_PATHS, EMAIL
 from test_api_listener import World, build
 from test_cold_start import REPLY, SetupLLM
 from test_onboarding import OPML
@@ -309,7 +309,7 @@ def test_the_schema_holds_every_b26a_b_and_c_path(world: World) -> None:
     paths = world.client.get(f"{API}/openapi.json").json()["paths"]
     for path, ops in B26C_PATHS.items():
         assert set(paths[path]) == ops, path
-    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS) | set(B26C_PATHS)
+    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS) | set(B26C_PATHS) | set(B28A_PATHS)
 
 
 # ── The service ────────────────────────────────────────────────────────────

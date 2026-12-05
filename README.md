@@ -1218,6 +1218,18 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   one setup row and one job and both get 201 (the second gets a fresh token). Neither the typed
   text nor the OPML is logged. `uv run pytest tests/test_api_onboarding.py`.
 
+  **Listening events (B28a; `docs/specs/listen-events.md`, decision 0018).**
+  `POST /listen-events` `{events: [{id, episode_id, chapter, kind, position_ms, occurred_at}]}`
+  (1 to 100; `kind` is `start`, `complete`, `skip` or `stop`; `chapter` is the index in the
+  episode's `segments`; `occurred_at` carries an offset; integers are strict) answers 200
+  `{accepted, duplicates, rejected}`, 404, 422, or 429 (60 batches an hour per user, checked first).
+  Events go to `app_listen_events` (migration 0031), de-duplicated per listener by `id`. The server
+  sets `segment_id` from the chapter index and refuses, one by one, an episode that is not the
+  listener's published one (the same answer as a missing one, EI-4), a chapter out of range, and an
+  `occurred_at` over 5 minutes ahead or 30 days old. No device data is stored and the one log line
+  per call holds counts and the listener id. Nothing reads the table yet. Account deletion removes
+  the rows. `uv run pytest tests/test_listen_events.py`.
+
   The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to
   `/api/v1/session`. Opening it in the app needs universal links, which is Peter's signing work
   (`docs/checklists/after-merge.md`); until then a listener pastes the link in.

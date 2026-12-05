@@ -262,6 +262,99 @@
         "title": "KeysIO",
         "type": "object"
       },
+      "ListenEventIn": {
+        "properties": {
+          "chapter": {
+            "maximum": 32767.0,
+            "minimum": 0.0,
+            "title": "Chapter",
+            "type": "integer"
+          },
+          "episode_id": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Episode Id",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "start",
+              "complete",
+              "skip",
+              "stop"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "position_ms": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Position Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "episode_id",
+          "chapter",
+          "kind",
+          "position_ms",
+          "occurred_at"
+        ],
+        "title": "ListenEventIn",
+        "type": "object"
+      },
+      "ListenEventsIn": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ListenEventIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "ListenEventsIn",
+        "type": "object"
+      },
+      "ListenEventsOut": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "duplicates": {
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "duplicates",
+          "rejected"
+        ],
+        "title": "ListenEventsOut",
+        "type": "object"
+      },
       "ListenerOut": {
         "properties": {
           "name": {
@@ -888,6 +981,69 @@
           }
         ],
         "summary": "Thumb a story up (1) or down (-1)"
+      }
+    },
+    "/api/v1/listen-events": {
+      "post": {
+        "operationId": "post_listen_events_api_v1_listen_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListenEventsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListenEventsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Report what the app's player played, in batches"
       }
     },
     "/api/v1/me": {

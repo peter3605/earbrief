@@ -112,7 +112,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B26c | JSON API part 3: onboarding over the API (interpretation and completion move into onboarding.py) | EAR-B26b | done |
 | EAR-B27a | iOS app part 1: XcodeGen project, API client, sign-in (Apple and emailed link), settings, scripts/ios-test.sh | EAR-B26c | done |
 | EAR-B27b | iOS app part 2: onboarding, topics, rules, episode list | EAR-B27a | done |
-| EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | in progress |
+| EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | done |
 | EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | todo |
 | EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26b, EAR-39 | todo |
