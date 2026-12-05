@@ -99,19 +99,59 @@ The bearer token is the raw session token. Its expiry and renewal are the same a
 bearer token are never logged (EI-8). The access-log filter must redact `Authorization`; it logs no
 headers today, and a test holds that.
 
-## Routes, B26b (outline; detail fixed in the B26b brief)
+## Service module `src/earbrief/episodes.py` (B26b)
 
-- `GET /api/v1/topics` lists the catalog with a `chosen` flag. `PUT /api/v1/topics` takes
-  `{"keys": [...]}` and calls `onboarding.save_topics`.
-- `GET /api/v1/rules`, `POST /api/v1/rules` `{"text"}` (`account.add_rules`, with the web's rate
-  limit), `PATCH /api/v1/rules/{preference_id}/{index}` `{"active": bool}` (`account.set_rule`).
-- `GET /api/v1/episodes`: the listener's published episodes, newest first, with id, date, title and
-  duration. `GET /api/v1/episodes/{id}`: segments with chapter times, sources (title and URL), the
-  listener's segment ratings, and an absolute signed audio URL and chapters URL. This is built by a
-  new service `src/earbrief/episodes.py`, which the web's `/listen` and feed code then call.
-- `PUT /api/v1/episodes/{id}/segments/{segment_id}/rating` `{"rating": 1 | -1}`. The web's `rate`
-  moves out of `app.py` into a service, and both call it.
-- `POST /api/v1/me/feed-link`: `account.new_feed_link`, returning the feed URL once.
+The web pages' episode logic leaves `app.py` and goes here. The web handlers call these functions,
+and their pages and replies do not change (existing tests pass unchanged).
+
+- `class NotFound(LookupError)`: the episode or segment is missing, not published, or not this
+  listener's (EI-4: the same answer for all three).
+- `published_episode(conn, episode_id, listener_id) -> dict`: today's `_published_episode` query
+  (`id, episode_date, audio_url, duration_ms`). It raises `NotFound`, not an HTTP error; the web
+  wrapper turns that into its 404 as today.
+- `list_episodes(conn, listener_id, *, limit=50) -> list[EpisodeSummary]`: this listener's published
+  episodes that have audio, newest `episode_date` first. `EpisodeSummary(id, episode_date, title,
+  duration_ms: int | None)`, where the title is `publish.episode_title` as the player shows it.
+- `episode_segments(conn, episode_id, listener_id) -> list[SegmentView]`: one per chapter, in order,
+  built from `publish.load_segments` and `publish.chapters` as `player_context` does now.
+  `SegmentView(segment_id: int | None, title, start_s, end_s, rating: int | None,
+  source: Source | None)`. `segment_id`, `rating` and `source` are set for story segments only.
+  `Source(title, url)` is the story's lead item, from the same join `_RATED_SEGMENTS` uses. (EAR-B30
+  adds every source and "why this story".) It raises `NotFound` as above.
+- `rate_segment(conn, episode_id, listener_id, segment_id, rating) -> None`: today's `rate`.
+  `rating` must be 1 or -1 (`ValueError` otherwise). `NotFound` if the episode is not this
+  listener's published episode or the segment is not one of its story segments. Latest press wins.
+- `player_context` and `feedback_context` in `app.py` keep their return shapes but get their data
+  from these functions. The web rating routes call `rate_segment`.
+
+## Routes, B26b
+
+Every route needs a bearer (`api_user`) and the user's listener; a user with no listener gets 404
+`not_found`. Topics and rules work whether or not the listener has finished onboarding, as
+`save_topics` and the account pages do.
+
+| Method, path | Body | Reply | Errors |
+|---|---|---|---|
+| `GET /api/v1/topics` | none | 200 `{"topics": [{"key", "name", "description", "region": str or null, "region_name": str or null, "chosen": bool}]}` in catalog order (`onboarding.onboarding_topics`, `onboarding.saved_keys`, `region_name`) | 404 |
+| `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
+| `GET /api/v1/rules` | none | 200 `{"groups": [{"id", "text", "created_at", "from_signup": bool, "rules": [{"index", "text", "active": bool}]}]}`, newest first (`account.rules`). A rule's `text` is what the web rules page shows for it | 404 |
+| `POST /api/v1/rules` | `{"text"}` | 201 `{"status": "saved" or "no-rules" or "unparsed", "preference_id", "rule_count"}`: `account.add_rules`, with the model from `app.state` as the web route uses | 404, 422 `empty`, 422 `too_long`, 429 (the web's `rules` scope and key, 5 an hour per user, checked before the model call) |
+| `PATCH /api/v1/rules/{preference_id}/{index}` | `{"active": bool}` | 204: `account.set_rule` | 404 (`account.NotFound`, or ids that are not digits) |
+| `GET /api/v1/episodes` | none | 200 `{"episodes": [{"id", "date": "YYYY-MM-DD", "title", "duration_s": int or null}]}`: `episodes.list_episodes`, at most 50 | 404 |
+| `GET /api/v1/episodes/{id}` | none | 200 `{"id", "date", "title", "duration_s", "audio_url", "chapters_url", "segments": [{"segment_id", "title", "start_s", "end_s", "rating", "source": {"title", "url"} or null}]}` | 404 (missing, unpublished, another listener's, or a non-digit id) |
+| `PUT /api/v1/episodes/{id}/segments/{segment_id}/rating` | `{"rating": 1 or -1}` | 200 `{"segment_id", "rating"}`: `episodes.rate_segment` | 404, 422 for any other rating |
+| `POST /api/v1/me/feed-link` | none | 201 `{"feed_url"}`: `account.new_feed_link`, the URL built as the web builds it. Shown once; the old link keeps its grace period | 404 when the feed is off (`config.serves_feed` false, EI-11) or no listener |
+
+- `duration_s` is `duration_ms // 1000`, null when `duration_ms` is null.
+- `audio_url` and `chapters_url` are `media.signed_media_path` for this listener, made absolute with
+  `WebConfig.absolute` when `PUBLIC_BASE_URL` is set and left relative (starting `/`) when it is
+  not, so an unset base URL breaks nothing (EI-11). The app resolves a relative URL against its API
+  base.
+  Sign-in needs `PUBLIC_BASE_URL`, so with it unset the whole API is already 404 and this branch is
+  defensive only. It is kept so the service functions never assert on the base URL, and is tested
+  by calling past the sign-in guard.
+- Ids in paths are checked as the web checks them (`\d{1,18}`); anything else is 404, not 422.
+- No raw feed token appears anywhere except `feed_url` in the feed-link reply (EI-8: never logged).
 
 ## Routes, B26c (outline)
 

@@ -1,4 +1,5 @@
-"""The JSON API for the iOS app, part 1: sign-in, sessions, ``me`` and account deletion (EAR-B26a).
+"""The JSON API for the iOS app: sign-in, sessions, ``me`` and account deletion (EAR-B26a), then
+topics, rules, episodes, ratings and the feed link (EAR-B26b).
 
 ``docs/specs/api.md`` and decision 0016. Handlers parse JSON, call a service function and shape the
 reply; there is no SQL here. Auth is ``Authorization: Bearer <session token>`` and nothing else, so
@@ -16,10 +17,11 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.openapi.utils import get_openapi
@@ -27,7 +29,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 
-from earbrief import account, accounts, listens
+from earbrief import account, accounts, episodes, listens, onboarding
 from earbrief.apple import (
     AppleIdentity,
     AppleKeys,
@@ -35,13 +37,16 @@ from earbrief.apple import (
     default_fetch,
     verify_identity_token,
 )
+from earbrief.publish import episode_title
 from earbrief.web.app import (
+    RULES_LIMIT,
     SIGNIN_WINDOW,
     Now,
     Tx,
     WebConfig,
     request_signin_link,
 )
+from earbrief.web.media import signed_media_path
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +54,7 @@ SCHEMA_PATH = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi.js
 #: Session and Apple sign-ins per client address per hour (docs/specs/api.md).
 SESSION_LIMIT = 20
 _MAX_TOKEN = 200
+_ID = re.compile(r"\d{1,18}")
 
 
 class ApiError(Exception):
@@ -101,6 +107,99 @@ class MeOut(BaseModel):
     listener: ListenerOut | None
 
 
+class TopicOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    region: str | None
+    region_name: str | None
+    chosen: bool
+
+
+class TopicsOut(BaseModel):
+    topics: list[TopicOut]
+
+
+class KeysIO(BaseModel):
+    keys: list[str] = Field(max_length=200)
+
+
+class RuleOut(BaseModel):
+    index: int
+    text: str
+    active: bool
+
+
+class RuleGroupOut(BaseModel):
+    id: int
+    text: str
+    created_at: dt.datetime
+    from_signup: bool
+    rules: list[RuleOut]
+
+
+class RulesOut(BaseModel):
+    groups: list[RuleGroupOut]
+
+
+class RuleIn(BaseModel):
+    text: str
+
+
+class RuleAddedOut(BaseModel):
+    status: Literal["saved", "no-rules", "unparsed"]
+    preference_id: int
+    rule_count: int
+
+
+class RuleActiveIn(BaseModel):
+    active: bool
+
+
+class EpisodeOut(BaseModel):
+    id: int
+    date: dt.date
+    title: str
+    duration_s: int | None
+
+
+class EpisodesOut(BaseModel):
+    episodes: list[EpisodeOut]
+
+
+class SourceOut(BaseModel):
+    title: str
+    url: str
+
+
+class SegmentOut(BaseModel):
+    segment_id: int | None
+    title: str
+    start_s: float
+    end_s: float
+    rating: int | None
+    source: SourceOut | None
+
+
+class EpisodeDetailOut(EpisodeOut):
+    audio_url: str
+    chapters_url: str
+    segments: list[SegmentOut]
+
+
+class RatingIn(BaseModel):
+    rating: Literal[1, -1]
+
+
+class RatingOut(BaseModel):
+    segment_id: int
+    rating: int
+
+
+class FeedLinkOut(BaseModel):
+    feed_url: str
+
+
 def _responses(*codes: int) -> dict[int | str, dict[str, object]]:
     return {code: {"model": ErrorOut} for code in codes}
 
@@ -141,6 +240,24 @@ def api_user(credentials: Annotated[object, Depends(_bearer)], conn: Tx, now: No
 
 
 Auth = Annotated[ApiAuth, Depends(api_user)]
+
+
+def api_listener(auth: Auth) -> int:
+    """The bearer user's listener id; a user with none gets 404 (nothing to show)."""
+    if auth.user.listener_id is None:
+        raise ApiError(404, "not_found")
+    return auth.user.listener_id
+
+
+Listener = Annotated[int, Depends(api_listener)]
+
+
+def _id(value: str) -> int:
+    """An id in a path, checked as the web checks it: anything else is a 404, not a 422."""
+    if _ID.fullmatch(value) is None:
+        raise ApiError(404, "not_found")
+    return int(value)
+
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_api)])
 
@@ -285,6 +402,213 @@ def delete_me(auth: Auth, conn: Tx, now: Now) -> Response:
             return _error(403, "admin")
         return _error(409, "busy")
     return Response(status_code=204)
+
+
+# ── Routes, B26b: topics, rules, episodes, ratings, feed link ───────────────
+
+
+@router.get(
+    "/topics", response_model=TopicsOut, summary="The topics on offer", responses=_responses(404)
+)
+def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
+    chosen = set(onboarding.saved_keys(conn, listener))
+    return TopicsOut(
+        topics=[
+            TopicOut(
+                key=t.key,
+                name=t.name,
+                description=t.description,
+                region=t.region,
+                region_name=onboarding.region_name(t.region) if t.region else None,
+                chosen=t.key in chosen,
+            )
+            for t in onboarding.onboarding_topics(conn)
+        ]
+    )
+
+
+@router.put(
+    "/topics",
+    response_model=KeysIO,
+    summary="Replace the chosen topics",
+    responses=_responses(404, 422),
+)
+def put_topics(body: KeysIO, listener: Listener, conn: Tx, now: Now) -> KeysIO | JSONResponse:
+    try:
+        keys = onboarding.save_topics(conn, listener, body.keys, now=now)
+    except onboarding.OnboardingError:
+        return _error(422, "no_topics")  # nothing was changed, so no rollback is lost
+    return KeysIO(keys=keys)
+
+
+@router.get(
+    "/rules", response_model=RulesOut, summary="The listener's rules", responses=_responses(404)
+)
+def get_rules(listener: Listener, conn: Tx) -> RulesOut:
+    return RulesOut(
+        groups=[
+            RuleGroupOut(
+                id=g.id,
+                text=g.text,
+                created_at=g.created_at,
+                from_signup=g.from_signup,
+                rules=[RuleOut(index=i, text=r.describe(), active=r.active) for i, r in g.rules],
+            )
+            for g in account.rules(conn, listener)
+        ]
+    )
+
+
+@router.post(
+    "/rules",
+    status_code=201,
+    response_model=RuleAddedOut,
+    summary="Add rules in the listener's own words",
+    responses=_responses(404, 422, 429),
+)
+def post_rules(
+    request: Request, body: RuleIn, auth: Auth, listener: Listener, conn: Tx, now: Now
+) -> RuleAddedOut | JSONResponse:
+    config: WebConfig = request.app.state.config
+    assert config.listen_salt
+    # The limit comes first: each add is a model call, as on the web (decision 0012).
+    key = listens.keyed_hash(config.listen_salt, str(auth.user.user_id)) or ""
+    if not accounts.allow(conn, "rules", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now):
+        return _error(429, "rate_limited")  # returned, not raised: the event must be kept
+    result = account.add_rules(
+        conn,
+        listener,
+        body.text,
+        llm=request.app.state.llm_client,
+        now=now,
+        model=config.preferences_model,
+    )
+    if result.status == "empty":
+        return _error(422, "empty")
+    if result.status == "too-long":
+        return _error(422, "too_long")
+    assert result.preference_id is not None
+    return RuleAddedOut(
+        status=result.status,  # type: ignore[arg-type]
+        preference_id=result.preference_id,
+        rule_count=result.rule_count,
+    )
+
+
+@router.patch(
+    "/rules/{preference_id}/{index}",
+    status_code=204,
+    summary="Turn one rule on or off",
+    responses=_responses(404),
+)
+def patch_rule(
+    preference_id: str, index: str, body: RuleActiveIn, listener: Listener, conn: Tx
+) -> Response:
+    try:
+        account.set_rule(conn, listener, _id(preference_id), _id(index), body.active)
+    except account.NotFound:
+        raise ApiError(404, "not_found") from None
+    return Response(status_code=204)
+
+
+def _seconds(duration_ms: int | None) -> int | None:
+    return None if duration_ms is None else duration_ms // 1000
+
+
+@router.get(
+    "/episodes",
+    response_model=EpisodesOut,
+    summary="The listener's published episodes, newest first",
+    responses=_responses(404),
+)
+def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
+    return EpisodesOut(
+        episodes=[
+            EpisodeOut(
+                id=e.id, date=e.episode_date, title=e.title, duration_s=_seconds(e.duration_ms)
+            )
+            for e in episodes.list_episodes(conn, listener)
+        ]
+    )
+
+
+def _media_url(
+    config: WebConfig, kind: Literal["audio", "chapters"], listener: int, id: int
+) -> str:
+    """Absolute when ``PUBLIC_BASE_URL`` is set, else the relative path: never a failure (EI-11)."""
+    path = signed_media_path(config, kind, listener, id)
+    return config.absolute(path) if config.public_base_url else path
+
+
+@router.get(
+    "/episodes/{episode_id}",
+    response_model=EpisodeDetailOut,
+    summary="One episode: chapters, sources, ratings, signed audio",
+    responses=_responses(404),
+)
+def get_episode(
+    request: Request, episode_id: str, listener: Listener, conn: Tx
+) -> EpisodeDetailOut:
+    config: WebConfig = request.app.state.config
+    eid = _id(episode_id)
+    try:
+        episode = episodes.published_episode(conn, eid, listener, require_audio=True)
+        segments = episodes.episode_segments(conn, eid, listener)
+    except episodes.NotFound:
+        raise ApiError(404, "not_found") from None
+    return EpisodeDetailOut(
+        id=episode["id"],
+        date=episode["episode_date"],
+        title=episode_title(episode["episode_date"]),
+        duration_s=_seconds(episode["duration_ms"]),
+        audio_url=_media_url(config, "audio", listener, eid),
+        chapters_url=_media_url(config, "chapters", listener, eid),
+        segments=[
+            SegmentOut(
+                segment_id=s.segment_id,
+                title=s.title,
+                start_s=s.start_s,
+                end_s=s.end_s,
+                rating=s.rating,
+                source=SourceOut(title=s.source.title, url=s.source.url) if s.source else None,
+            )
+            for s in segments
+        ],
+    )
+
+
+@router.put(
+    "/episodes/{episode_id}/segments/{segment_id}/rating",
+    response_model=RatingOut,
+    summary="Thumb a story up (1) or down (-1)",
+    responses=_responses(404, 422),
+)
+def put_rating(
+    episode_id: str, segment_id: str, body: RatingIn, listener: Listener, conn: Tx
+) -> RatingOut:
+    eid, sid = _id(episode_id), _id(segment_id)
+    try:
+        episodes.rate_segment(conn, eid, listener, sid, body.rating)
+    except episodes.NotFound:
+        raise ApiError(404, "not_found") from None
+    return RatingOut(segment_id=sid, rating=body.rating)
+
+
+@router.post(
+    "/me/feed-link",
+    status_code=201,
+    response_model=FeedLinkOut,
+    summary="Issue a new feed link (shown once)",
+    responses=_responses(404),
+)
+def new_feed_link(request: Request, listener: Listener, conn: Tx, now: Now) -> Response:
+    config: WebConfig = request.app.state.config
+    if not config.serves_feed:
+        raise ApiError(404, "not_found")  # feeds off (EI-11): nothing is issued
+    token = account.new_feed_link(conn, listener, now=now, env_token=config.feed_token)
+    body = FeedLinkOut(feed_url=config.absolute("/feed.xml?t=" + token))
+    # The one reply that carries the raw token: keep it out of every cache.
+    return JSONResponse(body.model_dump(), status_code=201, headers={"Cache-Control": "no-store"})
 
 
 # ── Schema ─────────────────────────────────────────────────────────────────

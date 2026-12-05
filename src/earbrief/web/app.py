@@ -156,6 +156,7 @@ from earbrief import (
     account,
     accounts,
     email_in,
+    episodes,
     feed_tokens,
     jobs,
     listener_report,
@@ -591,37 +592,6 @@ _SEGMENT_STORIES = text("""
     ORDER BY s.position
 """)
 
-_FEEDBACK_EPISODE = text("""
-    SELECT id, episode_date, audio_url, duration_ms FROM episodes
-    WHERE id = :id AND listener_id = :listener AND status = 'published'
-""")
-
-_RATED_SEGMENTS = text("""
-    SELECT s.id, s.position, i.title, r.url, g.rating
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
-    JOIN raw_items r ON r.id = i.raw_item_id
-    LEFT JOIN segment_ratings g ON g.segment_id = s.id
-    WHERE s.episode_id = :id AND s.kind = 'story'
-    ORDER BY s.position
-""")
-
-_RATE = text("""
-    INSERT INTO segment_ratings (segment_id, rating)
-    SELECT s.id, :rating FROM segments s
-    WHERE s.id = :segment_id AND s.episode_id = :episode_id AND s.kind = 'story'
-    ON CONFLICT (segment_id) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
-    RETURNING segment_id
-""")
-
-_EPISODE_RATINGS = text("""
-    SELECT g.segment_id, g.rating
-    FROM segment_ratings g
-    JOIN segments s ON s.id = g.segment_id
-    WHERE s.episode_id = :id
-""")
-
 _SOURCES = text("""
     SELECT id, name, kind, class, url, trust_score, enabled, last_ok_at, fail_count
     FROM sources
@@ -876,7 +846,7 @@ def feedback_context(
         "title": episode_title(episode["episode_date"]),
         "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
-        "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
+        "segments": episodes.rated_stories(conn, episode["id"]),
         "submissions": preferences.submissions(conn, listener_id=listener_id),
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
@@ -885,18 +855,18 @@ def feedback_context(
 def rate(conn: Connection, episode_id: int, listener_id: int, segment_id: int, rating: int) -> dict:
     """Record a thumb on one story segment of ``listener_id``'s published episode.
 
-    The one write path for thumbs: ``POST /feedback/rate`` and the player's
-    ``POST /listen/<id>/rate`` both call it. A rating other than -1 or 1 is
-    422; another listener's episode, an unpublished one, or a segment that is
-    not a story of this episode is 404. The latest press wins. Returns the
-    episode.
+    The one write path for thumbs on the web: ``POST /feedback/rate`` and the player's
+    ``POST /listen/<id>/rate`` both call it, and it calls :func:`episodes.rate_segment`. A rating
+    other than -1 or 1 is 422; another listener's episode, an unpublished one, or a segment that
+    is not a story of this episode is 404. Returns the episode.
     """
     if rating not in (-1, 1):
         raise HTTPException(status_code=422)
     episode = _published_episode(conn, episode_id, listener_id)
-    params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
-    if conn.execute(_RATE, params).first() is None:
-        raise HTTPException(status_code=404)
+    try:
+        episodes.rate_segment(conn, episode["id"], listener_id, segment_id, rating)
+    except episodes.NotFound:
+        raise HTTPException(status_code=404) from None
     return episode
 
 
@@ -913,14 +883,10 @@ def _feedback_redirect(episode_id: int, token: str | None, message: str) -> Redi
 
 def _published_episode(conn: Connection, episode_id: int, listener_id: int) -> dict:
     """``listener_id``'s published episode, or 404: a token opens only its own episodes."""
-    episode = (
-        conn.execute(_FEEDBACK_EPISODE, {"id": episode_id, "listener": listener_id})
-        .mappings()
-        .first()
-    )
-    if episode is None:
-        raise HTTPException(status_code=404)
-    return dict(episode)
+    try:
+        return episodes.published_episode(conn, episode_id, listener_id)
+    except episodes.NotFound:
+        raise HTTPException(status_code=404) from None
 
 
 # ── Player ─────────────────────────────────────────────────────────────────
@@ -948,7 +914,7 @@ def player_context(
     the player seeks to the same spans an app shows.
     """
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
-    ratings = dict(conn.execute(_EPISODE_RATINGS, {"id": episode["id"]}).tuples().all())
+    ratings = episodes.ratings(conn, episode["id"])
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
@@ -1114,6 +1080,7 @@ def create_app(
         title="earbrief", version=__version__, openapi_url=None, docs_url=None, redoc_url=None
     )
     app.state.config = config
+    app.state.llm_client = llm_client
     app.state.engine = engine or create_engine(
         database_url(), poolclass=NullPool, hide_parameters=True
     )

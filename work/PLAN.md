@@ -108,8 +108,8 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B32a | Deliver by time zone, part 1: each listener's time zone (schema, onboarding, account) | EAR-56 | done |
 | EAR-B32b | Deliver by time zone, part 2: the hourly tick, local episode dates and the per-listener check | EAR-B32a | done |
 | EAR-B26a | JSON API part 1: Sign in with Apple, magic link, bearer sessions, me, account deletion, OpenAPI schema | EAR-54, EAR-60, EAR-60b | done |
-| EAR-B26b | JSON API part 2: topics, rules, episodes, ratings, feed link (episode detail and rating move into services) | EAR-B26a | todo |
-| EAR-B26c | JSON API part 3: onboarding over the API (interpretation and completion move into onboarding.py) | EAR-B26b | todo |
+| EAR-B26b | JSON API part 2: topics, rules, episodes, ratings, feed link (episode detail and rating move into services) | EAR-B26a | done |
+| EAR-B26c | JSON API part 3: onboarding over the API (interpretation and completion move into onboarding.py) | EAR-B26b | in progress |
 | EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26c | todo |
 | EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |

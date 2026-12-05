@@ -1154,8 +1154,8 @@ uv run pytest tests/test_web.py
 ### The JSON API (EAR-B26)
 
 The iOS app talks to `/api/v1` (`src/earbrief/web/api.py`; `docs/specs/api.md`, decision 0016). This
-is part 1 of 3: signing in, `me` and account deletion. Topics, rules, episodes and ratings (B26b) and
-onboarding (B26c) are built on the same router and auth.
+is built in three parts: signing in, `me` and account deletion (B26a); topics, rules, episodes,
+ratings and the feed link (B26b); onboarding (B26c, not yet). All use the same router and auth.
 
 - **Auth is `Authorization: Bearer <token>` and nothing else.** The token comes from
   `POST /api/v1/session` (an emailed link's token) or `POST /api/v1/session/apple`. It is a session
@@ -1179,6 +1179,30 @@ onboarding (B26c) are built on the same router and auth.
   | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off or a bad bearer), 401 `invalid_token`, 409 `apple_conflict` |
   | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
 
+  **Listener routes (B26b).** Each needs a bearer and the user's listener (none: 404), and works
+  whether or not onboarding is finished. Each calls the function the web page calls, so a page and
+  the app cannot disagree: `onboarding`, `account` and the new `src/earbrief/episodes.py` (the list,
+  an episode's chapters with each story's thumb and lead source, and rating, moved out of
+  `app.py`).
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `GET /topics` | `{topics: [{key, name, description, region, region_name, chosen}]}` in catalog order | 404 |
+  | `PUT /topics` `{keys}` | 200 `{keys}`; unknown keys are dropped | 404, 422 `no_topics` |
+  | `GET /rules` | `{groups: [{id, text, created_at, from_signup, rules: [{index, text, active}]}]}`, newest first | 404 |
+  | `POST /rules` `{text}` | 201 `{status, preference_id, rule_count}`; one model call | 404, 422 `empty` / `too_long`, 429 (5 an hour per user, checked before the call) |
+  | `PATCH /rules/{preference_id}/{index}` `{active}` | 204 | 404 (not this listener's, or not digits) |
+  | `GET /episodes` | `{episodes: [{id, date, title, duration_s}]}`, newest first, at most 50 | 404 |
+  | `GET /episodes/{id}` | the episode with `audio_url`, `chapters_url` and `segments` (`segment_id`, `title`, `start_s`, `end_s`, `rating`, `source: {title, url}`; the last three are null for the open and sign-off) | 404 (missing, unpublished, no audio, another listener's, or not digits) |
+  | `PUT /episodes/{id}/segments/{segment_id}/rating` `{rating: 1 or -1}` | 200 `{segment_id, rating}`; the latest press wins | 404, 422 |
+  | `POST /me/feed-link` | 201 `{feed_url}`, shown once and never logged; the old link keeps its grace period | 404 (feed off or no listener) |
+
+  `audio_url` and `chapters_url` are signed (`?s=`) when `MEDIA_SIGNING_KEY` is set, and absolute
+  when `PUBLIC_BASE_URL` is set. With it unset they are the relative path (starting `/`) and the
+  route still answers, so a missing setting breaks nothing (EI-11); the app resolves a relative URL
+  against its API base. Another listener's episode, segment or rule is 404, as one that does not
+  exist (EI-4).
+
   The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to
   `/api/v1/session`. Opening it in the app needs universal links, which is Peter's signing work
   (`docs/checklists/after-merge.md`); until then a listener pastes the link in.
@@ -1200,7 +1224,7 @@ onboarding (B26c) are built on the same router and auth.
   fails when they differ. After changing a route, regenerate the copy:
   `uv run python -m earbrief.web.api --write-schema`.
 
-  `uv run pytest tests/test_api.py tests/test_apple.py`
+  `uv run pytest tests/test_api.py tests/test_api_listener.py tests/test_episodes.py tests/test_apple.py`
 
 ### Alarms: spend cap and missed publish
 
