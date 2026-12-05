@@ -279,6 +279,9 @@ class WebConfig:
     #: Finishing onboarding queues a first-episode job (EAR-59). Off until the timer that
     #: runs the jobs exists (``FIRST_EPISODE_JOBS=1``).
     first_episode_jobs: bool = False
+    #: The ``aud`` Sign in with Apple tokens must carry (EAR-B26a). ``None`` turns the API's Apple
+    #: routes off.
+    apple_bundle_id: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -298,6 +301,7 @@ class WebConfig:
             mailer=mailer.from_env(),
             max_active_listeners=_max_active_from_env(),
             first_episode_jobs=os.environ.get("FIRST_EPISODE_JOBS", "").strip() == "1",
+            apple_bundle_id=os.environ.get("APPLE_BUNDLE_ID", "").strip() or None,
         )
 
     @property
@@ -388,6 +392,60 @@ def _send_link(
         log.warning("mail not sent for user %s (%s)", user_id, exc)
 
 
+def signin_mail_body(link: str) -> str:
+    """The sign-in email's text: the web's ``/signin`` and the API's ``/api/v1/signin-link``."""
+    return (
+        "Use this link to sign in to Earbrief:\n\n"
+        f"{link}\n\n"
+        "It works once and expires in 15 minutes. If you did not ask for it, "
+        "ignore this email.\n"
+    )
+
+
+def request_signin_link(
+    conn: Connection,
+    config: WebConfig,
+    raw_email: str,
+    client_host: str,
+    now: dt.datetime,
+    background: BackgroundTasks,
+) -> bool:
+    """The sign-in request shared by the web ``/signin`` and ``POST /api/v1/signin-link``.
+
+    Applies the per-address and per-client limits, then looks the address up and queues the mail.
+    False means over a limit (nothing was looked up or sent); True otherwise, whether or not the
+    address was valid or known, so every address gets the same answer (EI-5). The caller turns an
+    invalid address into its own error. Keys are keyed hashes, never the raw value (EI-8).
+    """
+    assert config.listen_salt and config.mailer and config.public_base_url
+    normalized = accounts.normalize_email(raw_email)
+    keys = (
+        ("signin_email", normalized or raw_email or "-", SIGNIN_EMAIL_LIMIT),
+        ("signin_ip", client_host, SIGNIN_IP_LIMIT),
+    )
+    within = True
+    for scope, value, limit in keys:
+        key = listens.keyed_hash(config.listen_salt, value) or ""
+        ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
+        within = within and ok
+    if not within:
+        return False
+    if normalized is None:
+        return True
+    token = accounts.request_signin(conn, normalized, now=now)
+    if token is not None:
+        link = config.absolute("/signin/confirm?" + urlencode({"t": token}))
+        # After the commit, off the request: every address gets the same quick answer (EI-5).
+        background.add_task(
+            _send_link,
+            config.mailer,
+            normalized,
+            signin_mail_body(link),
+            accounts.find_user_id(conn, normalized),
+        )
+    return True
+
+
 def get_tx(request: Request) -> Iterator[Connection]:
     """A connection in a transaction that commits when the route returns.
 
@@ -467,7 +525,7 @@ def _session_user(
     token = request.cookies.get(SESSION_COOKIE)
     if not token or len(token) > 200:
         return None
-    return accounts.resolve_session(conn, token, now=now)
+    return accounts.resolve_session(conn, token, kind="web", now=now)
 
 
 def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
@@ -1051,7 +1109,10 @@ def create_app(
         log.warning("MEDIA_SIGNING_KEY is unset: audio and chapters URLs are not signed")
 
     media.install_log_redaction()
-    app = FastAPI(title="earbrief", version=__version__)
+    # The framework's /openapi.json and /docs listed only /healthz; the API serves its own schema.
+    app = FastAPI(
+        title="earbrief", version=__version__, openapi_url=None, docs_url=None, redoc_url=None
+    )
     app.state.config = config
     app.state.engine = engine or create_engine(
         database_url(), poolclass=NullPool, hide_parameters=True
@@ -1158,35 +1219,11 @@ def create_app(
         email: Annotated[str, Form()] = "",
     ) -> HTMLResponse:
         assert config.listen_salt and config.mailer and config.public_base_url
-        normalized = accounts.normalize_email(email)
-        # Limits come before any user lookup, so a limited, unknown and known address all
-        # get the same answer (EI-5). Keys are keyed hashes, never the raw value (EI-8).
-        keys = (
-            ("signin_email", normalized or email or "-", SIGNIN_EMAIL_LIMIT),
-            ("signin_ip", request.client.host if request.client else "-", SIGNIN_IP_LIMIT),
-        )
-        within = True
-        for scope, value, limit in keys:
-            key = listens.keyed_hash(config.listen_salt, value) or ""
-            ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
-            within = within and ok
-        if not within:
+        host = request.client.host if request.client else "-"
+        if not request_signin_link(conn, config, email, host, now, background):
             return notice(request, "Too many attempts", "Too many attempts. Try again later.", 429)
-        if normalized is None:
+        if accounts.normalize_email(email) is None:
             return page(request, "signin.html", 400, error="Enter a valid email address.")
-        token = accounts.request_signin(conn, normalized, now=now)
-        if token is not None:
-            link = config.absolute("/signin/confirm?" + urlencode({"t": token}))
-            body = (
-                "Use this link to sign in to Earbrief:\n\n"
-                f"{link}\n\n"
-                "It works once and expires in 15 minutes. If you did not ask for it, "
-                "ignore this email.\n"
-            )
-            # After the commit, off the request: every address gets the same quick answer (EI-5).
-            background.add_task(
-                _send_link, config.mailer, normalized, body, accounts.find_user_id(conn, normalized)
-            )
         return page(request, "signin_sent.html")
 
     @app.get("/signin/confirm", include_in_schema=False, dependencies=signin_guard)
@@ -1834,6 +1871,10 @@ def create_app(
         response = page(request, "account_deleted.html")
         response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
+
+    from earbrief.web import api  # here: api.py imports this module's dependencies
+
+    api.install(app)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

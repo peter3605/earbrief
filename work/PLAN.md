@@ -107,13 +107,17 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 |---|---|---|---|
 | EAR-B32a | Deliver by time zone, part 1: each listener's time zone (schema, onboarding, account) | EAR-56 | done |
 | EAR-B32b | Deliver by time zone, part 2: the hourly tick, local episode dates and the per-listener check | EAR-B32a | done |
-| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | todo |
-| EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
+| EAR-B26a | JSON API part 1: Sign in with Apple, magic link, bearer sessions, me, account deletion, OpenAPI schema | EAR-54, EAR-60, EAR-60b | done |
+| EAR-B26b | JSON API part 2: topics, rules, episodes, ratings, feed link (episode detail and rating move into services) | EAR-B26a | todo |
+| EAR-B26c | JSON API part 3: onboarding over the API (interpretation and completion move into onboarding.py) | EAR-B26b | todo |
+| EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26c | todo |
 | EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |
-| EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26, EAR-39 | todo |
+| EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26b, EAR-39 | todo |
 
 ## Notes
+
+- **EAR-B26 is split in three (2026-12-05)** into B26a, b and c (decision 0016, spec `docs/specs/api.md`). All three commit as `EAR-B26: ... (part N of 3)`, and the story goes In Review after part 3. B26's listening-events endpoint moves to EAR-B28, which creates the table.
 
 - **Not in this run.** Peter's stories (EAR-17, 49, 52, 53, 63, 64, 67, B31) and stories that need
   weeks of production data (EAR-47, B2, B13). Where the board makes an agent story wait on one of

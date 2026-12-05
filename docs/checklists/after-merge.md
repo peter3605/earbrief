@@ -52,6 +52,18 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-57b: run axe-core (wcag2a, wcag2aa) on `/admin` and `/admin/metrics` in light and dark mode. Expect no `svg-img-alt`, no `empty-table-header` and no chart-fill contrast finding. Tests hold all three (`tests/test_web_layout.py`); the loop did not re-run axe in a browser this time.
 
+- [ ] EAR-B26 (JSON API): `APPLE_BUNDLE_ID` stays unset in `box/docker-compose.box.yml` until the
+      iOS app has a bundle id and the Sign in with Apple capability (Peter's Apple account). Then
+      set it there to the app's bundle id; Apple sign-in over the API is off until then.
+- [ ] EAR-B26: to open emailed sign-in links in the app, the app needs the Associated Domains
+      entitlement (`applinks:earbrief.peterho.dev`) and the site needs
+      `/.well-known/apple-app-site-association`. Both need the Team ID; groom a story when the app
+      is signed. Until then the app takes a pasted link.
+- [ ] EAR-B26: after deploy, `curl -s https://earbrief.peterho.dev/api/v1/openapi.json | head` shows
+      the schema, and `curl -si https://earbrief.peterho.dev/api/v1/me` answers 404 with body
+      `{"error": "not_found"}` (EI-4). A body of `{"detail": "Not Found"}` instead means sign-in is
+      off, so the whole API is off.
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).

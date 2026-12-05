@@ -293,7 +293,7 @@ def _delete_rows(conn: Connection, user_id: int) -> tuple[int, int]:
     conn.execute(
         text("""
             UPDATE users SET status = 'deleted', listener_id = NULL, requested_topics = '{}',
-              email = :email
+              email = :email, apple_sub = NULL
             WHERE id = :u
         """),
         {**p, "email": placeholder},

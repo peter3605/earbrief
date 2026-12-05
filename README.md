@@ -1149,6 +1149,58 @@ uv run pytest tests/test_web.py
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | *(none: sign-in off)* | SES SMTP credentials. SSM `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` |
 | `MAIL_FROM` | *(none: sign-in off)* | The From address, an SES-verified identity. Not secret |
 | `EMAIL_IN_SOURCE` | `Forwarded newsletters` | The enabled `email` source forwarded newsletters are stored under |
+| `APPLE_BUNDLE_ID` | *(unset: Sign in with Apple off)* | Web service. The `aud` Apple identity tokens must carry, the iOS app's bundle id. Unset: `/api/v1/session/apple` and `/api/v1/me/apple` answer 404 and everything else works. Not secret; deliberately not in `box/docker-compose.box.yml` until the app exists |
+
+### The JSON API (EAR-B26)
+
+The iOS app talks to `/api/v1` (`src/earbrief/web/api.py`; `docs/specs/api.md`, decision 0016). This
+is part 1 of 3: signing in, `me` and account deletion. Topics, rules, episodes and ratings (B26b) and
+onboarding (B26c) are built on the same router and auth.
+
+- **Auth is `Authorization: Bearer <token>` and nothing else.** The token comes from
+  `POST /api/v1/session` (an emailed link's token) or `POST /api/v1/session/apple`. It is a session
+  of kind `api`: 30 days, renewed on use, stored only as a hash. Cookies are never read under
+  `/api/v1`, so there is no CSRF to guard, and an `api` token sent as the web cookie opens no page
+  (and a `web` cookie is no bearer token).
+- **A missing, malformed, unknown or expired token, a `web` cookie used as a bearer token, and a
+  user who is not active all answer 404** `{"error": "not_found"}` with no `WWW-Authenticate`
+  header, as every private web route does (EI-4). 401 is only for a bad identity token
+  (`invalid_token`) or link token (`invalid_link`) on the sign-in routes. With sign-in off (the
+  web's switch), the whole API is 404.
+- **Routes so far.** Errors are `{"error": "<code>"}`.
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `POST /signin-link` `{email}` | 202 `{}` always; mails the same link as `/signin`, same limits | 429 |
+  | `POST /session` `{link_token}` | 201 `{token, expires_at}`; an invited user is activated | 401 `invalid_link`, 429 |
+  | `POST /session/apple` `{identity_token, nonce}` | 201 `{token, expires_at}` | 404 (Apple off), 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 |
+  | `DELETE /session` | 204, ends this token | 404 |
+  | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone} or null}` | 404 |
+  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off or a bad bearer), 401 `invalid_token`, 409 `apple_conflict` |
+  | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
+
+  The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to
+  `/api/v1/session`. Opening it in the app needs universal links, which is Peter's signing work
+  (`docs/checklists/after-merge.md`); until then a listener pastes the link in.
+- **Sign in with Apple (`src/earbrief/apple.py`).** On `APPLE_BUNDLE_ID` only. The identity token's
+  signature is checked against Apple's published keys (RS256 only, fetched with `httpx`, cached,
+  refetched for an unknown `kid` at most once a minute), then the audience, issuer, expiry (60 s
+  leeway) and nonce: the app sends the raw nonce and the token must carry its SHA-256. **Apple never
+  creates an account** (the product is invite-only). A `sub` already linked signs in; otherwise a
+  verified email that is not a private relay address and matches an active or invited user is linked
+  (`users.apple_sub`, migration 0030) and signs in, activating an invited user as a used invite link
+  does. Anything else is 403 `not_invited` and nothing is stored. A private relay user signs in by
+  link, then links Apple with `POST /me/apple`. A different `sub` on an already linked account, or
+  a `sub` held by another user, is 409. Deleting the account clears `apple_sub`.
+- **Limits and logs.** Session and Apple sign-ins: 20 an hour per client address (keyed hash).
+  No identity token, bearer token, link token or email is logged, and the access log writes no
+  headers (EI-8).
+- **The schema** is served at `GET /api/v1/openapi.json` (only `/api/v1` routes; the framework's
+  `/openapi.json`, `/docs` and `/redoc` are off) and committed at `docs/api/openapi.json`. A test
+  fails when they differ. After changing a route, regenerate the copy:
+  `uv run python -m earbrief.web.api --write-schema`.
+
+  `uv run pytest tests/test_api.py tests/test_apple.py`
 
 ### Alarms: spend cap and missed publish
 

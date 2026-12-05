@@ -218,6 +218,27 @@ EAR-59b's review: if writing the run row raises inside the timeout branch of `jo
 stays `running` until the stale sweep (20 minutes) marks it failed. The error branch now has an
 outer try/except; the timeout branch could get the same. Groom as a small story if wanted.
 
+### EI-4 and the JSON API: 404 or 401 for a missing or bad bearer token? (2026-12-05, EAR-B26a)
+
+EI-4 says every private route answers 404 when its credential fails. My decision 0016 first chose
+401 for `/api/v1` (an app must tell "sign in again" from "gone", and every API route needs a token,
+so 401 hides nothing a 404 would). The EAR-B26a review flagged that as a change to an invariant,
+which is yours. **Built as EI-4 says:** a missing or bad bearer gets 404 `{"error": "not_found"}`.
+The app then treats any 404 on `/api/v1/me` as "signed out". Proposal: amend EI-4 to allow 401 with
+`WWW-Authenticate: Bearer` on `/api/v1` only. If you agree, it is a one-line change in
+`api_user`, plus the tests, the spec and a regenerated `docs/api/openapi.json`.
+
+### EAR-B26a follow-ups, not urgent (2026-12-05)
+
+From EAR-B26a's tester and reviewer. Groom any you want as small stories.
+- If two first Apple sign-ins for the same user arrive at the same moment, one can fail with a 500
+  on the unique `users.apple_sub` instead of signing in. Rare: it needs two devices signing in
+  within a few milliseconds.
+- `DELETE /api/v1/me` gives 403 `admin` to an active user with no listener (the web route behaves
+  the same way). No such user exists today.
+- When fetching Apple's keys fails, the cause is logged only at info level, and the app sees 401
+  `invalid_token`.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
