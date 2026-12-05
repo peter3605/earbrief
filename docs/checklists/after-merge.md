@@ -50,6 +50,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-B32: apply `docs/checklists/apps-infra/EAR-B32.md` (the two hourly timers at any time; then setting `DELIVERY_BY_TIME_ZONE=1`, removing the 05:00 and 06:00 ET timers and moving the `earbrief-run-silent` alarm to `Job=tick` together, on one day, outside 04:45–07:00 ET). The first morning with the flag on, the primary is on time on `/admin/metrics`, no ntfy alert arrives, and `journalctl -u earbrief-job@tick` shows ticks that build nobody in other hours. A day later `earbrief-run-silent` is OK. DESIGN §18.1 and §18.8 still describe one 05:00 ET run (Needs Peter).
 
+- [ ] EAR-57b: run axe-core (wcag2a, wcag2aa) on `/admin` and `/admin/metrics` in light and dark mode. Expect no `svg-img-alt`, no `empty-table-header` and no chart-fill contrast finding. Tests hold all three (`tests/test_web_layout.py`); the loop did not re-run axe in a browser this time.
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).

@@ -48,7 +48,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b done (In Review). Next: EAR-57b, then EAR-59b, then Phase C.
+2026-12-05, fourth run. EAR-61b done (In Review). EAR-57b done. EAR-59b next, then Phase C.
 The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
 to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
 a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
@@ -152,3 +152,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
   - The name `shared_stage_runs.finished_at` is misleading.
 - 2026-12-04 CI red on 6e7d7e1: `test_a_single_primary_is_reported_in_todays_short_form` depended on the real date, because migration 0023 defaults `started_at` to now(). Fix round EAR-B32-ci was test-only (the test now sets `started_at` itself). Tester PASS (`== all checks passed`). Reviewer PASS. Added an after-merge line: merge 0023 outside 05:00-07:00 ET.
 - EAR-61b done: `/` and `/how-it-works` say code checks each news story's names and numbers against the headlines, summaries and names gathered from its sources and drops a failing story; the traffic and weather segment is described as written by code from NWS and DC road-closure data; the script stage names the writing model, the checking code and both fixed-text fallbacks; the judge scores "when it can". 4+ claims tests with premise tests added, none changed. Two fix rounds, all three test failures were spec wording errors (fallback sign-off on a spent budget, "source articles", fixed sign-off only via the reframe fallback). Needs Peter added: who gets the DC traffic and weather segment (DESIGN §18.4 vs §18.12; code gives it to everyone). Reviewer's optional note for the next wording touch: "the headline, summary and names held for that story" matches the code exactly.
+- EAR-57b done: light chart tokens in `.page--metrics` darkened to reach 3:1 on bg and surface (dark `--none` too); every metrics `<svg role="img">` has a fixed aria-label (no numbers; "last 30 days" accepted as the fixed window); the waitlist action `<th>` holds a visually hidden "Action". Six tests in test_web_layout.py (three by the tester, which catch an unchecked new token). No fix rounds. Axe browser re-run moved to after-merge. Needs Peter: late/missed colour closeness, hover opacity under 3:1.

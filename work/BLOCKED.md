@@ -204,6 +204,14 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
   and groom it onto the board, and the loop will build it.
 - Meanwhile EAR-61b's public wording does not say who gets the segment, so it stays true either way.
 
+### EAR-57b: two chart colour follow-ups, not urgent (2026-12-05)
+- To reach 3:1 on white, the publishing chart's "late" orange (`--serious`, now #d0642c) moved
+  closer in lightness to "missed" red (1.16:1 apart). Hue, titles, the legend and the table still
+  tell them apart. Should "late" become an amber (e.g. #b06f00), or get a pattern? Your call: it is a
+  design choice.
+- Hovering a bar sets opacity .75, which drops it to 2.74:1 in light mode while the pointer is on
+  it. A small follow-up could use an outline instead. Groom one if you want it.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
