@@ -192,6 +192,18 @@ Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal
 
 Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off. Update §18.1 and §18.8 in the same change that turns it on. The choices in decision 0015 are accepted.
 
+### Who gets the DC traffic and weather segment? (2026-12-04, found in EAR-61b)
+- DESIGN disagrees with itself and the code matches neither. §18.4 says region-specific topics
+  ("DC traffic and weather") are opt-in; §18.12 says the DC local segment stays Peter-only. The code
+  (`pipeline.py` ~362-368, `run.py` ~902-916) gives the segment to **every** listener whenever
+  `LOCAL_SEGMENT` is on (the default), and never reads the `dc_traffic_weather` topic in
+  `config/topics.yaml`.
+- Production is unaffected today: you are the only listener. It matters once invites go out.
+- Proposal (not built): give it to the primary listener as today, and to any other listener only if
+  they picked `dc_traffic_weather`. Or primary-only, per §18.12. Either is a small story; say which,
+  and groom it onto the board, and the loop will build it.
+- Meanwhile EAR-61b's public wording does not say who gets the segment, so it stays true either way.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)

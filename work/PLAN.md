@@ -92,7 +92,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | done |
 | EAR-60b | Delete an account: every listener row, its audio, and retired spend (split from EAR-60) | EAR-60, EAR-59 | done |
 | EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | done |
-| EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | todo |
+| EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | done |
 | EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |

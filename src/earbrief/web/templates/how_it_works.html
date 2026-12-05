@@ -29,7 +29,8 @@
       <figure>
         <svg class="diagram" viewBox="0 0 360 690" role="img" aria-labelledby="diagram-title diagram-desc">
           <title id="diagram-title">earbrief architecture</title>
-          <desc id="diagram-desc">Allowlisted sources feed a morning worker with seven stages: ingest, normalize and
+          <desc id="diagram-desc">Allowlisted sources, plus two fixed live-data sources (the National Weather Service forecast and
+            DC's road-closure map) for the traffic and weather segment, feed a morning worker with seven stages: ingest, normalize and
             cluster once for everyone, then rank and select, script, text to speech and publish for each
             listener. The web service serves each listener's private RSS feed and the range-served audio to
             a podcast app. Listening and typed feedback are stored as learning signals, which shape the
@@ -91,7 +92,7 @@
           <text class="sub" transform="translate(354 460) rotate(-90)" text-anchor="middle">shapes ranking</text>
         </svg>
         <figcaption class="muted">The model calls (normalize, script and its judge) sit between
-          deterministic stages. Credibility, ranking, grounding and scheduling are plain code.</figcaption>
+          deterministic stages. Credibility, ranking, the checks on news stories and scheduling are plain code.</figcaption>
       </figure>
     </section>
 
@@ -122,7 +123,9 @@
       <h2 id="how-heading">How it works</h2>
       <ol class="stages">
         <li><strong>Only allowlisted sources.</strong> Every feed is added by hand with a trust score. No
-          aggregators, no social platforms.</li>
+          aggregators, no social platforms. The worker also reads two fixed sources of live data, the
+          National Weather Service forecast and DC's road-closure map, for the traffic and weather
+          segment; both are fixed in code, not found at runtime.</li>
         <li><strong>Normalize.</strong> A small model turns each item into structured JSON (a clean headline,
           a two-sentence summary, topics, entities, whether it is fact, analysis or opinion, and which outlet it
           cites). The reply is validated against a schema and cached by content hash, then embedded.</li>
@@ -134,7 +137,20 @@
         <li><strong>Rank and select.</strong> Stories are scored on relevance to the listener, importance,
           recency, trust and corroboration, then picked by maximal marginal relevance so five angles on one
           event cannot fill the show. It aims for at least three topics; a thin day runs with the topics it has.</li>
-        <li><strong>Script, then check it.</strong> A smaller model then scores the draft on voice, transitions and repetition.</li>
+        <li><strong>Script, then check it.</strong> A larger model writes the news stories, and usually the open
+          and the sign-off; further calls may write replacement stories, or reword the open and sign-off
+          when the line-up changes. Code checks every news story before it is voiced: the names and numbers in each news story
+          must appear in the headlines, summaries and names gathered from that story's sources, and a story that must be attributed has to name its
+          outlet. A story that fails is dropped and is never voiced unchecked. Code also checks that the
+          open gives the date and the sections coming, and uses a fixed opening of its own
+          when the open fails that check, and a fixed opening and sign-off when the line-up changes and the model cannot reword them.
+          Section labels and the line saying the episode is made by AI are added by code. A smaller
+          model scores the draft on voice, transitions and repetition when it can (no score on a spent
+          budget or an error; the episode still airs).</li>
+        <li><strong>Traffic and weather.</strong> This segment is written by code, not by a model, from a
+          fixed template filled with that morning's National Weather Service forecast and DC
+          road-closure data. Its figures are those sources' own, and if neither can be fetched the
+          episode runs without it.</li>
         <li><strong>Voice and publish.</strong> Each segment is voiced separately and cached by its text, then
           the segments are joined, loudness-normalized to &minus;16 LUFS and encoded at a constant 128 kbps,
           so a byte offset maps straight to a moment in the episode. Chapter markers mark every segment.</li>
