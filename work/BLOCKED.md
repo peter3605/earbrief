@@ -255,6 +255,36 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
   let the harness allow the single `sleep 300`, or change rule 11 to name a wait the harness
   allows.
 
+### The run stopped: the full suite no longer finishes inside the 10-minute cap (2026-12-05)
+
+EAR-B28a's code is complete. In the working tree, uncommitted:
+- migration 0031 and `src/earbrief/listen_events.py`;
+- `POST /api/v1/listen-events`, account deletion, `openapi.json` and the README;
+- `tests/test_listen_events.py`, and the tester's `tests/test_listen_events_probes.py`.
+
+Narrowed runs of the new, API and deletion tests pass (110 tests, `== all checks passed`). The
+tester judged every other done-when item proven.
+
+The full `scripts/test.sh` was tried five times, by the implementer and the tester. Each passed
+ruff, format and alembic, then hit the 600000 ms foreground cap at 25 to 47% of pytest's 2,273 tests,
+with no failure. The slow tests were existing, unchanged ones that shell out to ffmpeg
+(`tests/test_delivery_tick.py`, `tests/test_jobs.py`), at about one test a minute.
+
+Load is 4.1 to 5.1 on 8 cores, and about 4.5 with no test running. CI's `check` job takes 18 to 27
+minutes. Rule 12 needs a full-run last line, and rule 13 forbids background runs, so no task can pass
+until one of these changes:
+- **(a)** Peter frees the machine and says "try now"; the next session reruns the tester on
+  EAR-B28a, then review and commit.
+- **(b)** Peter allows a green CI run on the pushed commit to stand in for the local full run.
+- **(c)** Peter approves `pytest-xdist` (a new dependency) or another way to shorten the suite.
+  Marking the ffmpeg tests as slow and skipping them locally would narrow a test, which is also
+  Peter's call.
+
+Two low findings from the tester go to review when the task resumes:
+- `ingest` called directly with a negative chapter index fails the CHECK constraint (the route
+  answers 422 first).
+- `openapi.json` shows the `episode_id` maximum as a float.
+
 ## Blocked tasks
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)

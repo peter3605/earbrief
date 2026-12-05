@@ -112,14 +112,16 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B26c | JSON API part 3: onboarding over the API (interpretation and completion move into onboarding.py) | EAR-B26b | done |
 | EAR-B27a | iOS app part 1: XcodeGen project, API client, sign-in (Apple and emailed link), settings, scripts/ios-test.sh | EAR-B26c | done |
 | EAR-B27b | iOS app part 2: onboarding, topics, rules, episode list | EAR-B27a | done |
-| EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27b | todo |
-| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |
+| EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | in progress |
+| EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | todo |
+| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | todo |
 | EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26b, EAR-39 | todo |
 
 ## Notes
 
 - **EAR-B26 is split in three (2026-12-05)** into B26a, b and c (decision 0016, spec `docs/specs/api.md`). All three commit as `EAR-B26: ... (part N of 3)`, and the story goes In Review after part 3. B26's listening-events endpoint moves to EAR-B28, which creates the table.
 - **EAR-B27 is split in two (2026-12-05)** into B27a (project, API client, sign-in, settings, ios-test.sh) and B27b (onboarding, topics, rules, episode list). Decision 0017, spec `docs/specs/ios-app.md`. Both commit as `EAR-B27: ... (part N of 2)`; the story goes In Review after part 2.
+- **EAR-B28 is split in two (2026-12-05)** into B28a (server: table, service, route) and B28b (the iOS player). Decision 0018, spec `docs/specs/listen-events.md`. Both commit as `EAR-B28: ... (part N of 2)`; the story goes In Review after part 2.
 
 - **Not in this run.** Peter's stories (EAR-17, 49, 52, 53, 63, 64, 67, B31) and stories that need
   weeks of production data (EAR-47, B2, B13). Where the board makes an agent story wait on one of
