@@ -337,7 +337,7 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
     3. The tester, then the reviewer.
     4. Commit as `EAR-B29b: ...`.
 
-- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28.
+- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28. **Resolved 2026-12-06: committed as 0f461f7 after the third fix round; stash dropped.**
   - Why it is blocked: two fix rounds are used up, and one bug in the tracker's handling of the gaps
     between chapters is left (see "Needs Peter").
   - Stash: `EAR-B28b blocked`, SHA `dc2a3bd4215630974abb1185c1677025de21810f`. It holds `ios/`,
