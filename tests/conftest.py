@@ -8,8 +8,10 @@ disagree, and the copy that quietly skipped would be the one running in CI.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Protocol
 
 import pytest
@@ -145,3 +147,27 @@ def new_source(conn: Connection) -> NewSource:
         ).scalar_one()
 
     return _new_source
+
+
+# Recording per-file durations (EAR-69). Inert unless EARBRIEF_DURATIONS_OUT names a file;
+# scripts/test.sh sets it when RECORD_DURATIONS=1. Merges into the file, keeping other files.
+_file_seconds: dict[str, float] = {}
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if os.environ.get("EARBRIEF_DURATIONS_OUT"):
+        path = report.nodeid.split("::")[0]
+        _file_seconds[path] = _file_seconds.get(path, 0.0) + report.duration
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    out = os.environ.get("EARBRIEF_DURATIONS_OUT")
+    if not out or not _file_seconds:
+        return
+    target = Path(out)
+    try:
+        merged = json.loads(target.read_text())
+    except (OSError, ValueError):
+        merged = {}
+    merged.update({k: round(v, 1) for k, v in _file_seconds.items()})
+    target.write_text(json.dumps(dict(sorted(merged.items())), indent=2) + "\n")

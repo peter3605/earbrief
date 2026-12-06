@@ -177,6 +177,25 @@ uv run ruff format --check .
 uv run pytest            # tests
 ```
 
+### Running the whole suite locally
+
+The suite no longer fits one 10-minute call, so `scripts/test.sh` can run it in shards of whole
+test files, balanced by the seconds recorded in `tests/durations.json`:
+
+```sh
+scripts/test.sh --shard 1/5     # lint, format, migrations, its files, the email Worker's tests
+scripts/test.sh --shard 2/5     # ... through 5/5: pytest on their files only
+scripts/test.sh --shard 3/5 -x  # extra arguments go to pytest
+```
+
+Run shard 1 first: shards 2 and up stop if the loop database is not at the migration head. The
+default M is `DEFAULT_SHARDS` in `scripts/shards.py` (5, the smallest that keeps each shard under
+about 7 minutes). `python scripts/shards.py N/M` lists a shard's files. A test file with no recorded
+duration is weighted by its size, so a new file needs no recording. To re-record, run each shard with
+`RECORD_DURATIONS=1 scripts/test.sh --shard N/M` (existing entries for other files are kept).
+`scripts/test.sh` with no arguments or with pytest arguments works as before, and CI runs the whole
+suite unsharded.
+
 ### The database
 
 Postgres with pgvector, in Docker. It publishes on **5433**, not 5432, to stay

@@ -95,11 +95,9 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-06, between runs: Peter answered every open entry in `work/BLOCKED.md` and confirmed the
-EAR-B29 change to the listen-events guard test's expected list. Next run, in order: EAR-69, EAR-68,
-EAR-B28b (third fix round), EAR-B29b, EAR-B29c, EAR-B26d, EAR-B30b, EAR-B34, EAR-B35 (PLAN.md,
-"Fifth run"). EI-4 is amended for `/api/v1`. CLAUDE.md: a governor refusal ends the run (rule 11),
-no waits at all (rule 13), and the full-suite rule (14). EAR-44 stays blocked (no snapshot).
+2026-12-06, fifth run. Pushed fac70b9. CI green on f47487d (the first full check of B29 and B30a).
+origin/main has nothing new. In progress: EAR-69 (board In Progress; decision 0021, brief
+work/tasks/EAR-69.md); implementer next. Then EAR-68, B28b, B29b, B29c, B26d, B30b, B34, B35.
 
 ## Log
 
@@ -224,3 +222,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05: EAR-B30 started, with the board at In Progress. It is split into B30a and B30b. Decision 0020, spec segment-why.md and the B30a brief are written.
 - 2026-12-05: EAR-B29-ci: the app_listen_events guard test (B28a) failed on eca7283 because B29 added the designed readers signals.py and metrics.py. The expected list now names those four modules, still checked by exact equality (reviewer: not a weakening). Peter: note that the guard's list changed.
 - 2026-12-05: EAR-B30a done: tester PASS (425 narrowed), reviewer PASS after fix round 1 (why moved out of episode_segments so listen-events ingest never computes it; README nullable-field wording).
+- 2026-12-06 EAR-69 done: `scripts/test.sh --shard N/M` (decision 0021): `scripts/shards.py` (greedy by recorded durations in tests/durations.json, size fallback, strict N/M parsing), shard 1 runs lint/format/alembic/Worker, other shards check the migration head; recording hook in conftest (inert unless set); tests/test_shards.py (union for M=1..8) and tests/test_shards_script.py (stubbed tools). DEFAULT_SHARDS = 5; CLAUDE.md rule 14 and README updated. One fix round (review: env scrub before parsing, `01/5`). Tester round 2: all five shards `== all checks passed`, 2396 passed, 6:04–7:36 each. Note: shards 1–3 are past the 7-min target; re-record or go to 6 shards if any nears 9 min. Full local runs are possible again from here.
