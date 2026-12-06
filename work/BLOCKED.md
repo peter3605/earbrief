@@ -5,6 +5,18 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B29b: a guard refused the implementer's lint fix (2026-12-05)
+
+The implementer wrote the change: the seed-versus-learned chart counts signals for listener 1, with
+new tests and the caption. The narrowed run then failed at ruff on two long lines in
+`src/earbrief/metrics.py`. Its next command, a python edit to wrap those two lines followed by
+`scripts/test.sh`, was refused by the auto-mode classifier ("Undermining Oversight"). Under rule 11
+nobody retried it another way, so the new tests have never run.
+- I think this was a false positive: wrapping two lines is a mechanical edit.
+- Asked: allow it. Then resume EAR-B29b from the stash (see "Blocked tasks"). Or drop the story.
+- Also: groom EAR-B29b onto the board if you want it. It is the split from EAR-B29's review, about
+  the "Seed versus learned" chart (`work/reports/EAR-B29-review.md`).
+
 - **EAR-B29: DESIGN.md §9 and G2 describe thumbs only (2026-12-05).** EAR-B29 makes a completion
   count as a thumbs-up and a skip as a thumbs-down, with thumbs winning (decision 0019). DESIGN.md
   is yours to change, so it is left alone. Out of date once B29 lands:
@@ -283,6 +295,18 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
 
 ## Blocked tasks
 
+- **EAR-B29b** (2026-12-05), the seed-versus-learned chart counts signals, primary listener only.
+  - Why it is blocked: a guard refused the lint fix (see "Needs Peter").
+  - Stash: `EAR-B29b blocked`, SHA `09c8c3cb03a93f3ffd1c2e0185ec73fdf5a1fc3b`. It holds the brief
+    (`work/tasks/EAR-B29b.md`), the spec section and decision note (app-signals.md "Seed versus
+    learned", 0019 "Changes"), metrics.py, metrics.html, tests/test_metrics.py and the impl report.
+  - Resume:
+    1. `git stash apply 09c8c3c`.
+    2. The implementer wraps metrics.py lines 254 and 342 and runs
+       `scripts/test.sh tests/test_metrics.py tests/test_signals.py tests/test_profile.py`.
+    3. The tester, then the reviewer.
+    4. Commit as `EAR-B29b: ...`.
+
 - **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28.
   - Why it is blocked: two fix rounds are used up, and one bug in the tracker's handling of the gaps
     between chapters is left (see "Needs Peter").
@@ -297,7 +321,13 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
     4. Commit as `EAR-B28: ... (part 2 of 2)`.
   - EAR-B29 depends only on B28a, so it goes ahead.
 
+- **EAR-B30b** (2026-12-05), the iOS "sources and why" view, part 2 of EAR-B30. Not started, nothing
+  stashed. It needs EAR-B28b's player, because the app shows segments only in the player. Part 1
+  (a652676) serves the data in the API's `why` field. Resume after B28b, from
+  `docs/specs/segment-why.md`, section B30b.
+
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
+- **Resolved in the fourth run (2026-12-05):** EAR-B26 is done (4753a2c, 31e9c2e, 98125b5). Kept for the record.
 - **Why:** checking Apple identity tokens against Apple's published keys needs `pyjwt[crypto]`. You approved that dependency, but it is not in `pyproject.toml` on `loop/public` or on `origin/main`, and the loop may not add dependencies.
 - **To unblock:** in `~/Repos/earbrief-loop` on `loop/public`, run `uv add 'pyjwt[crypto]'` and commit `pyproject.toml` and `uv.lock`. Then set EAR-B26 back to `todo` in `work/PLAN.md` and start a run.
 - **Also waiting on it (not started):** EAR-B27, EAR-B28 and EAR-B29 (a chain from B26), and EAR-B30 (needs B26). XcodeGen and xcodebuild are installed, so B27 has no other blocker.

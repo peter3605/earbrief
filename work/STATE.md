@@ -5,6 +5,53 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Fourth run, finished 2026-12-05.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
+`loop/public` in draft PR #60. Nothing is merged.
+
+**Done this run (In Review on the board, unless noted):**
+- EAR-61b, EAR-57b, EAR-59b.
+- EAR-B26, the JSON API with Sign in with Apple (4753a2c, 31e9c2e, 98125b5).
+- EAR-B27, the SwiftUI app (31cece1, 88b1d13).
+- EAR-B28 part 1, the listen-events table and route (ca0a3ec).
+- EAR-B29, learning from app events (eca7283, plus the CI fix 838206c).
+- EAR-B30 part 1, sources and why on the server, API and web (a652676).
+
+**Blocked (`work/BLOCKED.md`, "Blocked tasks"):**
+- EAR-B28b, the iOS player: one tracker bug is left, the gaps between chapters. The fix rounds are
+  used up. Stash `dc2a3bd`. Needs your OK for a third round. EAR-B28 is Blocked on the board.
+- EAR-B30b, the iOS "why" view: waits on B28b. Nothing is stashed. EAR-B30 is Blocked on the board.
+- EAR-B29b, the seed-versus-learned chart counting signals: a permission guard refused the
+  implementer's lint fix, so its tests never ran. Stash `09c8c3c`. Not on the board yet.
+- EAR-44: still needs a production snapshot.
+
+**Needs Peter (new this run, at the top of `work/BLOCKED.md`):**
+- The B29b guard refusal.
+- A third fix round for B28b.
+- DESIGN §9 and G2 still describe thumbs only.
+- 404 or 401 for a bad bearer token.
+- B26a follow-ups.
+
+Older entries are unchanged.
+
+**CI:** option (b): a green CI run on a pushed commit stands in for the full local suite.
+- The last green run is ca0a3ec.
+- The runs for eca7283, 838206c and a652676 were cancelled by the next push. The run for this
+  summary commit is the first full check of B29 and B30a. Check it before merging those pieces.
+
+**After merge:** `docs/checklists/after-merge.md`:
+- B27: signing, TestFlight and the device checks;
+- B29: the App listening section;
+- B30: "Sources and why" on `/account`.
+
+**Merging in pieces:** see the third run's list below for everything up to 679045f. Then:
+- (e) `98125b5`: the JSON API (EAR-B26). It has migration 0030, so merge it outside 05:00–07:00 ET.
+- (f) `ca0a3ec`: the iOS app and the listen-events route (EAR-B27, B28a). This piece has a
+  migration, so merge it outside 05:00–07:00 ET.
+- (g) `a652676`: learning from app events and sources and why (EAR-B29, B30a). Merge it only after
+  its CI is green.
+
+### Third run's summary
+
 **Third run, finished 2026-12-04.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
 `loop/public` in draft PR #60. Nothing is merged. (The first run's summary is in the Log, 2026-12-01.)
 
