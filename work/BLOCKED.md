@@ -5,6 +5,22 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+- **EAR-B28b: allow a third fix round (2026-12-05).** Both fix rounds are used. Everything the
+  reviewer and tester asked for in rounds 1 and 2 is fixed. One bug is left, which the tester found
+  in round 3. It sits in `ListenTracker.played(to:)`:
+  - Real episodes have a 600 ms gap between chapters, so a time update often lands in a gap.
+  - There, `complete` and `start` repeat for the chapter that just ended.
+  - The spec now says how gaps work: a position in a gap belongs to the next chapter
+    (`docs/specs/listen-events.md`, `ListenTracker`).
+  - The fix is small and has a failing test (`TesterB28bRound3Tests.testAGapBetweenChaptersCompletesTheChapterOnce`).
+  - Everything else passed: 199 of 200 iOS tests.
+  - I did not split it off: the tracker is the core of what the player reports, and the earlier
+    rounds failed on other parts too.
+  - Options:
+    - (a) allow one more fix round: `git stash apply dc2a3bd`, then fix the gap, test, review and
+      commit;
+    - (b) leave EAR-B28b blocked.
+
 ### EAR-57: a follow-up story for the metrics page's accessibility (2026-12-03)
 The axe run and the reviewer found three problems on admin pages that were there before EAR-57 and
 are outside its brief (`docs/screens/EAR-57/README.md`):
@@ -256,6 +272,20 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
   allows.
 
 ## Blocked tasks
+
+- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28.
+  - Why it is blocked: two fix rounds are used up, and one bug in the tracker's handling of the gaps
+    between chapters is left (see "Needs Peter").
+  - Stash: `EAR-B28b blocked`, SHA `dc2a3bd4215630974abb1185c1677025de21810f`. It holds `ios/`,
+    `README.md`, `scripts/ios-test.sh` (extra arguments pass through to xcodebuild) and the B28
+    after-merge device checks.
+  - Brief: `work/tasks/EAR-B28b.md`. Reports: `work/reports/EAR-B28b-*.md`.
+  - Resume:
+    1. `git stash apply dc2a3bd`.
+    2. The implementer fixes the gaps following the spec, then the full `scripts/ios-test.sh` run.
+    3. The tester, then the reviewer.
+    4. Commit as `EAR-B28: ... (part 2 of 2)`.
+  - EAR-B29 depends only on B28a, so it goes ahead.
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
 - **Why:** checking Apple identity tokens against Apple's published keys needs `pyjwt[crypto]`. You approved that dependency, but it is not in `pyproject.toml` on `loop/public` or on `origin/main`, and the loop may not add dependencies.

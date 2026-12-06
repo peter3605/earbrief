@@ -97,10 +97,16 @@ AVFoundation adapter stay thin.
   - `played` crossing a chapter's end → `complete` for it, then `start` for the next;
   - `seeked` out of the current chapter before its end → `skip` for it (position = where the seek
     began), then `start` for the chapter landed in; a seek within a chapter emits nothing; a seek
-    while paused emits `skip` only if a `start` is open for that chapter;
+    while paused emits nothing (the pause already closed the chapter with `stop`);
   - `paused` → `stop` (position); `resumed` → `start` for the current chapter;
   - `ended` → `complete` for the last chapter; `closed` → `stop` if a chapter is open.
   - A chapter's end is its `end_s`; the last chapter also ends at the item's end.
+  - Gaps (found in B28b test round 3): real episodes have a 600 ms silence between chapters
+    (`tts.GAP_MS`), longer than the 0.5 s time update. A position at or after a chapter's `end_s`
+    and before the next chapter's `start_s` belongs to the **next** chapter, for every input
+    (`played`, `seeked`, `paused`, `resumed`). So crossing into a gap gives `complete` for the
+    chapter that ended and `start` for the next, once; the following update inside the next
+    chapter gives nothing. Fixtures for the tracker must include gaps.
 - Never two `start`s for a chapter without a `complete`, `skip` or `stop` between them.
 
 ### `ListenQueue`
@@ -130,9 +136,39 @@ AVFoundation adapter stay thin.
   artist line, elapsed, duration, rate) and `MPRemoteCommandCenter` (play, pause, toggle, skip back
   15, skip forward 30, next/previous track = chapters, change playback position). A CarPlay app
   template needs an Apple entitlement: Peter's, in after-merge.
-- **Thumbs on now-playing:** for the current chapter when it has a `segment_id`: up and down
-  buttons showing the current `rating`, calling `rate(...)`; optimistic, reverted with the error
-  sentence on failure (as the rules toggle).
+- **Thumbs on now-playing:** on every chapter row that has a `segment_id` (the current one
+  included): up and down buttons showing its `rating`, calling `rate(...)`. Optimistic: a failure
+  reverts and shows the error sentence, as the rules toggle does.
+- **Lifecycle (B28b fix round 1):**
+  - The player closes, and the tracker gets `closed`, only when the player screen is popped off the
+    Episodes navigation stack or another episode is opened. Switching tabs does not close it. Once
+    closed, every control does nothing.
+  - The services object holds the current player strongly until it is closed, then lets it go.
+  - Ending the session (sign-out, deletion, a 404 at launch) closes the current player first, then
+    clears the queue and the downloads. No event made by a closing player outlives the clear.
+  - Seeks complete before time updates count. The adapter drops time updates until the latest seek
+    has finished; its completion hops to the main actor and never assumes it is on it.
+  - The jump guard, in `PlayerModel` (fix round 2). For each time update:
+    1. If it is within the continuous-playback limit of `position` (0.5 s × rate + 1 s), accept it
+       and forget any remembered drop.
+    2. Else, if a drop is remembered and the update is within the limit of that drop, the player
+       really is there. Resync: a forward move goes to the tracker as `played(to:)`, a backward one
+       as `seeked(to:)`. Accept the update and forget the drop.
+    3. Else, drop it and remember it.
+    Whenever the model sets `position` itself (seek, play including the restart at the end, pause,
+    item ended, close), it forgets the remembered drop.
+  - `ListenTracker.played(to:)` handles every chapter end it crosses. The first `complete` and the
+    last `start` carry the update's position. Each chapter wholly crossed in between gets `start`
+    at its `start_s` and `complete` at its `end_s`.
+  - Audio interruptions: pause at the start. At the end, resume only if playback was running before
+    and the system says it should. A route change (headphones out) pauses and is never resumed by
+    the system: the adapter reports whether a system pause is resumable.
+  - Pausing or closing deactivates the audio session and notifies other apps.
+  - A stream that fails mid-play moves the player to a failed state with a sentence.
+  - The launch flush and the network monitor start only with a session, from the signed-in root,
+    never in the unit-test host.
+  - `removeAll()` in the download store cancels running downloads. A download that finishes after
+    the clear deletes its temporary file and changes nothing.
 - **Downloads:** a Download button per episode, `URLSession` download to
   `Application Support/Episodes/<id>.mp3` (excluded from backup), a Remove button, and a state
   (none, downloading with progress, downloaded, failed with a sentence). Sign-out and deletion
