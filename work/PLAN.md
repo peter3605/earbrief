@@ -93,6 +93,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
 | EAR-69 | Split scripts/test.sh into shards that each finish in under 10 minutes | | done |
+| EAR-69b | Raise DEFAULT_SHARDS so each shard keeps a 2x margin under 10 minutes under load (orchestrator, 2026-12-06: shard 3/5 timed out in EAR-B29b) | EAR-69 | todo |
 
 ## Phase B: the public web launch
 
@@ -136,7 +137,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | done |
 | EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | done |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | done |
-| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | todo |
+| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | done |
 | EAR-B30a | Sources and why, part 1: record the score terms, the why service, the API field and the web episode page | EAR-B26b, EAR-39 | done |
 | EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | todo |
 | EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | todo |

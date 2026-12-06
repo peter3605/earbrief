@@ -16,7 +16,7 @@ three places and updates docs/specs/onboarding.md; please groom it. Also noted f
 check ignores `topics.enabled`, and the `pipeline.py` module docstring (lines 36-40) should mention
 `gets_local_segment` (reviewer nit, left because it is code).
 
-### EAR-B29b: a guard refused the implementer's lint fix (2026-12-05)
+### EAR-B29b: a guard refused the implementer's lint fix (2026-12-05) — resolved 2026-12-06, committed
 
 The implementer wrote the change: the seed-versus-learned chart counts signals for listener 1, with
 new tests and the caption. The narrowed run then failed at ruff on two long lines in

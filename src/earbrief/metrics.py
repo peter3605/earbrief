@@ -18,7 +18,8 @@ needed them are replaced by what the server does see:
 - **on-time publishing**: published by 06:00 America/New_York on its date, the
   moment the missed-publish check (``earbrief-check.timer``) fires;
 - **seed versus learned**: how much of the profile is still the seed at the end
-  of each day, ``profile.seed_weight`` of the story thumbs given by then. The
+  of each day, ``profile.seed_weight`` of the signals (story thumbs, and the app's
+  completes and skips) given by then. The
   learned share overtaking the seed is the design's evidence (section 9.0) that
   the learning loop works. A re-rated segment counts from its latest rating.
 
@@ -36,6 +37,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Connection, text
 
 from earbrief import profile
+from earbrief.signals import SIGNALS_CTE
 
 #: Days the dashboard covers, today included.
 WINDOW_DAYS = 30
@@ -133,14 +135,16 @@ _PUBLISHED = text("""
       AND episode_date BETWEEN :start AND :end
 """)
 
-#: When each story thumb was given (its latest change), as a UTC date.
-_RATING_DAYS = text("""
-    SELECT CAST(g.updated_at AT TIME ZONE 'UTC' AS date) AS day, count(*) AS n
-    FROM segment_ratings g
-    JOIN segments s ON s.id = g.segment_id
-    WHERE s.kind = 'story'
+#: When each of listener 1's learning signals arrived (a thumb's latest change, an app event's
+#: ``occurred_at``), as a UTC date: the same signals the profile's seed fades on (EAR-B29b).
+_RATING_DAYS = text(
+    SIGNALS_CTE
+    + """
+    SELECT CAST(at AT TIME ZONE 'UTC' AS date) AS day, count(*) AS n
+    FROM signals
     GROUP BY 1
-""")
+"""
+)
 
 _RECENT_RUNS = text("""
     SELECT id, episode_date, started_at, finished_at, started_from, outcome, stage_ms,
@@ -247,7 +251,8 @@ class Day:
     #: ``on time``, ``late``, ``missed`` or ``not yet`` (today, still unpublished).
     publishing: str = "missed"
     published_at: dt.datetime | None = None
-    #: Story thumbs given by the end of the day, ever, and the seed's share then.
+    #: Signals (thumbs, app completes and skips) given by the end of the day, ever,
+    #: and the seed's share then.
     rated_to_date: int = 0
     seed_weight: float = 1.0
 
@@ -335,7 +340,8 @@ def collect(conn: Connection, today: dt.date) -> Metrics:
             _PUBLISHED, {**span, "deadline": PUBLISH_DEADLINE, "tz": PUBLISH_TIMEZONE}
         ).mappings()
     )
-    rated_on = Counter({row["day"]: row["n"] for row in conn.execute(_RATING_DAYS).mappings()})
+    signal_days = conn.execute(_RATING_DAYS, {"listener": 1, "rated_before": None}).mappings()
+    rated_on = Counter({row["day"]: row["n"] for row in signal_days})
     rated = sum(n for day, n in rated_on.items() if day < days[0])
 
     out = []
