@@ -728,7 +728,7 @@ uv run pytest tests/test_local.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOCAL_SEGMENT` | `on` | `off` leaves the segment out |
+| `LOCAL_SEGMENT` | `on` | `off` leaves the segment out for everyone. On, the primary listener always gets it and any other listener only if they chose the `dc_traffic_weather` topic |
 | `NWS_CONTACT` | *(none)* | A contact (email or URL) added to the User-Agent the NWS asks for |
 
 ### Stage 6: TTS

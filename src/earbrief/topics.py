@@ -35,8 +35,10 @@ MAX_TOPICS = 25
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")  # the bandit's arm pattern (migration 0009)
 REGION_PATTERN = re.compile(r"^[a-z]+$")
 MAX_DESCRIPTION = 200
+#: The ``local`` topic: choosing it gets a non-primary listener the traffic and weather segment.
+LOCAL_TOPIC = "dc_traffic_weather"
 # Topics that must carry region: dc (spec rule 8).
-DC_KEYS = frozenset({"dc_local", "dc_traffic_weather"})
+DC_KEYS = frozenset({"dc_local", LOCAL_TOPIC})
 
 _REQUIRED = ("key", "name", "description", "sources")
 _OPTIONAL = ("region", "beta", "local")

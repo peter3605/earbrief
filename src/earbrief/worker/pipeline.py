@@ -79,7 +79,7 @@ from earbrief.normalize import NormalizeConfig, NormalizeReport, normalize
 from earbrief.publish import PublishConfig, PublishError, PublishReport, publish
 from earbrief.script import ScriptConfig, ScriptError, ScriptReport, script, window
 from earbrief.sources import SourceSpec, SyncReport, sync_sources
-from earbrief.topics import Topic, sync_topics
+from earbrief.topics import LOCAL_TOPIC, Topic, sync_topics
 from earbrief.tts import CharacterBudget, TTSClient, TTSConfig, TTSError, TTSReport, tts
 
 log = logging.getLogger(__name__)
@@ -126,6 +126,24 @@ def episode_status(
 ) -> str | None:
     """The status of ``listener_id``'s ``episode_date`` episode; None when there is none."""
     return conn.execute(_EPISODE_STATUS, {"listener": listener_id, "date": episode_date}).scalar()
+
+
+def gets_local_segment(conn: Connection, listener_id: int) -> bool:
+    """Whether ``listener_id``'s episode carries this segment (EAR-68).
+
+    The primary listener always does, without reading the database. Anyone else does only
+    when they chose the ``dc_traffic_weather`` topic, so invited listeners outside DC never
+    hear DC traffic. ``LOCAL_SEGMENT=off`` is checked by the caller, before this.
+    """
+    if listener_id == PRIMARY:
+        return True
+    return (
+        conn.execute(
+            text("SELECT 1 FROM listener_topics WHERE listener_id = :l AND topic_key = :k"),
+            {"l": listener_id, "k": LOCAL_TOPIC},
+        ).first()
+        is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -359,7 +377,8 @@ async def run_pipeline(
     # Traffic and weather: fetched fresh for the script it airs in, and never a
     # reason to fail the run. Every source down means an episode without it.
     local = None
-    if "script" in todo and config.local is not None:
+    # Only the primary listener and listeners who chose dc_traffic_weather get it (EAR-68).
+    if "script" in todo and config.local is not None and gets_local_segment(conn, listener_id):
         with result.timed("local"):
             result.local = LocalReport()
             local = await local_segment(

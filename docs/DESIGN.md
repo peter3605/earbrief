@@ -907,9 +907,13 @@ Peter's decision before EAR-B26.
 ### 18.12 What stays Peter-only
 
 - `/admin` and the metrics page, source management, invites, and the listeners view (EAR-66).
-- Email-in, the DC local segment (weather and traffic), and ntfy alerts.
+- Email-in and ntfy alerts.
 - Trust scores, credibility rules and the catalog's sources (EAR-52).
 - Anything in AWS: SES sending, SSM settings, timers and the S3 rules.
+
+The DC local segment (traffic and weather) is not Peter-only: the primary listener always gets it,
+and any other listener gets it only after choosing the opt-in "DC traffic and weather" topic
+(`dc_traffic_weather`, §18.4). With `LOCAL_SEGMENT=off` nobody gets it (EAR-68).
 
 ### 18.13 Privacy
 

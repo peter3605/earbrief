@@ -132,7 +132,7 @@ re-checks each against the code and lists it in the claims table):
 - The traffic and weather segment (`local.py`) is a fixed template filled with the National
   Weather Service forecast (api.weather.gov) and DC's road-closure data (DC GIS), fetched that
   morning. No model writes it; it is not grounded or judged; its figures are those sources' own.
-  If both fetches fail, the episode runs without it. On by default (`LOCAL_SEGMENT` unset).
+  If both fetches fail, the episode runs without it. On by default (`LOCAL_SEGMENT` unset), and only for the primary listener and listeners who chose the DC traffic and weather topic.
 - Besides the allowlisted feeds, those two are the only content sources the worker fetches. Both
   URLs are fixed in code.
 

@@ -5,6 +5,17 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-68: no guest can opt in to DC traffic and weather yet (2026-12-06)
+
+EAR-68 gives the segment to the primary listener always and to another listener only with a
+`dc_traffic_weather` row in `listener_topics`. But onboarding, /account/topics and the API offer no
+`local` topics (`onboarding_topics` filters `NOT local`, and `save_topics` keeps only offered keys),
+so today only the primary listener gets it. That is safe for launch. Question: should guests be able
+to opt in at launch? If yes, a follow-up story offers local topics under the region heading in all
+three places and updates docs/specs/onboarding.md; please groom it. Also noted for that story: the
+check ignores `topics.enabled`, and the `pipeline.py` module docstring (lines 36-40) should mention
+`gets_local_segment` (reviewer nit, left because it is code).
+
 ### EAR-B29b: a guard refused the implementer's lint fix (2026-12-05)
 
 The implementer wrote the change: the seed-versus-learned chart counts signals for listener 1, with
