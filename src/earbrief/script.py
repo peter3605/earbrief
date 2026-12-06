@@ -620,8 +620,12 @@ def load_candidates(
     return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
 
 
+#: The one visibility rule (EI-4): a raw item (alias ``r``) is shared, or the listener's own.
+#: ``why.py`` uses it too, so the sources a listener is shown are the ones ranking counted.
+VISIBLE_RAW_ITEM = "(r.listener_id IS NULL OR r.listener_id = :listener)"
+
 # A story's members that listener ``:listener`` may hear: shared items and their own.
-_VISIBLE_MEMBERS = text("""
+_VISIBLE_MEMBERS = text(f"""
     SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
            s.trust_score AS trust, length(i.summary) AS summary_length,
@@ -630,7 +634,7 @@ _VISIBLE_MEMBERS = text("""
     JOIN items i ON i.id = si.item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
-    WHERE si.story_id = ANY(:ids) AND (r.listener_id IS NULL OR r.listener_id = :listener)
+    WHERE si.story_id = ANY(:ids) AND {VISIBLE_RAW_ITEM}
 """)
 
 # Of these stories, the ones with a member private to someone else.
@@ -1085,6 +1089,8 @@ def _log_candidates(
             aired=aired,
             tried=tried,
             grounding_failed=grounding_failed,
+            terms=selection.terms,
+            sources={c.story_id: c.independent_source_count for c in candidates_in},
         )
 
     candidate_log.write(conn, listener_id, episode_date, build)

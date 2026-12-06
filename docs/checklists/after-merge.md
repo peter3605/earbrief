@@ -89,3 +89,5 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       on the subscribe step.
 - [ ] EAR-B29: after a few days of listening in the app, `/admin/metrics` "App listening" shows your
       completion and skip rates by position, and the morning `profile update` log shows `from_app` > 0.
+- [ ] EAR-B30: the day after deploy, open that morning's episode on `/account`. Each story's "Sources and why"
+      lists real outlets with working links and reasons that make sense.

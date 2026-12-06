@@ -48,7 +48,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. B27a done (part 1 of 2). B27b done (part 2 of 2); EAR-B27 In Review. EAR-B28 split into B28a (server) and B28b (iOS player); B28a done (part 1 of 2; CI stands in for the full local run, Peter 2026-12-05). EAR-B28b blocked (fix rounds used; tracker gap bug; stash dc2a3bd; Needs Peter). EAR-B29 done (In Review). EAR-B29b added from its review. Next: EAR-B30.
+2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. B27a done (part 1 of 2). B27b done (part 2 of 2); EAR-B27 In Review. EAR-B28 split into B28a (server) and B28b (iOS player); B28a done (part 1 of 2; CI stands in for the full local run, Peter 2026-12-05). EAR-B28b blocked (fix rounds used; tracker gap bug; stash dc2a3bd; Needs Peter). EAR-B29 done (In Review). EAR-B29b added from its review. EAR-B30 split: B30a (server and web) done (part 1 of 2); B30b (iOS) blocked on B28b. Next: EAR-B29b.
 The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
 to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
 a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
@@ -173,3 +173,6 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05: EAR-B28b fix round 2: the implementer's runs went over the cap because of build time, not a hang; the full iOS suite now takes about 90 s. Test round 3 FAIL: chapter gaps (600 ms) make `played(to:)` repeat complete/start. No fix rounds left and not separable, so it is blocked: stash dc2a3bd, gap rule added to the spec, Needs Peter asks for a third round.
 - 2026-12-05: EAR-B29 started. The board has In Progress. Decision 0019 and spec docs/specs/app-signals.md are written, and so is the brief. Needs Peter: DESIGN §9 text.
 - 2026-12-05: EAR-B29 passed testing (211 passed in the narrowed run) and review (PASS; the docstring fix was applied). Committed and pushed. EAR-B29b was added: the chart still counts thumbs only and has no listener filter.
+- 2026-12-05: EAR-B30 started, with the board at In Progress. It is split into B30a and B30b. Decision 0020, spec segment-why.md and the B30a brief are written.
+- 2026-12-05: EAR-B29-ci: the app_listen_events guard test (B28a) failed on eca7283 because B29 added the designed readers signals.py and metrics.py. The expected list now names those four modules, still checked by exact equality (reviewer: not a weakening). Peter: note that the guard's list changed.
+- 2026-12-05: EAR-B30a done: tester PASS (425 narrowed), reviewer PASS after fix round 1 (why moved out of episode_segments so listen-events ingest never computes it; README nullable-field wording).

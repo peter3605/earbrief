@@ -591,6 +591,16 @@ uv run pytest tests/test_script.py
   its rows, so it writes the same ones; the write is under a savepoint, so a
   failure is logged and the episode still commits. Every query is scoped by
   listener. Contract: `docs/specs/candidate-log.md`.
+  **The terms (EAR-B30a).** `picked` and `exploration` rows also carry, in `detail`,
+  `terms` (each weighted ranking term: `similarity`, `importance`, `recency`, `trust`,
+  `corroboration`, `follow_up`), `rules` (what the listener's rules added to or took
+  from the score) and `sources` (the independent sources their ranking saw), rounded to
+  four places. `rank.score` and `rank.score_terms` share one code path, so
+  `score == sum(terms) + rules`, and scores and picks are unchanged. Other outcomes'
+  `detail` is as before; a rerun rewrites the rows; building `detail` is inside the same
+  best-effort guard. Nothing is back-filled: older episodes have no terms. The "Sources
+  and why" view reads them (`src/earbrief/why.py`, `docs/specs/segment-why.md`).
+  `uv run pytest tests/test_rank.py tests/test_candidates.py`
 
   ```sh
   uv run python -m earbrief.admin why --date 2026-11-08 [--listener NAME] [--grep TEXT]
@@ -924,7 +934,13 @@ uv run pytest tests/test_web.py
   and opens only that listener's episodes, and the two pages link to each
   other. Audio played here is logged like any other `/audio` request; the
   player sends no play or skip events of its own.
-  `uv run pytest tests/test_player.py`
+  Each story chapter also has a "Sources and why" `<details>` (no script), shared with
+  `/account`: the main reasons it was chosen in plain words, "Backed by N independent
+  sources", and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
+  URL that is not http or https is plain text). Outlets are the story's items this
+  listener can see, so another listener's private newsletter never shows (EI-4); an
+  episode made before the reasons were recorded says so. No raw scores are shown, and
+  no URL or reason is logged. `uv run pytest tests/test_why.py tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
   learns from thumbs and, for listeners who use the app, the app player's
   events (never from podcast-app downloads, which fetch the whole episode up
@@ -1201,7 +1217,7 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   | `POST /rules` `{text}` | 201 `{status, preference_id, rule_count}`; one model call | 404, 422 `empty` / `too_long`, 429 (5 an hour per user, checked before the call) |
   | `PATCH /rules/{preference_id}/{index}` `{active}` | 204 | 404 (not this listener's, or not digits) |
   | `GET /episodes` | `{episodes: [{id, date, title, duration_s}]}`, newest first, at most 50 | 404 |
-  | `GET /episodes/{id}` | the episode with `audio_url`, `chapters_url` and `segments` (`segment_id`, `title`, `start_s`, `end_s`, `rating`, `source: {title, url}`; the last three are null for the open and sign-off) | 404 (missing, unpublished, no audio, another listener's, or not digits) |
+  | `GET /episodes/{id}` | the episode with `audio_url`, `chapters_url` and `segments` (`segment_id`, `title`, `start_s`, `end_s`, `rating`, `source: {title, url}`, `why: {outlets: [{name, url or null}], independent_sources, exploration, reasons: [text], recorded}`; `segment_id`, `rating`, `source` and `why` are null for the open and sign-off) | 404 (missing, unpublished, no audio, another listener's, or not digits) |
   | `PUT /episodes/{id}/segments/{segment_id}/rating` `{rating: 1 or -1}` | 200 `{segment_id, rating}`; the latest press wins | 404, 422 |
   | `POST /me/feed-link` | 201 `{feed_url}`, shown once and never logged; the old link keeps its grace period | 404 (feed off or no listener) |
 

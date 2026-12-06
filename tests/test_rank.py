@@ -574,3 +574,69 @@ def test_select_puts_the_lead_first_without_changing_what_is_picked() -> None:
 
     assert chosen[0].story_id == 2
     assert sorted(s.story_id for s in chosen) == [1, 2]
+
+
+# ── The score's terms (EAR-B30a) ───────────────────────────────────────────
+
+
+def test_the_score_is_the_sum_of_its_terms_and_the_rules_adjustment() -> None:
+    from earbrief.preferences import Rule
+    from earbrief.rank import score_terms
+
+    profile = unit(1)
+    stories = [
+        story(1, importance=5, sources=4, trust="0.95", embedding=unit(1)),
+        story(2, importance=1, sources=1, trust="0.50", seen=NOON - dt.timedelta(hours=30)),
+        replace(story(3, topic="sport"), follow_up=True),
+    ]
+    rules = [
+        [],
+        [Rule(scope=("topic", "sport"), action="multiply_score", factor=0.5)],
+        [Rule(scope=("global", None), action="add_score", value=0.07)],
+    ]
+    for given in (None, profile):
+        for rule_set in rules:
+            for s in stories:
+                kwargs = {"newest": NOON, "profile": given, "rules": rule_set}
+                terms = score_terms(s, CONFIG, **kwargs)
+                assert set(terms) == {
+                    "similarity",
+                    "importance",
+                    "recency",
+                    "trust",
+                    "corroboration",
+                    "follow_up",
+                    "rules",
+                }
+                assert sum(terms.values()) == pytest.approx(score(s, CONFIG, **kwargs), abs=1e-12)
+                if given is None:
+                    assert terms["similarity"] == 0.0
+                if not rule_set:
+                    assert terms["rules"] == 0.0
+
+
+def test_a_rule_that_raises_the_score_has_a_positive_adjustment_and_a_penalty_a_negative_one() -> (
+    None
+):
+    from earbrief.preferences import Rule
+    from earbrief.rank import score_terms
+
+    s = story(1)
+    up = score_terms(s, CONFIG, newest=NOON, rules=[Rule(("global", None), "add_score", value=0.1)])
+    down = score_terms(
+        s, CONFIG, newest=NOON, rules=[Rule(("global", None), "multiply_score", factor=0.5)]
+    )
+    assert up["rules"] == pytest.approx(0.1)
+    assert down["rules"] < 0
+
+
+def test_a_selection_carries_the_terms_of_every_story_it_scored() -> None:
+    from earbrief.rank import select_with_reasons
+
+    stories = [story(i) for i in range(1, 9)]
+    selection = select_with_reasons(
+        stories, DAY, target_seconds=TARGET, limit=7, config=CONFIG, profile=unit(1)
+    )
+    assert set(selection.terms) == set(selection.scores) == {s.story_id for s in stories}
+    for story_id, terms in selection.terms.items():
+        assert sum(terms.values()) == pytest.approx(selection.scores[story_id], abs=1e-12)

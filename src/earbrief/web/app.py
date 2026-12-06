@@ -181,6 +181,7 @@ from earbrief.tts import DEFAULT_AUDIO_DIR
 from earbrief.web import media
 from earbrief.web import sample as samples
 from earbrief.web.media import signed_media_path
+from earbrief.why import segment_why
 
 log = logging.getLogger(__name__)
 
@@ -913,6 +914,7 @@ def player_context(
     """
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
     ratings = episodes.ratings(conn, episode["id"])
+    whys = segment_why(conn, listener_id=listener_id, episode_id=episode["id"])
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
@@ -932,6 +934,7 @@ def player_context(
                 "title": c.title,
                 "segment_id": s.id if s.kind == "story" else None,
                 "rating": ratings.get(s.id),
+                "why": whys.get(s.id) if s.kind == "story" else None,
             }
             for s, c in zip(segments, chapters(segments), strict=True)
         ],

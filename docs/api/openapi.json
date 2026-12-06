@@ -412,6 +412,31 @@
         "title": "MeOut",
         "type": "object"
       },
+      "OutletOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "title": "OutletOut",
+        "type": "object"
+      },
       "RatingIn": {
         "properties": {
           "rating": {
@@ -622,6 +647,16 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -806,6 +841,45 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WhyOut": {
+        "properties": {
+          "exploration": {
+            "title": "Exploration",
+            "type": "boolean"
+          },
+          "independent_sources": {
+            "title": "Independent Sources",
+            "type": "integer"
+          },
+          "outlets": {
+            "items": {
+              "$ref": "#/components/schemas/OutletOut"
+            },
+            "title": "Outlets",
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outlets",
+          "independent_sources",
+          "exploration",
+          "reasons",
+          "recorded"
+        ],
+        "title": "WhyOut",
         "type": "object"
       }
     },

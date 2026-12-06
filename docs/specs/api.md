@@ -116,8 +116,9 @@ and their pages and replies do not change (existing tests pass unchanged).
   built from `publish.load_segments` and `publish.chapters` as `player_context` does now.
   `SegmentView(segment_id: int | None, title, start_s, end_s, rating: int | None,
   source: Source | None)`. `segment_id`, `rating` and `source` are set for story segments only.
-  `Source(title, url)` is the story's lead item, from the same join `_RATED_SEGMENTS` uses. (EAR-B30
-  adds every source and "why this story".) It raises `NotFound` as above.
+  `Source(title, url)` is the story's lead item, from the same join `_RATED_SEGMENTS` uses. (`get_episode`
+  adds `why` to the API's `SegmentOut` by calling `why.segment_why` after `episode_segments`;
+  `SegmentView` has no `why`: `docs/specs/segment-why.md`.) It raises `NotFound` as above.
 - `rate_segment(conn, episode_id, listener_id, segment_id, rating) -> None`: today's `rate`.
   `rating` must be 1 or -1 (`ValueError` otherwise). `NotFound` if the episode is not this
   listener's published episode or the segment is not one of its story segments. Latest press wins.

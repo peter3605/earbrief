@@ -114,6 +114,8 @@ def entries(
     aired: Mapping[int, tuple[int, bool]],
     tried: Collection[int],
     grounding_failed: Collection[int] = (),
+    terms: Mapping[int, Mapping[str, float]] | None = None,
+    sources: Mapping[int, int] | None = None,
 ) -> list[Entry]:
     """One entry per story in the window, as the episode finally turned out.
 
@@ -123,13 +125,27 @@ def entries(
     failed it (``grounding_failed``) and ``dropped_script`` otherwise (the reply
     failed validation or left it out). Anything else keeps the reason selection
     gave it.
+
+    ``terms`` (each story's weighted score terms and ``rules``, see
+    :func:`earbrief.rank.score_terms`) and ``sources`` (the independent-source count its
+    listener's ranking saw) go into ``detail`` of picked and exploration rows only, for the
+    "Sources and why" view (EAR-B30, ``docs/specs/segment-why.md``). Numbers round to 4 places.
     """
     out: list[Entry] = []
     for story_id in story_ids:
         score = scores.get(story_id)
         if story_id in aired:
             position, exploring = aired[story_id]
-            out.append(Entry(story_id, EXPLORATION if exploring else PICKED, score, position))
+            detail: dict[str, Any] = {}
+            if terms is not None and story_id in terms:
+                recorded = {k: round(v, 4) for k, v in terms[story_id].items()}
+                rules = recorded.pop("rules", 0.0)
+                detail = {"terms": recorded, "rules": rules}
+                if sources is not None and story_id in sources:
+                    detail["sources"] = int(sources[story_id])
+            out.append(
+                Entry(story_id, EXPLORATION if exploring else PICKED, score, position, detail)
+            )
         elif story_id in tried:
             outcome = DROPPED_GROUNDING if story_id in grounding_failed else DROPPED_SCRIPT
             out.append(Entry(story_id, outcome, score))

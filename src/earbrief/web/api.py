@@ -59,6 +59,7 @@ from earbrief.web.app import (
     request_signin_link,
 )
 from earbrief.web.media import signed_media_path
+from earbrief.why import Why, segment_why
 
 log = logging.getLogger(__name__)
 
@@ -189,6 +190,31 @@ class SourceOut(BaseModel):
     url: str
 
 
+class OutletOut(BaseModel):
+    name: str
+    url: str | None
+
+
+class WhyOut(BaseModel):
+    outlets: list[OutletOut]
+    independent_sources: int
+    exploration: bool
+    reasons: list[str]
+    recorded: bool
+
+
+def _why_out(w: Why | None) -> WhyOut | None:
+    if w is None:
+        return None
+    return WhyOut(
+        outlets=[OutletOut(name=o.name, url=o.url) for o in w.outlets],
+        independent_sources=w.independent_sources,
+        exploration=w.exploration,
+        reasons=w.reasons,
+        recorded=w.recorded,
+    )
+
+
 class SegmentOut(BaseModel):
     segment_id: int | None
     title: str
@@ -196,6 +222,7 @@ class SegmentOut(BaseModel):
     end_s: float
     rating: int | None
     source: SourceOut | None
+    why: WhyOut | None = None
 
 
 class EpisodeDetailOut(EpisodeOut):
@@ -639,6 +666,7 @@ def get_episode(
     try:
         episode = episodes.published_episode(conn, eid, listener, require_audio=True)
         segments = episodes.episode_segments(conn, eid, listener)
+        whys = segment_why(conn, listener_id=listener, episode_id=eid)
     except episodes.NotFound:
         raise ApiError(404, "not_found") from None
     return EpisodeDetailOut(
@@ -656,6 +684,7 @@ def get_episode(
                 end_s=s.end_s,
                 rating=s.rating,
                 source=SourceOut(title=s.source.title, url=s.source.url) if s.source else None,
+                why=_why_out(whys.get(s.segment_id)) if s.segment_id is not None else None,
             )
             for s in segments
         ],
