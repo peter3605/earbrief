@@ -21,6 +21,10 @@ final class AuthModel {
     private(set) var linkRequested = false
     private(set) var isWorking = false
 
+    /// Called when the session ends (sign-out, account deletion, or a session the server no
+    /// longer knows), before the state changes: the app clears the listen queue and downloads.
+    var onSessionEnd: (@MainActor () -> Void)?
+
     private let api: any EarbriefAPI
     private let tokens: any TokenStore
 
@@ -44,6 +48,7 @@ final class AuthModel {
             state = .signedIn(try await api.me())
         } catch APIError.notFound {
             tokens.clear()
+            onSessionEnd?()
             state = .signedOut
         } catch APIError.notSignedIn {
             state = .signedOut
@@ -108,6 +113,7 @@ final class AuthModel {
             state = .signedIn(try await api.me())
         } catch APIError.notFound {
             tokens.clear()
+            onSessionEnd?()
             state = .signedOut
         } catch {
             let sentence = Self.sentence(for: error)
@@ -127,6 +133,7 @@ final class AuthModel {
         await work {
             try? await api.signOut()
             tokens.clear()
+            onSessionEnd?()
             state = .signedOut
         }
     }
@@ -135,9 +142,11 @@ final class AuthModel {
         await work {
             do {
                 try await api.deleteAccount()
+                onSessionEnd?()
                 state = .signedOut
             } catch APIError.notFound {
                 tokens.clear()
+                onSessionEnd?()
                 state = .signedOut
             } catch {
                 message = Self.sentence(for: error)

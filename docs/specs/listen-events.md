@@ -103,10 +103,13 @@ AVFoundation adapter stay thin.
   - A chapter's end is its `end_s`; the last chapter also ends at the item's end.
   - Gaps (found in B28b test round 3): real episodes have a 600 ms silence between chapters
     (`tts.GAP_MS`), longer than the 0.5 s time update. A position at or after a chapter's `end_s`
-    and before the next chapter's `start_s` belongs to the **next** chapter, for every input
-    (`played`, `seeked`, `paused`, `resumed`). So crossing into a gap gives `complete` for the
+    and before the next chapter's `start_s` belongs to the **next** chapter, for `played`,
+    `seeked` and `resumed`. So crossing into a gap gives `complete` for the
     chapter that ended and `start` for the next, once; the following update inside the next
-    chapter gives nothing. Fixtures for the tracker must include gaps.
+    chapter gives nothing. Fixtures for the tracker must include gaps. `paused` and `closed`
+    always `stop` the chapter that is open, even at a gap position (the player only pauses at a
+    position that already went through `played`, so the next chapter is the open one by then).
+    The on-screen chapter title (`chapter(at:)`) may still show the earlier chapter during a gap.
 - Never two `start`s for a chapter without a `complete`, `skip` or `stop` between them.
 
 ### `ListenQueue`

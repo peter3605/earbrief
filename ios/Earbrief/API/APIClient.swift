@@ -10,13 +10,13 @@ enum Route: CaseIterable {
     case me, linkApple, deleteAccount, newFeedLink
     case topics, setTopics
     case rules, addRule, setRule
-    case episodes, episode, rate
+    case episodes, episode, rate, listenEvents
     case onboardingAbout, firstEpisode
 
     var method: String {
         switch self {
         case .requestSigninLink, .signIn, .signInWithApple, .linkApple, .newFeedLink, .addRule,
-             .onboardingAbout:
+             .onboardingAbout, .listenEvents:
             "POST"
         case .signOut, .deleteAccount: "DELETE"
         case .me, .topics, .rules, .episodes, .episode, .firstEpisode: "GET"
@@ -40,6 +40,7 @@ enum Route: CaseIterable {
         case .episodes: "/api/v1/episodes"
         case .episode: "/api/v1/episodes/{episode_id}"
         case .rate: "/api/v1/episodes/{episode_id}/segments/{segment_id}/rating"
+        case .listenEvents: "/api/v1/listen-events"
         case .onboardingAbout: "/api/v1/onboarding/about"
         case .firstEpisode: "/api/v1/onboarding/first-episode"
         }
@@ -80,6 +81,7 @@ protocol EarbriefAPI: Sendable {
     func episode(id: Int) async throws -> EpisodeDetail
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply
     func newFeedLink() async throws -> String
+    func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String?
     func firstEpisode() async throws -> FirstEpisodeState
@@ -185,6 +187,10 @@ struct APIClient: EarbriefAPI {
         try await fetch(
             .rate, params: ["episode_id": episodeID, "segment_id": segmentID],
             body: RatingBody(rating: rating))
+    }
+
+    func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply {
+        try await fetch(.listenEvents, body: ListenEventsBody(events: events))
     }
 
     func newFeedLink() async throws -> String {

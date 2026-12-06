@@ -95,9 +95,9 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-06, fifth run. EAR-69 done (5c78348, pushed; CI for it running). In progress: EAR-68
-(board In Progress; DESIGN §18.12 edited by the orchestrator; brief work/tasks/EAR-68.md);
-implementer next. Then B28b, B29b, B29c, B26d, B30b, B34, B35.
+2026-12-06, fifth run. Done: EAR-69 (5c78348, CI green), EAR-68 (8b75d77, pushed). In progress:
+EAR-B28b fix round 3 (stash dc2a3bd applied, after-merge.md conflict resolved by keeping both;
+stash entry still in the list until commit). Then B29b, B29c, B26d, B30b, B34, B35.
 
 ## Log
 
@@ -224,3 +224,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05: EAR-B30a done: tester PASS (425 narrowed), reviewer PASS after fix round 1 (why moved out of episode_segments so listen-events ingest never computes it; README nullable-field wording).
 - 2026-12-06 EAR-69 done: `scripts/test.sh --shard N/M` (decision 0021): `scripts/shards.py` (greedy by recorded durations in tests/durations.json, size fallback, strict N/M parsing), shard 1 runs lint/format/alembic/Worker, other shards check the migration head; recording hook in conftest (inert unless set); tests/test_shards.py (union for M=1..8) and tests/test_shards_script.py (stubbed tools). DEFAULT_SHARDS = 5; CLAUDE.md rule 14 and README updated. One fix round (review: env scrub before parsing, `01/5`). Tester round 2: all five shards `== all checks passed`, 2396 passed, 6:04–7:36 each. Note: shards 1–3 are past the 7-min target; re-record or go to 6 shards if any nears 9 min. Full local runs are possible again from here.
 - 2026-12-06 EAR-68 done: `gets_local_segment` in pipeline.py (primary always, no DB read; others need a `dc_traffic_weather` row in listener_topics; LOCAL_SEGMENT=off first), so the morning run and first-episode jobs both follow it. `LOCAL_TOPIC` in topics.py. Tests: tests/test_local_segment_listeners.py (counts real source requests). DESIGN §18.12 and onboarding.md:54 edited by the orchestrator. Tester: all five shards `== all checks passed` (shard 3 took 8m37s, near the cap: re-record durations or go to 6 shards soon). Review PASS; Needs Peter: guests cannot opt in yet (onboarding offers no local topics).
+- 2026-12-06 EAR-B28b done (third fix round, Peter-allowed): stash dc2a3bd applied (after-merge.md conflict kept both sides). `ListenTracker` gained a private `owner(at:)`, so a gap position belongs to the next chapter for played/seeked/resumed, and a chapter end gives one complete+start. Tester added TesterB28bRound4Tests (13, incl. 300 random sequences): ios-test `== ios checks passed` (213 passed), shard 1/5 `== all checks passed`. Review PASS; spec listen-events.md clarified (paused/closed stop the open chapter; title may lag in a gap). Notes left: "previous chapter" pressed in a gap emits a skip for the next chapter (tiny effect on skip counts). Stash entry dropped. No iOS job in CI: the iOS part is only checked locally.

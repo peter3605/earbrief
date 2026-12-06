@@ -71,7 +71,7 @@ struct RuleAdded: Codable, Equatable, Sendable {
     }
 }
 
-struct Episode: Codable, Equatable, Sendable {
+struct Episode: Codable, Equatable, Hashable, Sendable {
     let id: Int
     let date: String
     let title: String
@@ -196,4 +196,73 @@ struct AboutBody: Encodable {
 struct AboutReply: Decodable {
     let feedURL: String?
     enum CodingKeys: String, CodingKey { case feedURL = "feed_url" }
+}
+
+// MARK: listening events (docs/specs/listen-events.md, decision 0018)
+
+enum ListenKind: String, Codable, Equatable, Sendable {
+    case start, complete, skip, stop
+}
+
+/// One thing the player did in one chapter. `id` is made by the app and is how the server
+/// de-duplicates a retried batch; it is sent lowercase.
+struct ListenEvent: Codable, Equatable, Sendable {
+    let id: UUID
+    let episodeID: Int
+    let chapter: Int
+    let kind: ListenKind
+    let positionMs: Int
+    let occurredAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, chapter, kind
+        case episodeID = "episode_id"
+        case positionMs = "position_ms"
+        case occurredAt = "occurred_at"
+    }
+
+    init(id: UUID, episodeID: Int, chapter: Int, kind: ListenKind, positionMs: Int, occurredAt: Date) {
+        self.id = id
+        self.episodeID = episodeID
+        self.chapter = chapter
+        self.kind = kind
+        self.positionMs = positionMs
+        self.occurredAt = occurredAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = UUID(uuidString: try c.decode(String.self, forKey: .id)) else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "bad id")
+        }
+        self.id = id
+        episodeID = try c.decode(Int.self, forKey: .episodeID)
+        chapter = try c.decode(Int.self, forKey: .chapter)
+        kind = try c.decode(ListenKind.self, forKey: .kind)
+        positionMs = try c.decode(Int.self, forKey: .positionMs)
+        guard let at = APIClient.parseDate(try c.decode(String.self, forKey: .occurredAt)) else {
+            throw DecodingError.dataCorruptedError(forKey: .occurredAt, in: c, debugDescription: "bad date")
+        }
+        occurredAt = at
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id.uuidString.lowercased(), forKey: .id)
+        try c.encode(episodeID, forKey: .episodeID)
+        try c.encode(chapter, forKey: .chapter)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(positionMs, forKey: .positionMs)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        try c.encode(formatter.string(from: occurredAt), forKey: .occurredAt)
+    }
+}
+
+struct ListenEventsBody: Encodable { let events: [ListenEvent] }
+
+struct ListenEventsReply: Codable, Equatable, Sendable {
+    let accepted: Int
+    let duplicates: Int
+    let rejected: Int
 }

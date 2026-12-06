@@ -1304,7 +1304,11 @@ The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app
 0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
 Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
 OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics, Rules and Settings
-(new feed link, sign out, link Apple, delete account). Playing audio is B28.
+(new feed link, sign out, link Apple, delete account). Tapping an episode opens the player (B28b):
+chapters, background and lock-screen audio, downloads for offline listening, thumbs, and start,
+complete, skip and stop events per chapter, queued on disk while offline and sent to
+`POST /api/v1/listen-events`. The unit tests cover the tracker, queue, model and downloads; playback
+on a device is checked after merge.
 
 - **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
   builds the app and runs the unit tests on the first available iPhone simulator, with no signing.

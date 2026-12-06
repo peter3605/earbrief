@@ -91,3 +91,14 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       completion and skip rates by position, and the morning `profile update` log shows `from_app` > 0.
 - [ ] EAR-B30: the day after deploy, open that morning's episode on `/account`. Each story's "Sources and why"
       lists real outlets with working links and reasons that make sense.
+- [ ] EAR-B28 (after part 2): on the phone, play an episode. Check:
+      - the chapters, and skipping between them;
+      - audio keeps playing with the screen locked, and the lock-screen controls work;
+      - a phone call pauses playback and it resumes afterwards;
+      - unplugging headphones pauses playback;
+      - a downloaded episode plays in airplane mode;
+      - after the screen has been locked for a while, the scrubber still moves and events still arrive;
+      - when a call ends after headphones were unplugged, playback stays paused.
+      Then check that `app_listen_events` gets rows for that listener once the phone is back online.
+      CarPlay needs an Apple entitlement before it shows a CarPlay app; the lock-screen controls
+      work in the car already.
