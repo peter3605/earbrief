@@ -5,6 +5,24 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B29c: more DESIGN text describes thumbs-only learning (2026-12-06)
+
+EAR-B29c applied your approved wording (§9 signal table, profile update, follow_up_bonus, G2). The
+reviewer found other DESIGN passages that now contradict decision 0019. I left them, because they
+are outside the approved wording. Proposed fixes:
+- **§9 "Exploration (bandit)", line ~556 (matters most):** "Reward = the segment's signal on an
+  exploration segment: a thumb if any, else the app's latest complete (1) or skip (0); `alpha`/`beta`
+  updated nightly. Podcast apps fetch whole episodes, so for podcast-app listeners only thumbs count;
+  an unsignalled segment is no trial, not a failure."
+- Lines ~13, ~92, ~145: "learns from thumbs" → "learns from thumbs and, in the app, completions and
+  skips".
+- Lines ~488, ~510: "rated segments" → "segments with a signal" (the seed fades on signals).
+- Line ~537: adaptive `length_budget_s` "waits on EAR-B28" → "waits on weeks of app drop-off data".
+- Line ~568: completions and skips are visible for app listeners (`/admin/metrics` "App listening").
+- Line ~690, v3 roadmap: app completions and completion-based learning have shipped (EAR-B28, B29).
+Say "apply" and the loop does it as a doc-only follow-up. Also the docstring at profile.py:30 still
+says "thumbs-up rate" (code; fold into the next profile.py task).
+
 ### EAR-68: no guest can opt in to DC traffic and weather yet (2026-12-06)
 
 EAR-68 gives the segment to the primary listener always and to another listener only with a
