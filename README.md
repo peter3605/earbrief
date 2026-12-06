@@ -926,8 +926,15 @@ uv run pytest tests/test_web.py
   player sends no play or skip events of its own.
   `uv run pytest tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
-  learns from thumbs, not from completes and skips, because podcast apps
-  download the whole episode up front. The daily run runs it first, after
+  learns from thumbs and, for listeners who use the app, the app player's
+  events (never from podcast-app downloads, which fetch the whole episode up
+  front). Per story segment `earbrief.signals` gives one signal: a thumb if
+  there is one, else the latest `complete` (up) or `skip` (down) in
+  `app_listen_events`; `start` and `stop` give nothing. Replay cutoffs filter
+  events by `received_at`. With no events it is the thumbs-only update. The
+  same signals feed the bandit and `follow_up_bonus` (a parent that was up,
+  or completed with no thumb, earns it; a thumbs-down blocks it), and the log
+  line gains a `from app` count. The daily run runs it first, after
   sessionize, best-effort: if it fails, the run goes on with yesterday's
   profile. Over story segments rated in the last 60 days, each weighted by a
   21-day half-life on when it was rated, it sets:
@@ -947,9 +954,9 @@ uv run pytest tests/test_web.py
     `topic_weights` (at its posterior mean if the thumbs gave it no weight)
     and is never explored again.
 
-  An unrated segment counts for nothing. The seed vector and the typed rules
+  A segment with no signal counts for nothing. The seed vector and the typed rules
   are never touched, and re-running it writes the same profile.
-  `uv run pytest tests/test_profile.py`
+  `uv run pytest tests/test_signals.py tests/test_profile.py`
 - **Exploration** (`earbrief.bandit`). Once setup has run, the script stage
   orders the arms by one Thompson draw each (seeded by the episode date, so a
   re-run draws the same) and swaps its lowest-ranked stories for the best
@@ -1227,7 +1234,10 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   sets `segment_id` from the chapter index and refuses, one by one, an episode that is not the
   listener's published one (the same answer as a missing one, EI-4), a chapter out of range, and an
   `occurred_at` over 5 minutes ahead or 30 days old. No device data is stored and the one log line
-  per call holds counts and the listener id. Nothing reads the table yet. Account deletion removes
+  per call holds counts and the listener id. The profile update, the bandit and `follow_up_bonus`
+  read it (EAR-B29), and `/admin/metrics` shows an "App listening (last 30 days)" table: per
+  story position, chapters started and the share completed and skipped (latest complete or skip,
+  every listener, thumbs ignored; a sentence instead when there are none). Account deletion removes
   the rows. `uv run pytest tests/test_listen_events.py`.
 
   The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to

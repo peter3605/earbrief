@@ -62,6 +62,26 @@
     {% endif %}
   </section>
 
+  <section id="app-listening">
+    <h2>App listening (last 30 days)</h2>
+    <p class="muted">What the app's player reported for story chapters, over every listener. Rates are over chapters started; the latest complete or skip counts. Thumbs play no part.</p>
+    {% if m.app_listening %}
+      <div class="table-wrap" tabindex="0" role="region" aria-label="App listening by story position"><table>
+        <caption>Completion and skip rate by story position</caption>
+        <thead><tr><th scope="col">Story</th><th scope="col" class="num">Started</th><th scope="col" class="num">Completed</th><th scope="col" class="num">Skipped</th><th scope="col" class="num">Completion rate</th><th scope="col" class="num">Skip rate</th></tr></thead>
+        <tbody>
+          {% for p, t in m.app_listening.items() %}
+            <tr><th scope="row">{{ p }}</th><td class="num">{{ t.started }}</td><td class="num">{{ t.completed }}</td><td class="num">{{ t.skipped }}</td><td class="num">{{ percent(t.completion_rate) }}</td><td class="num">{{ percent(t.skip_rate) }}</td></tr>
+          {% endfor %}
+          {% set total = m.app_total %}
+          <tr><th scope="row">All positions</th><td class="num">{{ total.started }}</td><td class="num">{{ total.completed }}</td><td class="num">{{ total.skipped }}</td><td class="num">{{ percent(total.completion_rate) }}</td><td class="num">{{ percent(total.skip_rate) }}</td></tr>
+        </tbody>
+      </table></div>
+    {% else %}
+      <p class="muted">No app listening has been reported yet.</p>
+    {% endif %}
+  </section>
+
   <section id="exploration">
     <h2>Exploration versus baseline</h2>
     <p class="muted">Thumbs-up share of exploration segments against every other story segment. Thumbs are sparse: read the counts before the rates.</p>

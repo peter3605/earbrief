@@ -87,3 +87,5 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-B27: TestFlight. Archive, upload, and install on your phone.
 - [ ] EAR-B27 (after part 2): on the device, check the Apple Podcasts, Overcast and Pocket Casts subscribe links
       on the subscribe step.
+- [ ] EAR-B29: after a few days of listening in the app, `/admin/metrics` "App listening" shows your
+      completion and skip rates by position, and the morning `profile update` log shows `from_app` > 0.

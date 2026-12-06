@@ -5,6 +5,16 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+- **EAR-B29: DESIGN.md §9 and G2 describe thumbs only (2026-12-05).** EAR-B29 makes a completion
+  count as a thumbs-up and a skip as a thumbs-down, with thumbs winning (decision 0019). DESIGN.md
+  is yours to change, so it is left alone. Out of date once B29 lands:
+  - §9 "Signal strength", the line "Completions and skips are not signals today";
+  - the "Nightly profile update" block ("thumbed up/down");
+  - the follow_up_bonus sentence at about line 366;
+  - G2 (line 26), which could again name segment completion rate for app listeners.
+  Proposed wording: add rows "Segment completed in the app: strong positive" and "Segment
+  skipped in the app: strong negative", plus "a thumb on the same segment wins".
+
 - **EAR-B28b: allow a third fix round (2026-12-05).** Both fix rounds are used. Everything the
   reviewer and tester asked for in rounds 1 and 2 is fixed. One bug is left, which the tester found
   in round 3. It sits in `ListenTracker.played(to:)`:

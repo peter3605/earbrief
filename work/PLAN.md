@@ -114,7 +114,8 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B27b | iOS app part 2: onboarding, topics, rules, episode list | EAR-B27a | done |
 | EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | done |
 | EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | blocked |
-| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | todo |
+| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | done |
+| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | todo |
 | EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26b, EAR-39 | todo |
 
 ## Notes

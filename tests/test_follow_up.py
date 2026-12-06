@@ -362,3 +362,131 @@ def test_with_a_cutoff_a_later_thumbs_down_after_it_does_not_cancel_an_earlier_u
 
     assert as_of.follow_up is True
     assert flag(conn, child) is False
+
+
+# EAR-B29: the app's complete and skip events are signals too (decision 0019).
+
+
+def listen(
+    conn: Connection,
+    segment: int,
+    kind: str,
+    *,
+    listener: int = PRIMARY,
+    at: dt.datetime = T0,
+    received: dt.datetime | None = None,
+) -> None:
+    episode = conn.execute(
+        text("SELECT episode_id FROM segments WHERE id = :s"), {"s": segment}
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO app_listen_events (listener_id, episode_id, chapter_index, segment_id, kind,
+                                           position_ms, client_event_id, occurred_at, received_at)
+            VALUES (:l, :e, 1, :s, :k, 0, gen_random_uuid(), :at, :rec)
+        """),
+        {"l": listener, "e": episode, "s": segment, "k": kind, "at": at, "rec": received or at},
+    )
+
+
+def test_a_completed_parent_with_no_thumb_earns_the_bonus(
+    conn: Connection, new_source: NewSource
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    listen(conn, air(conn, parent, YESTERDAY), "complete")
+
+    assert flag(conn, child) is True
+
+
+def test_a_thumbed_down_parent_that_was_completed_earns_nothing(
+    conn: Connection, new_source: NewSource
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    segment = air(conn, parent, YESTERDAY)
+    rate(conn, segment, -1)
+    listen(conn, segment, "complete", at=T0 + dt.timedelta(minutes=30))
+
+    assert flag(conn, child) is False
+
+
+def test_a_skipped_parent_earns_nothing(conn: Connection, new_source: NewSource) -> None:
+    parent, child = two_stories(conn, new_source)
+    segment = air(conn, parent, YESTERDAY)
+    listen(conn, segment, "complete", at=T0)
+    listen(conn, segment, "skip", at=T0 + dt.timedelta(minutes=5))
+
+    assert flag(conn, child) is False
+
+
+def test_a_replay_cutoff_before_received_at_ignores_the_event(
+    conn: Connection, new_source: NewSource
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    # It happened early and reached the server late: a replay then could not have known.
+    listen(
+        conn,
+        air(conn, parent, YESTERDAY),
+        "complete",
+        at=T0,
+        received=T0 + dt.timedelta(minutes=30),
+    )
+    cutoff = T0 + dt.timedelta(minutes=10)
+
+    (before,) = [p for p in load_candidates(conn, DAY, rated_before=cutoff) if p.story_id == child]
+    (after,) = [p for p in load_candidates(conn, DAY) if p.story_id == child]
+    (by_id,) = load_stories(conn, {child}, DAY, rated_before=cutoff)
+
+    assert (before.follow_up, after.follow_up, by_id.follow_up) == (False, True, False)
+
+
+def test_another_listeners_completion_does_not_count(
+    conn: Connection, new_source: NewSource
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    guest = create(conn, "guest").id
+    air(conn, parent, YESTERDAY)  # the primary heard it and did nothing
+    listen(conn, air(conn, parent, YESTERDAY, listener=guest), "complete", listener=guest)
+
+    assert flag(conn, child, listener=guest) is True
+    assert flag(conn, child) is False
+
+
+# Tester (EAR-B29): EI-4 on the primary's own segment, start-only, and several airings.
+
+
+def test_a_guests_completion_on_the_primarys_segment_does_not_count(
+    conn: Connection, new_source: NewSource
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    guest = create(conn, "guest").id
+    listen(conn, air(conn, parent, YESTERDAY), "complete", listener=guest)
+
+    assert flag(conn, child) is False
+    assert flag(conn, child, listener=guest) is False
+
+
+def test_a_started_only_parent_earns_nothing(conn: Connection, new_source: NewSource) -> None:
+    parent, child = two_stories(conn, new_source)
+    segment = air(conn, parent, YESTERDAY)
+    listen(conn, segment, "start")
+    listen(conn, segment, "stop", at=T0 + dt.timedelta(minutes=3))
+
+    assert flag(conn, child) is False
+
+
+@pytest.mark.parametrize(
+    ("thumb_minutes", "kind", "expected"),
+    [
+        (0, "skip", False),  # a thumbs-up, then a later skip on a later airing
+        (60, "skip", True),  # a later thumbs-up beats an earlier skip
+        (0, "complete", True),
+    ],
+)
+def test_across_airings_the_latest_signal_by_time_decides(
+    conn: Connection, new_source: NewSource, thumb_minutes: int, kind: str, expected: bool
+) -> None:
+    parent, child = two_stories(conn, new_source)
+    rate(conn, air(conn, parent, YESTERDAY - dt.timedelta(days=1)), 1, minutes=thumb_minutes)
+    listen(conn, air(conn, parent, YESTERDAY), kind, at=T0 + dt.timedelta(minutes=30))
+
+    assert flag(conn, child) is expected

@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from conftest import NewSource
 from earbrief import metrics, runs
 from earbrief.guards import SpendConfig
+from earbrief.listeners import create
 from earbrief.llm import EMBEDDING_DIMS
 from earbrief.metrics import Thumbs
 from earbrief.run import write_run_best_effort
@@ -532,3 +533,138 @@ def test_metrics_renders_an_empty_history(conn: Connection, tmp_path: Path) -> N
     assert "No runs recorded yet." in response.text
     assert "No published story segments in the window." in response.text
     assert "has not overtaken the seed yet" in response.text
+
+
+# ── App listening (EAR-B29) ────────────────────────────────────────────────
+
+
+def app_event(
+    conn: Connection, segment: int, kind: str, when: dt.datetime, listener: int = 1
+) -> None:
+    episode = conn.execute(
+        text("SELECT episode_id FROM segments WHERE id = :s"), {"s": segment}
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO app_listen_events (listener_id, episode_id, chapter_index, segment_id, kind,
+                                           position_ms, client_event_id, occurred_at, received_at)
+            VALUES (:l, :e, 1, :s, :k, 0, gen_random_uuid(), :at, :at)
+        """),
+        {"l": listener, "e": episode, "s": segment, "k": kind, "at": when},
+    )
+
+
+def story_segment_ids(conn: Connection, episode: int) -> list[int]:
+    return list(
+        conn.execute(
+            text(
+                "SELECT id FROM segments WHERE episode_id = :e AND kind = 'story' ORDER BY position"
+            ),
+            {"e": episode},
+        ).scalars()
+    )
+
+
+@pytest.fixture
+def app_history(conn: Connection, history: History) -> History:
+    guest = create(conn, "guest").id
+    episode = history.episode(ago(5), [(None, False), (1, False), (None, False)])
+    one, two, three = story_segment_ids(conn, episode)
+    when = at(ago(5), 12)
+    # Position 1: ada completes; guest skips then completes (the latest wins: complete).
+    app_event(conn, one, "start", when)
+    app_event(conn, one, "complete", when + dt.timedelta(minutes=1))
+    app_event(conn, one, "start", when, listener=guest)
+    app_event(conn, one, "skip", when + dt.timedelta(minutes=1), listener=guest)
+    app_event(conn, one, "complete", when + dt.timedelta(minutes=2), listener=guest)
+    # Position 2: ada skips (and thumbed up: thumbs play no part here); guest only starts.
+    app_event(conn, two, "start", when)
+    app_event(conn, two, "skip", when + dt.timedelta(minutes=1))
+    app_event(conn, two, "start", when, listener=guest)
+    # Position 3: ada completes without a start: not counted. Guest's start is out of the window.
+    app_event(conn, three, "complete", when)
+    app_event(conn, three, "start", at(ago(45), 12), listener=guest)
+    return history
+
+
+def test_app_listening_rates_by_position_across_listeners_with_the_latest_event_winning(
+    conn: Connection, app_history: History
+) -> None:
+    m = metrics.collect(conn, TODAY)
+
+    assert m.app_listening == {
+        1: metrics.AppListening(started=2, completed=2, skipped=0),
+        2: metrics.AppListening(started=2, completed=0, skipped=1),
+    }
+    assert m.app_listening[2].skip_rate == 0.5  # the start-only pair counts in started
+    assert m.app_total == metrics.AppListening(started=4, completed=2, skipped=1)
+    assert m.app_total.completion_rate == 0.5
+
+
+def test_the_app_listening_section_renders_behind_the_admin_token(
+    conn: Connection, app_history: History, tmp_path: Path
+) -> None:
+    with client_for(conn, make_config(tmp_path), today=TODAY) as client:
+        response = client.get("/admin/metrics", params={"t": ADMIN})
+
+    assert response.status_code == 200
+    page = response.text
+    assert 'id="app-listening"' in page
+    assert "App listening (last 30 days)" in page
+    assert "<caption>Completion and skip rate by story position</caption>" in page
+    assert "All positions" in page
+    assert "No app listening has been reported yet." not in page
+    assert ADMIN not in page
+
+
+def test_app_listening_is_404_without_the_token(tmp_path: Path) -> None:
+    app = create_app(make_config(tmp_path), engine=UNREACHABLE)
+    with TestClient(app) as client:
+        assert client.get("/admin/metrics").status_code == 404
+
+
+def test_the_app_listening_empty_state_is_one_sentence(
+    conn: Connection, history: History, tmp_path: Path
+) -> None:
+    assert metrics.collect(conn, TODAY).app_listening == {}
+    with client_for(conn, make_config(tmp_path), today=TODAY) as client:
+        page = client.get("/admin/metrics", params={"t": ADMIN}).text
+
+    assert "No app listening has been reported yet." in page
+    assert "All positions" not in page
+
+
+# ── Tester (EAR-B29): rendered numbers, non-story chapters ─────────────────
+
+
+def test_the_app_listening_rows_render_their_counts_and_rates(
+    conn: Connection, app_history: History, tmp_path: Path
+) -> None:
+    with client_for(conn, make_config(tmp_path), today=TODAY) as client:
+        page = client.get("/admin/metrics", params={"t": ADMIN}).text
+
+    section = page.split('id="app-listening"', 1)[1].split("</section>", 1)[0]
+
+    def cells(label: str) -> str:
+        return section.split(f'<th scope="row">{label}</th>', 1)[1].split("</tr>")[0]
+
+    assert cells("1").count('<td class="num">') == 5
+    assert '<td class="num">2</td><td class="num">2</td><td class="num">0</td>' in cells("1")
+    assert "100%" in cells("1") and "0%" in cells("1")
+    assert '<td class="num">2</td><td class="num">0</td><td class="num">1</td>' in cells("2")
+    assert "50%" in cells("2")
+    total = cells("All positions")
+    assert '<td class="num">4</td><td class="num">2</td><td class="num">1</td>' in total
+    assert '<td class="num">50%</td><td class="num">25%</td>' in total
+
+
+def test_app_listening_ignores_non_story_chapters(conn: Connection, history: History) -> None:
+    episode = history.episode(ago(7), [(None, False)])
+    opening = conn.execute(
+        text("SELECT id FROM segments WHERE episode_id = :e AND kind = 'open'"), {"e": episode}
+    ).scalar_one()
+    when = at(ago(7), 12)
+    app_event(conn, opening, "start", when)
+    app_event(conn, opening, "complete", when + dt.timedelta(minutes=1))
+
+    assert metrics.collect(conn, TODAY).app_listening == {}

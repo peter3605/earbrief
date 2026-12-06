@@ -1,4 +1,5 @@
-"""The listener profile: seeded by the setup conversation, then learned from thumbs (section 9).
+"""The listener profile: seeded by the setup conversation, then learned from thumbs and the
+app's listening signals (section 9).
 
 On day one there is no listening data, so the profile is seeded from what the
 listener said they want:
@@ -15,10 +16,12 @@ listener said they want:
   starts at ``Beta(3, 1)``, a topic adjacent to one at ``Beta(1, 1)``, everything
   else at ``Beta(1, 3)``, and an excluded topic is disabled.
 
-**The nightly update** (:func:`update`) learns from the thumbs on the feedback
-page (``segment_ratings``), not from completes and skips: podcast apps download
-the whole episode up front, so listening ranges cannot say which segment was
-heard (EAR-25). Section 9's update with thumbs in place of completes and skips:
+**The nightly update** (:func:`update`) learns from one signal per story segment
+(:mod:`earbrief.signals`): a thumb on the feedback page (``segment_ratings``), else
+the app player's latest ``complete`` (up) or ``skip`` (down) (EAR-B29, decision
+0019). Podcast-app listening ranges are still not used, because those apps
+download the whole episode up front (EAR-25). Section 9's update with signals in
+place of completes and skips:
 
 - ``learned = normalize(mean(up) - 0.5 · mean(down))`` over the story vectors of
   segments rated in the last 60 days, each weighted by a 21-day half-life on
@@ -28,10 +31,10 @@ heard (EAR-25). Section 9's update with thumbs in place of completes and skips:
   ``Beta(1, 1)`` prior, as plain JSON so it can be read and corrected by hand.
   Only topics rated in the window are rewritten; any other key, hand-set or
   older, is left as it is.
-- Each bandit arm is its section 9.0 prior plus every thumb on an
+- Each bandit arm is its section 9.0 prior plus every signal on an
   *exploration* segment of its topic (alpha up, beta down), recomputed whole
   each night so a re-run counts nothing twice. A trial is a rated exploration
-  segment (EAR-B1): a thumb on a topic's normal slot says how the ranking did,
+  segment (EAR-B1): a signal on a topic's normal slot says how the ranking did,
   not how the arm did, and it already reaches the profile through the learned
   vector and the topic weights.
 - **Graduation** (:func:`earbrief.bandit.graduates`): an arm with 8 or more
@@ -66,6 +69,7 @@ from earbrief.listeners import PRIMARY
 from earbrief.llm import EMBEDDING_DIMS, LLMClient, TokenBudget
 from earbrief.preferences import Parsed, Rule, snake
 from earbrief.rank import cosine
+from earbrief.signals import SIGNALS_CTE
 
 log = logging.getLogger(__name__)
 
@@ -282,19 +286,14 @@ def embedding(conn: Connection, *, listener_id: int = PRIMARY) -> list[float] | 
 
 
 def rated_segments(conn: Connection, *, listener_id: int = PRIMARY) -> int:
-    """Story segments the listener has thumbed, ever: what the seed fades against.
+    """Story segments with a signal (a thumb, else an app complete or skip), ever.
 
-    Every rating counts, not only the last 60 days', so the seed only ever fades.
-    Only story segments can be rated (the feedback page offers nothing else).
+    What the seed fades against. Every signal counts, not only the last 60 days', so the seed
+    only ever fades. Only story segments carry signals (EAR-B29, decision 0019).
     """
     return conn.execute(
-        text("""
-            SELECT count(*) FROM segment_ratings g
-            JOIN segments s ON s.id = g.segment_id
-            JOIN episodes e ON e.id = s.episode_id
-            WHERE s.kind = 'story' AND e.listener_id = :listener
-        """),
-        {"listener": listener_id},
+        text(SIGNALS_CTE + "SELECT count(*) FROM signals"),
+        {"listener": listener_id, "rated_before": None},
     ).scalar_one()
 
 
@@ -436,6 +435,8 @@ class Rating:
     topic: str | None
     #: Whether the segment was an exploration pick, which makes it an arm's trial.
     exploration: bool = False
+    #: True when the signal is an app completion or skip, not a thumb (EAR-B29).
+    from_app: bool = False
 
 
 def decay(rated_at: dt.datetime, now: dt.datetime) -> float:
@@ -512,20 +513,23 @@ def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
     return counts
 
 
-_RATINGS = text("""
-    SELECT g.rating, g.updated_at, st.embedding::real[] AS embedding, i.topics,
-           s.was_exploration
-    FROM segment_ratings g
-    JOIN segments s ON s.id = g.segment_id AND s.kind = 'story'
+_RATINGS = text(
+    SIGNALS_CTE
+    + """
+    SELECT sg.value AS rating, sg.at AS updated_at, sg.source, st.embedding::real[] AS embedding,
+           i.topics, s.was_exploration
+    FROM signals sg
+    JOIN segments s ON s.id = sg.segment_id AND s.kind = 'story'
     JOIN episodes e ON e.id = s.episode_id AND e.listener_id = :listener
     JOIN stories st ON st.id = s.story_id
     JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
-    ORDER BY g.segment_id
-""")
+    ORDER BY sg.segment_id
+"""
+)
 
 
 def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
-    """Every story segment ``listener_id`` thumbed, with its story's vector and main topic."""
+    """Every story segment ``listener_id`` has a signal on, with its story's vector and topic."""
     return [
         Rating(
             rating=row["rating"],
@@ -533,8 +537,11 @@ def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
             embedding=row["embedding"],
             topic=(snake(row["topics"][0]) or None) if row["topics"] else None,
             exploration=row["was_exploration"],
+            from_app=row["source"] == "app",
         )
-        for row in conn.execute(_RATINGS, {"listener": listener_id}).mappings()
+        for row in conn.execute(
+            _RATINGS, {"listener": listener_id, "rated_before": None}
+        ).mappings()
     ]
 
 
@@ -570,12 +577,16 @@ class UpdateResult:
     topics: int
     arms_updated: int
     graduated: tuple[str, ...] = ()
+    #: Of ``rated``, the segments whose signal is an app complete or skip, not a thumb.
+    from_app: int = 0
 
 
 def update(
     conn: Connection, now: dt.datetime | None = None, *, listener_id: int = PRIMARY
 ) -> UpdateResult:
-    """Recompute ``listener_id``'s learned vector, topic weights and arms from their thumbs.
+    """Recompute ``listener_id``'s learned vector, topic weights and arms from their signals.
+
+    A signal is a thumb, else an app complete or skip (:mod:`earbrief.signals`).
 
     The seed vector and the typed rules are never touched. Re-running it on the
     same ratings writes the same profile and the same arms.
@@ -647,12 +658,14 @@ def update(
         topics=len(weights),
         arms_updated=arms_updated,
         graduated=tuple(a.topic for a in graduated),
+        from_app=sum(r.from_app for r in rated),
     )
     log.info(
-        "profile update (listener %d): %d rated, %d in window, learned=%s, %d topics, "
-        "%d arms changed, graduated: %s",
+        "profile update (listener %d): %d rated (%d from app), %d in window, learned=%s, "
+        "%d topics, %d arms changed, graduated: %s",
         listener_id,
         result.rated,
+        result.from_app,
         result.in_window,
         result.learned,
         result.topics,
