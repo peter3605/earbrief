@@ -178,11 +178,17 @@ async def test_refused_and_malformed_batches_log_nothing_of_their_events(
         assert str(secret) not in logged, secret
 
 
-def test_only_ingestion_and_account_deletion_touch_the_table() -> None:
-    """EI-11: nothing in the morning run (or anywhere else) reads the table yet."""
+def test_only_ingestion_and_deletion_write_and_signals_and_metrics_read_the_table() -> None:
+    """EI-11: only ingestion and account deletion write the table; only the signals CTE
+    (signals.py) and the metrics page (metrics.py) read it. No other module names it."""
     users = sorted(
         str(p.relative_to(ROOT))
         for p in (ROOT / "src").rglob("*.py")
         if "app_listen_events" in p.read_text()
     )
-    assert users == ["src/earbrief/account.py", "src/earbrief/listen_events.py"]
+    assert users == [
+        "src/earbrief/account.py",
+        "src/earbrief/listen_events.py",
+        "src/earbrief/metrics.py",
+        "src/earbrief/signals.py",
+    ]
