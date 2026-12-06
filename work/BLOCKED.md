@@ -43,6 +43,13 @@ nobody retried it another way, so the new tests have never run.
       commit;
     - (b) leave EAR-B28b blocked.
 
+Answer (2026-12-06), all three bullets:
+- EAR-B29b: allowed. The implementer wraps `metrics.py` lines 254 and 342 with the Edit tool, then
+  runs the tests as a separate command. This is Peter's explicit permission, not a retry under
+  rule 11. Groomed onto the board as EAR-B29b.
+- DESIGN §9 and G2: apply the proposed wording as EAR-B29c (doc-only, the orchestrator may write it).
+- EAR-B28b: one more fix round (its third) for the chapter-gap bug only.
+
 ### EAR-57: a follow-up story for the metrics page's accessibility (2026-12-03)
 The axe run and the reviewer found three problems on admin pages that were there before EAR-57 and
 are outside its brief (`docs/screens/EAR-57/README.md`):
@@ -242,6 +249,8 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
   and groom it onto the board, and the loop will build it.
 - Meanwhile EAR-61b's public wording does not say who gets the segment, so it stays true either way.
 
+Answer (2026-12-06): the primary listener always gets it; any other listener only if they picked `dc_traffic_weather`. Update DESIGN §18.12 to match §18.4. Groomed as EAR-68, a launch blocker.
+
 ### EAR-57b: two chart colour follow-ups, not urgent (2026-12-05)
 - To reach 3:1 on white, the publishing chart's "late" orange (`--serious`, now #d0642c) moved
   closer in lightness to "missed" red (1.16:1 apart). Hue, titles, the legend and the table still
@@ -250,11 +259,15 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
 - Hovering a bar sets opacity .75, which drops it to 2.74:1 in light mode while the pointer is on
   it. A small follow-up could use an outline instead. Groom one if you want it.
 
+Answer (2026-12-06): use amber `#b06f00` for "late" (check 3:1 on white and in dark mode), and an outline instead of fading on hover. Groomed as EAR-B35.
+
 ### EAR-59b follow-up: guard the job timeout branch like the error branch (2026-12-05, not urgent)
 
 EAR-59b's review: if writing the run row raises inside the timeout branch of `jobs._run_job`, the job
 stays `running` until the stale sweep (20 minutes) marks it failed. The error branch now has an
 outer try/except; the timeout branch could get the same. Groom as a small story if wanted.
+
+Answer (2026-12-06): yes, as part of EAR-B34.
 
 ### EI-4 and the JSON API: 404 or 401 for a missing or bad bearer token? (2026-12-05, EAR-B26a)
 
@@ -265,6 +278,8 @@ which is yours. **Built as EI-4 says:** a missing or bad bearer gets 404 `{"erro
 The app then treats any 404 on `/api/v1/me` as "signed out". Proposal: amend EI-4 to allow 401 with
 `WWW-Authenticate: Bearer` on `/api/v1` only. If you agree, it is a one-line change in
 `api_user`, plus the tests, the spec and a regenerated `docs/api/openapi.json`.
+
+Answer (2026-12-06): amend EI-4 for `/api/v1` only: a missing, expired or invalid bearer token gets 401 with `WWW-Authenticate: Bearer`; a valid token asking for another listener's data still gets 404. EI-4 is amended in `docs/invariants.md`; the code change is EAR-B26d.
 
 ### EAR-B26a follow-ups, not urgent (2026-12-05)
 
@@ -281,6 +296,8 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
 - From EAR-B26c: the API takes OPML as JSON text, so an export that declares a non-UTF-8 encoding
   would give garbled non-ASCII show names instead of an error. A file upload route would fix it.
 
+Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the unique violation and sign in as the existing user) and logs Apple key-fetch failures at warning. Skip the rest (no user without a listener exists; the `_run` rename and OPML upload are cosmetic).
+
 ### The run stopped: no allowed way to wait for build capacity (2026-12-05)
 - **What happened:** the build governor refused to start the EAR-B27b implementer (machine at
   capacity, 4 of 1 slots held). Rule 11 says to `sleep 300` and retry, but the harness blocks a
@@ -292,6 +309,8 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
 - **To resume:** start a run when the machine is quieter. To stop this happening again, either
   let the harness allow the single `sleep 300`, or change rule 11 to name a wait the harness
   allows.
+
+Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
 
 ## Blocked tasks
 

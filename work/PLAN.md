@@ -49,6 +49,25 @@ EAR-B26 is unblocked. Order: EAR-61b, EAR-57b, EAR-59b, then Phase C (EAR-B26, B
   runners cost money on this private repo. Signing, devices, TestFlight and App Store work go in
   `after-merge.md`.
 
+**Fifth run (Peter's answers, 2026-12-06).** Order: EAR-69, EAR-68, EAR-B28b, EAR-B29b, EAR-B29c,
+EAR-B26d, EAR-B30b, EAR-B34, EAR-B35.
+- **EAR-69** first: shards make a full local run possible again (CLAUDE.md rule 14). No new
+  dependency (no pytest-xdist); split by test file, balanced by recorded durations or file size,
+  every test in exactly one shard, and a test that proves it. CI may keep running the whole suite.
+- **EAR-68** is a launch blocker: the primary listener always gets the segment, any other listener
+  only if they picked `dc_traffic_weather`; update DESIGN §18.12 to match §18.4.
+- **EAR-B28b** gets one more fix round (its third), for the chapter-gap bug only, following the gap
+  rule in `docs/specs/listen-events.md`. Resume from stash `dc2a3bd`.
+- **EAR-B29b**: resume from stash `09c8c3c`. Peter allows the refused fix: the implementer wraps
+  `metrics.py` lines 254 and 342 with the Edit tool, then runs the tests as a separate command.
+- **EAR-B29c** is doc-only: the orchestrator may write it. Use the proposed wording in
+  `work/BLOCKED.md` (completed and skipped in the app as strong signals, a thumb on the same
+  segment wins; G2 names segment completion rate for app listeners).
+- **EAR-B26d**: EI-4 is amended in `docs/invariants.md`; change `api_user`, the tests, the spec and
+  regenerate `docs/api/openapi.json`. The app keeps treating a 404 on `/api/v1/me` as signed out
+  and also treats 401 that way.
+- **Build governor:** a capacity refusal now ends the run cleanly (CLAUDE.md rule 11). No waiting.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -73,6 +92,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | done |
 | EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
+| EAR-69 | Split scripts/test.sh into shards that each finish in under 10 minutes | | todo |
 
 ## Phase B: the public web launch
 
@@ -98,6 +118,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
 | EAR-57b | Fix the admin pages' accessibility: chart contrast, chart names, the empty table header (from EAR-57's review) | EAR-57 | done |
 | EAR-59b | Account for the spend of the stage in flight when a first-episode job fails unexpectedly (from EAR-59's review) | EAR-59 | done |
+| EAR-68 | Give the DC traffic and weather segment only to the primary listener and listeners who picked it | | todo |
 
 ## Phase C: after the web launch work
 
@@ -113,11 +134,15 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B27a | iOS app part 1: XcodeGen project, API client, sign-in (Apple and emailed link), settings, scripts/ios-test.sh | EAR-B26c | done |
 | EAR-B27b | iOS app part 2: onboarding, topics, rules, episode list | EAR-B27a | done |
 | EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | done |
-| EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | blocked |
+| EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | done |
-| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | blocked |
+| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | todo |
 | EAR-B30a | Sources and why, part 1: record the score terms, the why service, the API field and the web episode page | EAR-B26b, EAR-39 | done |
-| EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | blocked |
+| EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | todo |
+| EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | todo |
+| EAR-B29c | Bring DESIGN §9 and G2 in line with app listening signals | EAR-B29 | todo |
+| EAR-B34 | Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch | EAR-B26c, EAR-59b | todo |
+| EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | todo |
 
 ## Notes
 

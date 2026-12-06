@@ -80,19 +80,22 @@ own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
 11. If a permission check or any other guard refuses an action, stop. Do not retry it another way:
     not with a different tool (Edit and Write included), a script or a shell command. Say what was refused in your report, and
     the orchestrator logs it under "Needs Peter". One exception: if Docker or the database is still
-    starting, wait a minute and run `scripts/test.sh` again.
-    Exception for the build governor: if it refuses an Agent call or a `scripts/test.sh` run
-    because the machine is at capacity, that is load, not a guard on what you may do. Never do the
-    work inline instead, and never hand a role's work to a different role. Wait (`sleep 300`) and
-    make the same call again. After six refusals in a row, stop the run cleanly, log it under
-    "Needs Peter" and update `work/STATE.md`.
+    starting, run `scripts/test.sh` once more; if it still cannot reach the database, stop and log it.
+    Build governor (2026-12-06): if it refuses an Agent call or a `scripts/test.sh` run because the
+    machine is at capacity, do not wait, poll, retry, do the work inline or hand it to another
+    role. Finish the current step's bookkeeping, log it under "Needs Peter", update
+    `work/STATE.md` with where to resume, and end the run. Peter restarts it.
 12. Every implementer and tester report quotes the last line of its final `scripts/test.sh` run
     (`== all checks passed`, or the step that failed). A report that says the suite passed without
     that line is not DONE or PASS. Never report a run you did not make.
 13. Never write a wait loop: no `while`/`until` polling, no `pgrep`, no watching an output file, no
     background run you then wait on. Run `scripts/test.sh` in the foreground with a 600000 ms
-    timeout and let it return. A stopped run stays stopped; start a new foreground run. The only
-    waiting allowed is the single foreground `sleep 300` in the build-governor exception.
+    timeout and let it return. A stopped run stays stopped; start a new foreground run. There is
+    no allowed wait: if something must wait, stop and log it.
+14. The full suite (Peter, 2026-12-05 and 2026-12-06). Until EAR-69 lands, agents run a narrowed
+    `scripts/test.sh <paths>` covering the task and its neighbours, and a green CI run on the
+    pushed commit stands in for the full local run. Once EAR-69 lands, a full local run is every
+    shard of `scripts/test.sh --shard N/M`, each in its own foreground call under 10 minutes.
 
 ### Needs Peter
 

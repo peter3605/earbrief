@@ -283,3 +283,59 @@ Board: https://www.notion.so/42c074d920fe8160b92bd8bb3293d086 · Estimate XS · 
 **Done when:** A first-episode job that raises an unexpected error (not a timeout, not a stage failure) records the spend of the stage that was running, through the same path the timeout uses; a test raises mid-stage and finds that spend in daily_spend; scripts/test.sh passes.
 
 **Notes and traps:** From EAR-59's review. The absolute daily_spend write is accepted as is.
+
+## EAR-69: Split scripts/test.sh into shards that each finish in under 10 minutes
+
+Board: https://www.notion.so/42e074d920fe819aababe47108cb58fd · Estimate S · Seq 56.3 (added 2026-12-06)
+
+**Done when:** scripts/test.sh --shard N/M runs lint, format and migrations once (shard 1 only) and its share of the test files; the shards together run every test exactly once, proven by a test that compares their union with pytest's collected list; each shard of the default split finishes in under 10 minutes on Peter's MacBook Air; README and CLAUDE.md rule 14 say how to run a full local check; no new dependency.
+
+**Notes and traps:** A full local run hit the 10-minute foreground limit at 25-47%. Split by test file, balanced by recorded durations or file size; no pytest-xdist. CI may keep running the whole suite in one job.
+
+## EAR-68: Give the DC traffic and weather segment only to the primary listener and listeners who picked it
+
+Board: https://www.notion.so/42e074d920fe81839091c47bbf75c0f4 · Estimate S · Seq 79.7 (added 2026-12-06)
+
+**Done when:** The morning run and first-episode jobs add the traffic and weather segment for the primary listener always, and for any other listener only if they picked the dc_traffic_weather topic; with LOCAL_SEGMENT off nobody gets it; tests cover the primary, an opted-in listener and one who did not opt in; DESIGN §18.12 matches §18.4; scripts/test.sh passes.
+
+**Notes and traps:** Launch blocker. Today every listener gets the segment when LOCAL_SEGMENT is on (pipeline.py ~362-368, run.py ~902-916).
+
+## EAR-B26d: Answer 401 for a missing or bad bearer token on /api/v1
+
+Board: https://www.notion.so/42e074d920fe813187cace799b59b2d3 · Estimate XS · Seq 88.5 (added 2026-12-06)
+
+**Done when:** On /api/v1, a missing, expired or invalid bearer token gets 401 with WWW-Authenticate: Bearer; a valid token asking for another listener's data still gets 404; the app treats 401 on any call as signed out; the spec and docs/api/openapi.json are regenerated; tests cover each case; scripts/test.sh and scripts/ios-test.sh pass.
+
+**Notes and traps:** EI-4 amended by Peter on 2026-12-06 for /api/v1 only. Web pages keep 404.
+
+## EAR-B29b: Make the seed-versus-learned chart count every signal, for the primary listener
+
+Board: https://www.notion.so/42e074d920fe812a8f1ddf50137eda38 · Estimate XS · Seq 91.5 (added 2026-12-06)
+
+**Done when:** The 'Seed versus learned' chart on /admin/metrics counts thumbs and app completions and skips for listener 1, as the profile update does, with the caption saying so; tests in tests/test_metrics.py; scripts/test.sh passes.
+
+**Notes and traps:** Stash 09c8c3c. Peter allowed the fix: wrap metrics.py lines 254 and 342 with the Edit tool, then run the tests as a separate command.
+
+## EAR-B29c: Bring DESIGN §9 and G2 in line with app listening signals
+
+Board: https://www.notion.so/42e074d920fe81abacb0edf48db65892 · Estimate XS · Seq 91.6 (added 2026-12-06)
+
+**Done when:** DESIGN §9's signal table has 'Segment completed in the app: strong positive' and 'Segment skipped in the app: strong negative', with 'a thumb on the same segment wins'; the nightly profile update block and the follow_up_bonus sentence match decision 0019; G2 names segment completion rate for app listeners.
+
+**Notes and traps:** Doc-only; the orchestrator may write it.
+
+## EAR-B34: Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch
+
+Board: https://www.notion.so/42e074d920fe81f1818cd29929719e92 · Estimate S · Seq 95.5 (added 2026-12-06)
+
+**Done when:** Two simultaneous first Apple sign-ins for the same user both succeed; a failed fetch of Apple's keys is logged at warning with its cause; a failure while writing the run row in the job timeout branch of jobs._run_job marks the job failed at once, as the error branch does; a test for each; scripts/test.sh passes.
+
+**Notes and traps:** From the EAR-B26a and EAR-59b reviews.
+
+## EAR-B35: Publishing chart: amber for 'late' and an outline instead of fading on hover
+
+Board: https://www.notion.so/42e074d920fe816f824bd77a67e9fc03 · Estimate XS · Seq 95.6 (added 2026-12-06)
+
+**Done when:** The publishing chart's 'late' colour is an amber (about #b06f00) that keeps 3:1 against the background in light and dark mode and is clearly apart from 'missed' red; hovering a bar draws an outline instead of lowering opacity; the axe run stays clean; scripts/test.sh passes.
+
+**Notes and traps:** From EAR-57b.

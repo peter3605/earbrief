@@ -95,10 +95,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. B27a done (part 1 of 2). B27b done (part 2 of 2); EAR-B27 In Review. EAR-B28 split into B28a (server) and B28b (iOS player); B28a done (part 1 of 2; CI stands in for the full local run, Peter 2026-12-05). EAR-B28b blocked (fix rounds used; tracker gap bug; stash dc2a3bd; Needs Peter). EAR-B29 done (In Review). EAR-B29b added from its review. EAR-B30 split: B30a (server and web) done (part 1 of 2); B30b (iOS) blocked on B28b. Next: EAR-B29b.
-The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
-to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
-a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
+2026-12-06, between runs: Peter answered every open entry in `work/BLOCKED.md` and confirmed the
+EAR-B29 change to the listen-events guard test's expected list. Next run, in order: EAR-69, EAR-68,
+EAR-B28b (third fix round), EAR-B29b, EAR-B29c, EAR-B26d, EAR-B30b, EAR-B34, EAR-B35 (PLAN.md,
+"Fifth run"). EI-4 is amended for `/api/v1`. CLAUDE.md: a governor refusal ends the run (rule 11),
+no waits at all (rule 13), and the full-suite rule (14). EAR-44 stays blocked (no snapshot).
 
 ## Log
 
