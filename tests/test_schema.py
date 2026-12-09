@@ -20,7 +20,7 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from conftest import NewSource
+from conftest import NewSource, clear_other_listeners
 
 # The v0 tables, plus section 6's learning tables, each added by the story that
 # first reads it: listen_events (EAR-24); preferences and segment_ratings
@@ -325,3 +325,27 @@ def test_migration_0019_downgrades_and_upgrades_again_over_existing_rows(
         ).scalar_one()
         == 1
     )
+
+
+def test_conn_cleanup_removes_listeners_that_have_referencing_rows(conn: Connection) -> None:
+    """A stopped run leaves listener_topics rows; the fixture's cleanup must clear them."""
+    listener_id = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('leftover') RETURNING id")
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO topics (key, name, description, position)
+            VALUES ('cleanup_probe', 'Cleanup probe', 'd', 900) ON CONFLICT (key) DO NOTHING
+        """)
+    )
+    conn.execute(
+        text("INSERT INTO listener_topics (listener_id, topic_key) VALUES (:l, 'cleanup_probe')"),
+        {"l": listener_id},
+    )
+
+    clear_other_listeners(conn)
+
+    other = "SELECT count(*) FROM {} WHERE {} <> 1"
+    assert conn.execute(text(other.format("listeners", "id"))).scalar_one() == 0
+    assert conn.execute(text(other.format("listener_topics", "listener_id"))).scalar_one() == 0
+    assert conn.execute(text("SELECT count(*) FROM listeners WHERE id = 1")).scalar_one() == 1

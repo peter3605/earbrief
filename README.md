@@ -183,18 +183,24 @@ The suite no longer fits one 10-minute call, so `scripts/test.sh` can run it in 
 test files, balanced by the seconds recorded in `tests/durations.json`:
 
 ```sh
-scripts/test.sh --shard 1/5     # lint, format, migrations, its files, the email Worker's tests
-scripts/test.sh --shard 2/5     # ... through 5/5: pytest on their files only
-scripts/test.sh --shard 3/5 -x  # extra arguments go to pytest
+scripts/test.sh --shard 1/9     # lint, format, migrations, its files, the email Worker's tests
+scripts/test.sh --shard 2/9     # ... through 9/9: pytest on their files only
+scripts/test.sh --shard 3/9 -x  # extra arguments go to pytest
 ```
 
 Run shard 1 first: shards 2 and up stop if the loop database is not at the migration head. The
-default M is `DEFAULT_SHARDS` in `scripts/shards.py` (5, the smallest that keeps each shard under
-about 7 minutes). `python scripts/shards.py N/M` lists a shard's files. A test file with no recorded
+default M is `DEFAULT_SHARDS` in `scripts/shards.py` (9): the smallest M for which every shard's
+recorded total is at most 240 s, 2.5x headroom under the 10-minute cap when the machine is loaded.
+Shard 1's total includes `SHARD1_EXTRA_S` (10 s) for its extra steps, so it gets fewer files. No
+recorded file may exceed 240 s: a bigger one is split by moving whole tests into a `_more` file
+(`tests/test_jobs_more.py`, `tests/test_delivery_tick_probes_more.py`; helpers both halves use are
+in `tests/jobs_support.py` and `tests/delivery_probes_support.py`), and `tests/test_shards.py` checks
+both limits. `python scripts/shards.py N/M` lists a shard's files. A test file with no recorded
 duration is weighted by its size, so a new file needs no recording. To re-record, run each shard with
-`RECORD_DURATIONS=1 scripts/test.sh --shard N/M` (existing entries for other files are kept).
-`scripts/test.sh` with no arguments or with pytest arguments works as before, and CI runs the whole
-suite unsharded.
+`RECORD_DURATIONS=1 scripts/test.sh --shard N/M` (existing entries for other files are kept; a
+recording changes the weights, so restore `tests/durations.json` between shards, or the later shards
+split differently and files can be missed). `scripts/test.sh` with no arguments or with pytest
+arguments works as before, and CI runs the whole suite unsharded.
 
 ### The database
 

@@ -62,6 +62,29 @@ def engine() -> Iterator[Engine]:
     engine.dispose()
 
 
+def clear_other_listeners(connection: Connection) -> None:
+    """Delete every listener but 1, and the rows that reference them.
+
+    A run stopped part-way (a timeout, a kill) leaves committed rows behind, among
+    them rows in tables whose foreign key to ``listeners`` has no ON DELETE CASCADE
+    (``listener_topics``, ``jobs`` and others). The tables are read from the
+    catalog, so a table added later is covered too.
+    """
+    referencing = connection.execute(
+        text("""
+            SELECT c.conrelid::regclass::text, a.attname
+            FROM pg_constraint c
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+            WHERE c.contype = 'f' AND c.confrelid = 'listeners'::regclass
+              AND c.confdeltype <> 'c' AND array_length(c.conkey, 1) = 1
+            ORDER BY 1, 2
+        """)
+    ).all()
+    for table, column in referencing:
+        connection.execute(text(f'DELETE FROM {table} WHERE "{column}" <> 1'))
+    connection.execute(text("DELETE FROM listeners WHERE id <> 1"))
+
+
 @pytest.fixture
 def conn(engine: Engine) -> Iterator[Connection]:
     """A connection whose work is always rolled back.
@@ -94,7 +117,7 @@ def conn(engine: Engine) -> Iterator[Connection]:
     )
     # Listener 1 is the migration's and every test's default; a listener added
     # against the local database must not get an episode in a test's run.
-    connection.execute(text("DELETE FROM listeners WHERE id <> 1"))
+    clear_other_listeners(connection)
     try:
         yield connection
     finally:

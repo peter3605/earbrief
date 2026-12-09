@@ -122,3 +122,59 @@ def test_test_sh_bad_shard_exits_2_before_docker() -> None:
     )
     assert r.returncode == 2
     assert "out of range" in r.stderr
+
+
+def test_head_start_gives_shard_one_less_work() -> None:
+    weights = {"a": 5.0, "b": 4.0, "c": 3.0, "d": 3.0, "e": 1.0}
+    files = sorted(weights)
+    assert shards.assign(files, weights, 2, head_start=0.0) == shards.assign(files, weights, 2)
+    split = shards.assign(files, weights, 2, head_start=4.0)
+    # Shard 1 starts at 4 s, so it takes b and d (7 s, 11 s with its head start); shard 2 takes
+    # a, c and e (9 s).
+    assert split == [["b", "d"], ["a", "c", "e"]]
+    assert sum(weights[f] for f in split[0]) < sum(weights[f] for f in split[1])
+
+
+def test_no_recorded_file_is_over_240_seconds() -> None:
+    recorded = json.loads(shards.DURATIONS.read_text())
+    over = {f: s for f, s in recorded.items() if s > 240}
+    assert over == {}, "split these files by moving whole tests (decision 0021, EAR-69b)"
+
+
+def test_every_shard_of_the_default_split_is_at_most_240_seconds() -> None:
+    files = shards.test_files()
+    weights = shards.load_weights(shards.DURATIONS, files)
+    split = shards.assign(files, weights, shards.DEFAULT_SHARDS, head_start=shards.SHARD1_EXTRA_S)
+    totals = [sum(weights[f] for f in s) for s in split]
+    totals[0] += shards.SHARD1_EXTRA_S
+    assert max(totals) <= 240, totals
+
+
+def _default_split_max(m: int) -> float:
+    files = shards.test_files()
+    weights = shards.load_weights(shards.DURATIONS, files)
+    split = shards.assign(files, weights, m, head_start=shards.SHARD1_EXTRA_S)
+    totals = [sum(weights[f] for f in s) for s in split]
+    totals[0] += shards.SHARD1_EXTRA_S
+    return max(totals)
+
+
+def test_default_shards_is_the_smallest_m_within_240_seconds() -> None:
+    # EAR-69b tester: DEFAULT_SHARDS is the smallest M that meets the 240 s target, not just one
+    # that does.
+    assert _default_split_max(shards.DEFAULT_SHARDS) <= 240
+    assert shards.DEFAULT_SHARDS == 1 or _default_split_max(shards.DEFAULT_SHARDS - 1) > 240
+
+
+def test_shard_files_with_head_start_cover_every_collected_file_once(
+    collected_files: set[str],
+) -> None:
+    # EAR-69b tester: the split the CLI and scripts/test.sh actually use (with SHARD1_EXTRA_S).
+    m = shards.DEFAULT_SHARDS
+    flat = [f for n in range(1, m + 1) for f in shards.shard_files(n, m)]
+    assert len(flat) == len(set(flat))
+    assert set(flat) == collected_files
+    files = shards.test_files()
+    weights = shards.load_weights(shards.DURATIONS, files)
+    first = shards.assign(files, weights, m, head_start=shards.SHARD1_EXTRA_S)[0]
+    assert shards.shard_files(1, m) == first

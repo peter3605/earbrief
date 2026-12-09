@@ -31,3 +31,21 @@ commits in between were never checked. Peter ruled out new dependencies (no pyte
 - pytest-xdist: a new dependency, and parallel runs would share one database.
 - Splitting by test node id: breaks module-scoped fixtures and makes the union check heavier.
 - Marking slow tests and skipping them locally: narrows the suite, which is Peter's call.
+
+## Changes
+
+- 2026-12-06 (EAR-69b). On the first day of use, load on Peter's machine stretched shards by up to
+  1.6x: shard 3/5 hit the 600 s cap, and in an 8-way split shard 1/8, which held only
+  `tests/test_jobs.py` (361 s recorded) plus lint, migrations and the Worker tests, took 9m48s.
+  Changes:
+  - **Target:** every shard's recorded total is at most 240 s, about 2.5x headroom under the cap.
+    (300 s was tried first, but at load average ~10 wall times ran 2x the recording.)
+    `DEFAULT_SHARDS` is the smallest M that meets it.
+  - **Shard 1's extra steps are counted.** `assign` takes a head start for shard 1. `scripts/shards.py`
+    holds it as a recorded constant, `SHARD1_EXTRA_S`, measured from ruff, the format check, alembic
+    and the Worker tests. So the greedy split gives shard 1 fewer files.
+  - **No file over 240 s.** A file recorded above that is split into two files by moving whole tests,
+    unchanged, so one file never fills a shard alone. Shared helpers move to a non-test module. This
+    is not narrowing: the collected tests are the same set, by name and count, before and after.
+    Today that applies to `tests/test_jobs.py` (361 s) and `tests/test_delivery_tick_probes.py`
+    (262 s). A test in `tests/test_shards.py` keeps every recorded file under the limit.

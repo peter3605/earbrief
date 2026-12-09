@@ -14,6 +14,7 @@ why in `docs/decisions/`.
 | `src/earbrief/worker/` | The morning pipeline's wiring. New best-effort steps follow the pattern of sessionize and the profile update in `run.py`: their own transaction, lock and statement timeouts, and a failure logged, not raised. |
 | `migrations/versions/NNNN_<name>.py` | One Alembic revision per change, numbered in sequence, with a docstring like `0017_listeners.py`: what it adds and why. Additive, with defaults that keep existing rows valid, and a working `downgrade`. |
 | `tests/test_<module>.py` | Tests for a module, with a docstring listing what they cover. Database tests use the `conn` fixture from `tests/conftest.py`, which rolls back. |
+| `tests/test_<module>_more.py`, `tests/<name>_support.py` | When one test file outgrows a shard's 240 s (EAR-69b), its tests split into `test_<module>.py` and `test_<module>_more.py`, with shared helpers in a `_support.py` module (no tests in it). New tests go next to their siblings. |
 | `config/*.yaml` | Checked-in configuration (sources, ranking, topics). Secrets never. |
 | `prompts/` | Prompt text the model sees. A change here means re-recording script-regression replies. |
 | `eval/` | Offline evaluation (replay, labelled samples). |

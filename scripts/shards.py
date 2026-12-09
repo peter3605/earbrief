@@ -14,8 +14,12 @@ import statistics
 import sys
 from pathlib import Path
 
-# The smallest M that keeps every shard under about 7 minutes (see tests/durations.json).
-DEFAULT_SHARDS = 5
+# The smallest M for which every shard's recorded total is at most 240 s, 2.5x headroom under the
+# 10-minute cap (decision 0021, EAR-69b). Shard 1's total includes SHARD1_EXTRA_S.
+DEFAULT_SHARDS = 9
+# Seconds for shard 1's extra steps (ruff, the format check, alembic upgrade, the Worker tests):
+# about 7 s measured outside pytest on 2026-12-06, rounded up to the next 10 s.
+SHARD1_EXTRA_S = 10.0
 
 ROOT = Path(__file__).resolve().parent.parent
 DURATIONS = ROOT / "tests" / "durations.json"
@@ -62,12 +66,18 @@ def load_weights(path: Path, files: list[str], root: Path = ROOT) -> dict[str, f
     return {f: recorded[f] if f in recorded else size(f) * per_byte for f in files}
 
 
-def assign(files: list[str], weights: dict[str, float], m: int) -> list[list[str]]:
-    """Greedy longest-first onto the lightest shard; ties broken by path. Deterministic."""
+def assign(
+    files: list[str], weights: dict[str, float], m: int, *, head_start: float = 0.0
+) -> list[list[str]]:
+    """Greedy longest-first onto the lightest shard; ties broken by path. Deterministic.
+
+    Shard 1 starts at ``head_start`` seconds, for the steps it runs besides pytest.
+    """
     if m < 1:
         raise ValueError("m must be at least 1")
     shards: list[list[str]] = [[] for _ in range(m)]
     totals = [0.0] * m
+    totals[0] = head_start
     for f in sorted(files, key=lambda f: (-weights.get(f, 0.0), f)):
         i = min(range(m), key=lambda i: (totals[i], i))
         shards[i].append(f)
@@ -77,7 +87,7 @@ def assign(files: list[str], weights: dict[str, float], m: int) -> list[list[str
 
 def shard_files(n: int, m: int) -> list[str]:
     files = test_files()
-    return assign(files, load_weights(DURATIONS, files), m)[n - 1]
+    return assign(files, load_weights(DURATIONS, files), m, head_start=SHARD1_EXTRA_S)[n - 1]
 
 
 def parse(spec: str) -> tuple[int, int]:

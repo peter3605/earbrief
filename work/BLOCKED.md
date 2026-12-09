@@ -27,7 +27,7 @@ tracked.
   `earbrief-loop` worktree, which this session left as it was (no stash). Resume: run shards
   4/5 and 5/5, then the tester and the reviewer. The change touches no Python.
 
-### EAR-69b: a guard refused a direct pytest call; the machine is heavily loaded (2026-12-06)
+### EAR-69b: a guard refused a direct pytest call; the machine is heavily loaded (2026-12-06) — resolved 2026-12-09, committed
 
 - The EAR-69b implementer's direct `pytest` call (collecting node ids for the lossless-split proof)
   was refused by the auto-mode classifier. It used only `scripts/test.sh` afterwards, which is the
@@ -385,7 +385,7 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
 
 ## Blocked tasks
 
-- **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board.
+- **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board. **Resolved 2026-12-09:** resumed at load 2-4, committed (see STATE Log); the stash entry was dropped.
   - Why it is blocked: the machine is too loaded to prove "every shard passes under 10 minutes".
     Other sessions held the load average at 40-170 (an iOS simulator's `testmanagerd` at ~300% CPU
     for 11+ hours). Round 1's nine shards all passed in 298-507 s at load 8-11. The tester's shards

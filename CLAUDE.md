@@ -96,7 +96,7 @@ own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
     `scripts/test.sh <paths>` covering the task and its neighbours, and a green CI run on the
     pushed commit stands in for the full local run. Once EAR-69 lands, a full local run is
     `scripts/test.sh --shard 1/M` then `2/M` ... `M/M` (M = `DEFAULT_SHARDS` in `scripts/shards.py`,
-    now 5), each in its own foreground call under 10 minutes.
+    now 9), each in its own foreground call under 10 minutes.
 
 ### Needs Peter
 

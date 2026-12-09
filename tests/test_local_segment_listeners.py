@@ -18,7 +18,7 @@ from sqlalchemy import Connection, Engine, text
 from earbrief import run as run_command
 from earbrief.worker import PipelineConfig
 from earbrief.worker.pipeline import gets_local_segment
-from test_jobs import Hosts, morning_with_stories, run_next, start_listener
+from jobs_support import Hosts, morning_with_stories, run_next, start_listener
 from test_run import LOCAL, LOCAL_DAY, local_sources
 from test_run import config as config
 from test_run import ffmpeg as ffmpeg
