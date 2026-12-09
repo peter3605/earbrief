@@ -22,6 +22,8 @@ apply stash `21e571d` ("EAR-B33 blocked"), re-record, run the three test files, 
 reviewer. Also worth knowing: a 3-of-6 draw can happen live too, and the minimum of 4 is a replay
 check only.
 
+Answer (2026-12-09): no second full recording. Add a record-missing-only mode first, so unchanged script calls replay from the recording and only the judge goes live; then one missing-only recording. See PLAN.md, "Eighth run".
+
 ### Seventh run: a guard refused a jq read of a saved Notion result (2026-12-09)
 
 The board's road-view query was too large to return inline, so the tool saved it under

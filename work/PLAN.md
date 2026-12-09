@@ -85,6 +85,22 @@ EAR-B26d, EAR-B30b, EAR-B34, EAR-B35.
    order. The board story stays as it is.
 5. **EAR-44 and EAR-47** only if a pg_dump is in `var/snapshots/`; otherwise leave them.
 
+**Eighth run (Peter, 2026-12-09).** One task: EAR-B33, with a fix to how replies are recorded.
+Peter is still merging prefixes of `loop/public` into main: never rebase, merge or reset.
+- **Why:** the seventh run's one allowed recording re-ran the script model as well as the judge.
+  Its tech-and-politics draw kept 3 of 6 stories, under the replay test's minimum of 4, so the
+  recording failed replay although only the judge's prompt had changed. Re-recording again is a
+  dice roll; do not do it.
+- **First, a record-missing-only mode** (`scripts/record-replies.sh --missing-only`, or
+  `EARBRIEF_RECORD_REPLIES=missing`): during a recording run, a call whose request matches the next
+  recorded entry is answered from the recording and never sent to the provider; only calls with no
+  matching entry go live. The new recording is the calls actually made, so replies left unused are
+  dropped. Tests prove an unchanged call is never sent live, a changed one is, and the written
+  recording replays cleanly. Default recording behaviour does not change.
+- **Then EAR-B33:** apply stash `21e571d`, run `scripts/record-replies.sh --missing-only` once (only
+  the judge calls should go live), then the three test files, tester and reviewer. If the
+  missing-only recording still fails replay, block it with the reason; no further paid runs.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -168,7 +184,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B33 | Tell the judge that code speaks the section labels | | blocked |
+| EAR-B33 | Tell the judge that code speaks the section labels | | todo |
 | EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | done |
 | EAR-53p | EAR-53 prep (doc-only): the SES setup checklist for earbrief.peterho.dev | | done |
 | EAR-67p | EAR-67 prep (doc-only): the launch-day checklist | EAR-53p | done |
