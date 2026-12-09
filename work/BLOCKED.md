@@ -5,6 +5,13 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B30c has no board story (2026-12-09)
+
+EAR-B30b's review found the web why block (`_player.html`) prints "Backed by 1 independent source"
+and "Backed by 0 independent sources". The spec says "Backed by 1 source" and the app leaves the
+line out at 0. I added EAR-B30c to the plan to fix the template. Please groom it if you want it
+tracked.
+
 ### The sixth run stopped: the Docker daemon went down during EAR-B30b (2026-12-09)
 
 - During EAR-B30b's full local run, shard 5/5 got 153 database connection errors, then "Cannot

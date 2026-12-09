@@ -88,6 +88,25 @@ struct SegmentSource: Codable, Equatable, Sendable {
     let url: String
 }
 
+struct WhyOutlet: Codable, Equatable, Sendable {
+    let name: String
+    let url: String?
+}
+
+/// Why a story was picked and who reported it (docs/specs/segment-why.md).
+struct SegmentWhy: Codable, Equatable, Sendable {
+    let outlets: [WhyOutlet]
+    let independentSources: Int
+    let exploration: Bool
+    let reasons: [String]
+    let recorded: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case outlets, exploration, reasons, recorded
+        case independentSources = "independent_sources"
+    }
+}
+
 struct Segment: Codable, Equatable, Sendable {
     let segmentID: Int?
     let title: String
@@ -95,13 +114,43 @@ struct Segment: Codable, Equatable, Sendable {
     let end: Double
     let rating: Int?
     let source: SegmentSource?
+    /// Nil for a null or missing `why`, so older or cached replies still decode.
+    let why: SegmentWhy?
 
     enum CodingKeys: String, CodingKey {
-        case title, rating, source
+        case title, rating, source, why
         case segmentID = "segment_id"
         case start = "start_s"
         case end = "end_s"
     }
+
+    init(segmentID: Int?, title: String, start: Double, end: Double, rating: Int?,
+         source: SegmentSource?, why: SegmentWhy? = nil) {
+        self.segmentID = segmentID
+        self.title = title
+        self.start = start
+        self.end = end
+        self.rating = rating
+        self.source = source
+        self.why = why
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        segmentID = try c.decodeIfPresent(Int.self, forKey: .segmentID)
+        title = try c.decode(String.self, forKey: .title)
+        start = try c.decode(Double.self, forKey: .start)
+        end = try c.decode(Double.self, forKey: .end)
+        rating = try c.decodeIfPresent(Int.self, forKey: .rating)
+        source = try c.decodeIfPresent(SegmentSource.self, forKey: .source)
+        why = try c.decodeIfPresent(SegmentWhy.self, forKey: .why)
+    }
+}
+
+/// Lets a segment drive `.sheet(item:)`. Segments have no stable id of their own (the open and
+/// close have a nil `segment_id`), and only story segments reach the sheet.
+extension Segment: Identifiable {
+    var id: String { "\(segmentID.map(String.init) ?? "-")|\(start)|\(title)" }
 }
 
 struct EpisodeDetail: Codable, Equatable, Sendable {

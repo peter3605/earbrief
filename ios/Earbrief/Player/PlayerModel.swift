@@ -268,6 +268,11 @@ final class PlayerModel {
         segments.indices.contains(index) && segments[index].segmentID != nil
     }
 
+    /// True when the chapter's segment came with a `why`. Reads the loaded episode only.
+    func hasWhy(chapter index: Int) -> Bool {
+        segments.indices.contains(index) && segments[index].why != nil
+    }
+
     func rating(ofChapter index: Int) -> Int? {
         guard segments.indices.contains(index), let id = segments[index].segmentID else { return nil }
         return ratings[id]

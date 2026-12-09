@@ -103,3 +103,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       CarPlay needs an Apple entitlement before it shows a CarPlay app; the lock-screen controls
       work in the car already.
 - [ ] EAR-B26d: on a signed build, sign in on two devices, delete nothing, then sign out on one. Wait until that app's session is ended or expired, then open the app and pull to refresh. It should return to the sign-in screen, not show an error.
+- [ ] EAR-B30b: on a signed build, open a played episode in the app. Check:
+      - the info button on a story chapter opens the "Sources and why" sheet;
+      - an outlet link opens in Safari;
+      - VoiceOver reads "Sources and why: <title>" on the button;
+      - playback carries on while the sheet is open.

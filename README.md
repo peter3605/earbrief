@@ -1312,7 +1312,7 @@ OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics,
 (new feed link, sign out, link Apple, delete account). Tapping an episode opens the player (B28b):
 chapters, background and lock-screen audio, downloads for offline listening, thumbs, and start,
 complete, skip and stop events per chapter, queued on disk while offline and sent to
-`POST /api/v1/listen-events`. The unit tests cover the tracker, queue, model and downloads; playback
+`POST /api/v1/listen-events`. Each story chapter has an info button (`info.circle`, "Sources and why: <title>") that opens the sources-and-why sheet (`SegmentWhyView`, text from `WhyContent`): the reasons, the source count and the outlets as links, from the `why` already in the episode reply, with no network call and no change to playback. The unit tests cover the tracker, queue, model and downloads; playback
 on a device is checked after merge.
 
 - **A dead session signs out from any call.** When a call that sent a bearer gets 401

@@ -117,3 +117,40 @@ Decision: `docs/decisions/0020-why-this-story.md`. Part **B30a**: server, API an
   - with no token and no session, or another listener's token, it is 404;
   - a feed title containing `<script>` is escaped;
   - the same block appears on `/account`.
+
+## B30b: iOS (written 2026-12-09)
+
+Built on B28b's player (`docs/specs/listen-events.md`, "B28b: the iOS player").
+
+- **Model.** `ios/Earbrief/API/Models.swift` gains `SegmentWhy` (`outlets: [WhyOutlet]`,
+  `independentSources: Int`, `exploration: Bool`, `reasons: [String]`, `recorded: Bool`) and
+  `WhyOutlet` (`name: String`, `url: String?`), with snake_case keys mapped. `Segment` gains
+  `why: SegmentWhy?`, decoded with `decodeIfPresent`: a null **or missing** `why` is nil, so cached
+  or older replies still decode.
+- **Text, pure and unit-tested.** A `WhyContent` struct built from a `SegmentWhy` holds what the
+  sheet shows, with the same words as the web block:
+  - `reasons`: the server's sentences in order, unchanged (the app never writes its own reasons);
+  - `notRecorded`: "The reasons weren't recorded for this episode." when `recorded` is false, else
+    nil (shown after any reasons, as on the web);
+  - `sourcesLine`: "Backed by N independent sources", "Backed by 1 source" for one, nil for 0;
+  - `outlets`: name plus a `URL?` that is non-nil only for an absolute `http`/`https` URL with a
+    host. Anything else is shown as plain text with no link.
+- **Where it shows.** In `PlayerView`, each chapter row whose segment has a non-nil `why` gets a
+  button (SF Symbol `info.circle`, accessibility label "Sources and why: <chapter title>"). Tapping
+  the row itself still jumps to the chapter, as today. The button opens a sheet, `SegmentWhyView`.
+  It has the chapter title, a "Why it was picked" section (reasons, then `notRecorded`), the
+  sources line, and a "Sources" section listing outlets (a `Link` when there is a URL, plain `Text`
+  otherwise), plus a Done button. Rows with a nil `why` (open, close, non-story chapters) have no
+  button.
+- Opening the sheet does not pause playback, and it sends no listen event and no network call: the
+  data is already in the episode reply.
+- Nothing logs an outlet URL, a reason or the episode (EI-8 habit). There is no new dependency, and
+  views are not unit-tested beyond `WhyContent`.
+- **Tests (B30b):**
+  - decoding a segment with `why`, with `why: null` and with no `why` key;
+  - `WhyContent` for: two outlets with links; a `javascript:` URL and a null URL (no link); counts
+    0, 1 and 3; `recorded = false`, with and without the exploration reason;
+  - `PlayerModel` or the view's data source shows that only segments with `why` offer the button
+    (a pure check such as `model.hasWhy(chapter:)`).
+  - On a device (after merge): the sheet opens from the button, links open in Safari, VoiceOver
+    reads the label, and playback carries on.

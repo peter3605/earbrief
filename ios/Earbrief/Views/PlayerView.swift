@@ -4,6 +4,7 @@ struct PlayerView: View {
     @State var model: PlayerModel
     let services: PlayerServices
     @State private var scrubbing: Double?
+    @State private var whySegment: Segment?
 
     var body: some View {
         List {
@@ -25,6 +26,9 @@ struct PlayerView: View {
             if let message = model.message {
                 Section { Text(message).foregroundStyle(.red) }
             }
+        }
+        .sheet(item: $whySegment) { segment in
+            if let why = segment.why { SegmentWhyView(title: segment.title, content: WhyContent(why)) }
         }
         .navigationTitle("Now playing")
         .navigationBarTitleDisplayMode(.inline)
@@ -94,6 +98,10 @@ struct PlayerView: View {
                 }
             }
             .buttonStyle(.borderless)
+            if model.hasWhy(chapter: index) {
+                Button { whySegment = segment } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("Sources and why: \(segment.title)")
+            }
             if model.canRate(chapter: index) {
                 let rating = model.rating(ofChapter: index)
                 Button { Task { await model.rate(chapter: index, value: 1) } } label: {
