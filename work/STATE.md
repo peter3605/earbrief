@@ -5,6 +5,30 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Eighth run, finished 2026-12-09.** One task, EAR-B33, done. Nothing merged by the loop.
+
+- **EAR-B33 (5043803), In Review on the board.**
+  - The judge gets each segment's spoken label, and its transitions rubric treats the labels as the
+    transitions.
+  - New: `scripts/record-replies.sh --missing-only` (spec `docs/specs/record-missing-only.md`).
+  - One missing-only recording. Only the three judge calls went live. Every script reply is
+    byte-identical to the previous recording. Cost: at most ~6.9 cents; the cap's count includes
+    replayed tokens, so this overstates it.
+  - Narrowed run: 130 passed. Tester PASS, reviewer PASS.
+  - Fix round 1 (test-only): the new shellcheck test now fails in CI if shellcheck is missing. I
+    checked that diff myself.
+- **Stash 21e571d** (the first round's failed recording) is superseded. I left it in the stash; drop
+  it when you like.
+- **Blocked:** unchanged. EAR-44 and EAR-47 still need a snapshot.
+- **Needs Peter:** new, at the top of BLOCKED.md: shellcheck all of `scripts/*.sh` in CI? Optional.
+- **After merge:** nothing new. Watch the first mornings' transitions scores in the run log.
+- **Merge 4:** a7d41ad (plan only) and 5043803 can join merge 4, after 6bacf17 and once CI on this
+  summary commit is green. 5043803 has no migration, setting or infra change. In production it
+  changes only the judge's prompt and input, and so the judge's scores. The rest is tests, fixtures
+  and the local recording script.
+- **CI:** 6bacf17 is green. 5043803 and this commit were pending when the run ended; check
+  `gh pr checks 60` before merging.
+
 **Seventh run, finished 2026-12-09.** Every task in Phase D of `PLAN.md` is `done` or `blocked`.
 Nothing is merged; `origin/main` is at 3fc3915 (merge 1 of 4), unchanged by this run.
 
@@ -176,13 +200,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, eighth run: EAR-B33 in progress. a7d41ad pushed; CI on 6bacf17 green. Stash 21e571d
-applied, with the replies restored to the committed recording (the failed recording stays in the
-stash). Spec: docs/specs/record-missing-only.md. Brief: work/tasks/EAR-B33.md, "## Changes". Next:
-the implementer builds the mode, then runs one `record-replies.sh --missing-only`; then the tester
-and the reviewer. origin/main has 3fc3915 (merge 1 of 4), which loop/public does not; nothing to do.
+2026-12-09: eighth run finished; see Summary.
 
 ## Log
+
+- 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.
 
 - 2026-12-09: EAR-64 CI round: shellcheck SC2015 in step 0b (CI's shellcheck is newer than local 0.12.0); fixed with if blocks, tests unedited.
 
