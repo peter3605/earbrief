@@ -145,7 +145,7 @@ commit and merge that branch.
 2026-12-09, seventh run started. Plan: Phase D (EAR-B33, EAR-64, EAR-53p, EAR-67p; EAR-47 blocked, no
 snapshot). origin/main has 3fc3915 "Public launch, merge 1 of 4" (a merge commit of prefix da25c5c,
 no content beyond it); not merged into loop/public, per Peter. CI green on ca0d9a0.
-EAR-B33 blocked (needs a second record-replies run; stash 21e571d). EAR-64 done (one fix round: AWS_REGION before the staging SSM read, alert via docker run, web logs on failure); infra part in docs/checklists/apps-infra/EAR-64.md is Peter's. Current task: EAR-53p and EAR-67p (written, committing).
+EAR-B33 blocked (needs a second record-replies run; stash 21e571d). EAR-64 done (one fix round: AWS_REGION before the staging SSM read, alert via docker run, web logs on failure); infra part in docs/checklists/apps-infra/EAR-64.md is Peter's. EAR-53p and EAR-67p written (docs/checklists/apps-infra/EAR-53.md, docs/checklists/launch.md); board stories left as they are. EAR-47/EAR-44 left: no snapshot.
 
 ## Log
 
