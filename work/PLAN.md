@@ -101,6 +101,36 @@ Peter is still merging prefixes of `loop/public` into main: never rebase, merge 
   the judge calls should go live), then the three test files, tester and reviewer. If the
   missing-only recording still fails replay, block it with the reason; no further paid runs.
 
+**Ninth run (Peter, 2026-12-09).** Three tasks, in this order: EAR-B36, EAR-44, EAR-47 (Phase E).
+Peter is still merging prefixes of `loop/public` into main (merge 3 is a652676, merge 4 is 7f97196):
+never rebase, merge or reset. Everything this run commits goes in a later merge.
+- **The snapshot.** Peter dumped production's `earbrief` database to `var/snapshots/earbrief-<date>.dump`
+  and restored it into a database named `earbrief_snapshot` on the loop's Postgres: the same server,
+  user and password as `DATABASE_URL`, with the database name changed. First check that it exists and
+  has `pipeline_runs` rows; if it does not, block EAR-44 and EAR-47 as before and do EAR-B36 alone.
+- **Snapshot rules.** Read it only from `uv run python` (or a script under `eval/` run with `uv run`),
+  read-only. Never write to it, never point `DATABASE_URL`, `scripts/test.sh` or a test at it, and
+  never copy rows into the repo or a report. Commit only aggregates and, for EAR-44, the labelled
+  pairs: item ids, headlines, outlets, similarity, label. Those are public news; no emails, user or
+  listener ids, ratings or anything else about a listener.
+- **EAR-B36** first. Story text in `work/stories.md`.
+- **EAR-44.** The agents label the pairs themselves by reading both items' headlines and summaries;
+  no model API calls. Sample pairs across cosine 0.70-0.92 in bins of 0.02, with every bin
+  represented, at least 150 in all. The rule for the threshold: a false merge counts an outlet as
+  independent corroboration of an event it did not report, which is worse than a missed merge. So
+  take the lowest threshold whose precision on the sample is at least 0.95. If the sample is thin
+  near that point or the choice is close, take the higher one and add a "Needs Peter" entry. The
+  re-clustering check runs in memory against the snapshot, not in the database. If the new
+  `DEFAULT_THRESHOLD` breaks the script-regression replay, one `scripts/record-replies.sh
+  --missing-only` run is allowed; if replay still fails after it, block with the reason.
+- **EAR-47.** From `pipeline_runs` in the snapshot. If there are fewer than 7 days, or a second
+  listener is on fewer than 3 of them, write every number the snapshot does support into the README,
+  name the gap, and block the story with a "Needs Peter" entry. To fill the gap, Peter adds a test
+  listener with `python -m earbrief.admin add-listener <name> --interests <file>` on the box and
+  takes a new snapshot after 3 mornings. **Defaults:** the README states the defaults the numbers imply for
+  `MAX_ACTIVE_LISTENERS`, `GLOBAL_DAILY_SPEND_CENTS` and `LISTENER_CONCURRENCY`. Change one in code
+  only if the new value is more conservative than today's; a looser one goes under "Needs Peter".
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -123,7 +153,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | done |
 | EAR-62a | Keep client IPs and feed tokens out of the app's access log (split from EAR-62's stash) | | done |
 | EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | done |
-| EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
+| EAR-44 | Tune the clustering threshold on the first weeks of real data | | moved to Phase E |
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
 | EAR-69 | Split scripts/test.sh into shards that each finish in under 10 minutes | | done |
 | EAR-69b | Give every test shard 2x headroom under the 10-minute cap (orchestrator follow-up, 2026-12-06: shards ran past the cap under load) | EAR-69 | done |
@@ -188,7 +218,15 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | done |
 | EAR-53p | EAR-53 prep (doc-only): the SES setup checklist for earbrief.peterho.dev | | done |
 | EAR-67p | EAR-67 prep (doc-only): the launch-day checklist | EAR-53p | done |
-| EAR-47 | Measure real limits (only with a snapshot in var/snapshots/): none on 2026-12-09, left as it is | | blocked |
+| EAR-47 | Measure real limits (only with a snapshot in var/snapshots/): none on 2026-12-09, left as it is | | moved to Phase E |
+
+## Phase E: ninth run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B36 | Lint every scripts/*.sh with shellcheck in CI | | todo |
+| EAR-44 | Tune the clustering threshold on a labelled sample from the snapshot | | todo |
+| EAR-47 | Measure the real cost and run time of one more listener, from the snapshot's pipeline_runs | | todo |
 
 ## Notes
 
