@@ -5,6 +5,12 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Shellcheck for scripts/*.sh in CI? (2026-12-09, from EAR-B33's review)
+
+Only `box/deploy-box.sh` is linted in CI (`image.yml`). EAR-B33 added a pytest that runs shellcheck on
+`scripts/record-replies.sh` alone. If you want every `scripts/*.sh` linted, groom a story for it;
+the loop did not create one.
+
 ### EAR-B33: may the loop re-record replies a second time? (2026-12-09)
 
 The change is built and its own tests pass: the judge now sees each segment's spoken label

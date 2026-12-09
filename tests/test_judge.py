@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
+import types
 from decimal import Decimal
 from typing import Any
 
@@ -20,7 +21,15 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from earbrief.cluster import cluster
-from earbrief.judge import CRITERIA, SYSTEM, JudgeConfig, Verdict, parse_verdict, prompt_payload
+from earbrief.judge import (
+    CRITERIA,
+    SYSTEM,
+    JudgeConfig,
+    Verdict,
+    build_prompt,
+    parse_verdict,
+    prompt_payload,
+)
 from earbrief.llm import Completion, FakeLLMClient, LLMRequest, OfflineLLMClient, TokenBudget
 from earbrief.opening import AI_DISCLOSURE
 from earbrief.script import RESPONDERS, ScriptReport, script
@@ -387,3 +396,49 @@ def test_the_schema_holds_the_score_to_its_range_and_its_detail(
             """),
             {"d": DAY, "s": score, "j": json.dumps(detail) if detail else None},
         )
+
+
+async def test_the_judge_is_sent_each_segments_spoken_section_label(
+    conn: Connection, items: Items
+) -> None:
+    items.many(6)
+    client = FakeLLMClient([answer(), verdict(5, 5, 5, 5)])
+
+    await run(conn, client)
+
+    assert "do not mark a draft down for missing bridges" in client.requests[1].system
+    payload = prompt_payload(client.requests[1])
+    stored = [s["script_text"] for s in segments(conn) if s["kind"] == "story"]
+    sent = payload["draft"]["segments"]
+    assert len(sent) == len(stored) > 0
+    # What the judge is told is what voicing speaks: the stored text is label + text.
+    for segment, spoken in zip(sent, stored, strict=True):
+        assert spoken == f"{segment['section']}: {segment['text']}"
+        assert segment["section"].startswith("In ")
+
+
+def test_a_segment_with_no_pick_gets_the_fallback_label_the_voicing_path_uses() -> None:
+    draft = types.SimpleNamespace(
+        open="Hi.",
+        signoff="Bye.",
+        segments=[
+            types.SimpleNamespace(story_id=1, text="a"),
+            types.SimpleNamespace(story_id=2, text="b"),
+        ],
+    )
+    pick = types.SimpleNamespace(
+        story_id=1, title="t", summary="s", entities=[], claim_type="report",
+        source="x", cites_source=None, needs_attribution=False, section="sports",
+    )  # fmt: skip
+
+    prompt = build_prompt(DAY, draft, [pick], [])  # type: ignore[arg-type]
+
+    assert [(s["story_id"], s["section"]) for s in json.loads(prompt)["draft"]["segments"]] == [
+        (1, "In sports"),
+        (2, "In the news"),
+    ]
+
+
+def test_the_rubric_says_code_speaks_the_labels_and_they_are_the_transitions() -> None:
+    assert 'code speaks each segment\'s "section" label before it' in SYSTEM
+    assert "do not mark a draft down for missing bridges between stories" in SYSTEM

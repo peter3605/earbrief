@@ -583,7 +583,10 @@ uv run pytest tests/test_script.py
 - **The judge** (`earbrief/judge.py`) then scores the draft that would air.
   One small-model call (`JUDGE_MODEL`) rates voice (against the voice guide),
   transitions, repetition against yesterday's segments, and grounding, each
-  1-5. `episodes.judge_score` is their mean to one decimal, and
+  1-5. Each segment in its input carries the section label code will speak
+  before it (`"In sports"`), and the rubric tells the judge those labels are the
+  transitions: a draft is not marked down for lacking bridges of its own, only
+  for restating a label or a list-like segment (EAR-B33). `episodes.judge_score` is their mean to one decimal, and
   `judge_detail` holds the four scores and the judge's notes.
   `uv run pytest tests/test_judge.py`
   - **One regeneration per episode, shared.** An unusable draft or a grounding
@@ -673,6 +676,10 @@ Each recorded call is keyed by a hash of what was sent, so after a change to
 the script or judge prompt, `prompts/voice.md`, a payload or grounding, replay
 fails naming the call with no reply. Run the live check with
 `EARBRIEF_RECORD_REPLIES=1` and commit the new replies with the change.
+`scripts/record-replies.sh --missing-only` (`EARBRIEF_RECORD_REPLIES=missing`) instead keeps each
+recorded reply whose call (task, model, prompt hash) still matches at the same position and
+sends only the rest to the provider, so a judge prompt change does not re-draw the script
+replies. It prints `missing-only <payload>: <r> replayed, <l> live` per payload.
 
 ### Offline replay (EAR-B3)
 

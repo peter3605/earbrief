@@ -24,6 +24,15 @@ DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "sections.yaml"
 FALLBACK_SECTION = "the news"
 
 
+def spoken(section: str) -> str:
+    """The label spoken before a story segment, without its colon: ``In sports``.
+
+    The one place the wording lives: the voicing path (:func:`earbrief.script.label`)
+    and the judge's input (EAR-B33) both call it, so they cannot drift.
+    """
+    return f"In {section}"
+
+
 @dataclass(frozen=True)
 class Sections:
     by_topic: dict[str, str]

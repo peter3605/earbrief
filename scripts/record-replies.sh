@@ -18,6 +18,12 @@ set -a
 . ./.env
 set +a
 
+# --missing-only keeps every recorded reply the new prompts still match and pays only for the
+# rest (docs/specs/record-missing-only.md). Without it, every call is re-recorded live.
 export EARBRIEF_RECORD_REPLIES=1
+if [ "${1:-}" = "--missing-only" ]; then
+  shift
+  export EARBRIEF_RECORD_REPLIES=missing
+fi
 export DATABASE_URL="postgresql+psycopg://earbrief:earbrief@localhost:${POSTGRES_PORT:-5433}/earbrief_loop"
 uv run pytest -m script_regression "$@"

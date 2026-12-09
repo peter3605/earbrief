@@ -176,9 +176,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, between runs: Peter answered EAR-B33: no second full recording; build a
-record-missing-only mode, then one missing-only recording (PLAN.md, "Eighth run"). Merge 1 of the
-public launch is on main (#61). EAR-44 and EAR-47 wait for a snapshot.
+2026-12-09, eighth run: EAR-B33 in progress. a7d41ad pushed; CI on 6bacf17 green. Stash 21e571d
+applied, with the replies restored to the committed recording (the failed recording stays in the
+stash). Spec: docs/specs/record-missing-only.md. Brief: work/tasks/EAR-B33.md, "## Changes". Next:
+the implementer builds the mode, then runs one `record-replies.sh --missing-only`; then the tester
+and the reviewer. origin/main has 3fc3915 (merge 1 of 4), which loop/public does not; nothing to do.
 
 ## Log
 
