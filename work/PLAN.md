@@ -144,7 +144,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | done |
 | EAR-B29c | Bring DESIGN §9 and G2 in line with app listening signals | EAR-B29 | done |
 | EAR-B34 | Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch | EAR-B26c, EAR-59b | done |
-| EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | todo |
+| EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | done |
 
 ## Notes
 

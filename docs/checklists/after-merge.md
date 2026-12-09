@@ -108,3 +108,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       - an outlet link opens in Safari;
       - VoiceOver reads "Sources and why: <title>" on the button;
       - playback carries on while the sheet is open.
+- [ ] EAR-B35: run axe on `/admin/metrics` in light and dark mode, as in
+      `docs/screens/EAR-57/README.md`, and check:
+      - it reports no colour-contrast findings;
+      - "late" cells look amber, clearly apart from "missed" red;
+      - hovering a bar outlines it and does not fade it.
