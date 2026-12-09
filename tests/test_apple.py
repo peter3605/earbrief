@@ -4,8 +4,8 @@ Covers: a well-formed token; each rejection (wrong audience, issuer, expiry past
 key, ``alg`` none and HS256, an unknown or missing ``kid``, a missing or wrong nonce, a missing
 ``sub``, missing required claims); the leeway on ``exp`` and ``iat``; ``email_verified`` and
 ``is_private_email`` as bool and as string; the private relay domain; and ``AppleKeys`` (one fetch,
-a cache, a refetch on an unknown ``kid`` only after 60 s, a fetch error). A locally generated RSA
-key and a stub fetch: no network.
+a cache, a refetch on an unknown ``kid`` only after 60 s, a fetch error, and its one warning with no
+token). A locally generated RSA key and a stub fetch: no network.
 """
 
 from __future__ import annotations

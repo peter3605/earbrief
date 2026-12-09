@@ -94,7 +94,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
 | EAR-69 | Split scripts/test.sh into shards that each finish in under 10 minutes | | done |
 | EAR-69b | Give every test shard 2x headroom under the 10-minute cap (orchestrator follow-up, 2026-12-06: shards ran past the cap under load) | EAR-69 | done |
-| EAR-69c | Test cleanup follow-ups: `committed` wipe uses clear_other_listeners; cleanup reaches users' sessions and sign-in links; B34's Covers docstrings and the `_blocked_signin` timeout (from EAR-69b's and EAR-B34's reviews) | EAR-69b | todo |
+| EAR-69c | Test cleanup follow-ups: `committed` wipe uses clear_other_listeners; cleanup reaches users' sessions and sign-in links; B34's Covers docstrings and the `_blocked_signin` timeout (from EAR-69b's and EAR-B34's reviews) | EAR-69b | done |
 
 ## Phase B: the public web launch
 

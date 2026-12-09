@@ -7,7 +7,9 @@ written, a different sub) and ``link_apple``; every route's replies and error co
 token, a cookie); the
 API off with sign-in off and the Apple routes off without ``APPLE_BUNDLE_ID``; an api token not
 opening a web page; link tokens; account deletion (listener rows, token dead, busy, admin);
-listener isolation (EI-4); logs (EI-8); and the OpenAPI schema and its committed copy.
+listener isolation (EI-4); logs (EI-8); two first sign-ins at once (lock wait, a sub taken before
+the write, a holder who cannot sign in), on committed rows; and the OpenAPI schema and its committed
+copy.
 """
 
 from __future__ import annotations
@@ -914,7 +916,15 @@ def _blocked_signin(
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     future = pool.submit(accounts.apple_signin, other, who, now=NOW)
     pool.shutdown(wait=False)
-    _wait_until_blocked(engine, pid)
+    try:
+        _wait_until_blocked(engine, pid)
+    except AssertionError:
+        # End the stuck backend so the thread returns and the shard fails instead of hanging.
+        with engine.connect() as killer:
+            killer.execute(text("SELECT pg_terminate_backend(:p)"), {"p": pid})
+            killer.commit()
+        other.close()
+        raise
     return other, pid, future
 
 

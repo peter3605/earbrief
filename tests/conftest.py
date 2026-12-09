@@ -63,26 +63,54 @@ def engine() -> Iterator[Engine]:
 
 
 def clear_other_listeners(connection: Connection) -> None:
-    """Delete every listener but 1, and the rows that reference them.
+    """Delete every listener but 1, and the rows that would block deleting them.
 
     A run stopped part-way (a timeout, a kill) leaves committed rows behind, among
-    them rows in tables whose foreign key to ``listeners`` has no ON DELETE CASCADE
+    them rows in tables whose foreign key has no ON DELETE CASCADE
     (``listener_topics``, ``jobs`` and others). The tables are read from the
-    catalog, so a table added later is covered too.
+    catalog, so a table added later is covered too. The walk is bounded on purpose:
+
+    1. rows in tables with a single-column foreign key to ``listeners`` whose
+       column is not 1 are deleted;
+    2. before the ``users`` rows go, the rows with a foreign key to those users
+       (``sessions``, ``signin_links``) go, for users of a leftover listener only;
+    3. the listeners go.
+
+    Foreign keys with ON DELETE CASCADE or SET NULL are left to the database. The
+    walk does not go further (not through raw_items, items or stories): those rows
+    can be shared with listener 1, and a leftover this does not cover raises, which
+    is better than deleting rows that are not a leftover listener's.
     """
-    referencing = connection.execute(
-        text("""
-            SELECT c.conrelid::regclass::text, a.attname
-            FROM pg_constraint c
-            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-            WHERE c.contype = 'f' AND c.confrelid = 'listeners'::regclass
-              AND c.confdeltype <> 'c' AND array_length(c.conkey, 1) = 1
-            ORDER BY 1, 2
-        """)
-    ).all()
-    for table, column in referencing:
+    for table, column in _fk_columns(connection, "listeners"):
+        if table == "users":
+            for child, child_column in _fk_columns(connection, "users"):
+                connection.execute(
+                    text(
+                        f'DELETE FROM {child} WHERE "{child_column}" IN '
+                        f'(SELECT id FROM users WHERE "{column}" <> 1)'
+                    )
+                )
         connection.execute(text(f'DELETE FROM {table} WHERE "{column}" <> 1'))
     connection.execute(text("DELETE FROM listeners WHERE id <> 1"))
+
+
+def _fk_columns(connection: Connection, referenced: str) -> list[tuple[str, str]]:
+    """(table, column) for each single-column foreign key to ``referenced`` that the
+    database does not handle itself (no ON DELETE CASCADE or SET NULL)."""
+    return [
+        (row[0], row[1])
+        for row in connection.execute(
+            text("""
+                SELECT c.conrelid::regclass::text, a.attname
+                FROM pg_constraint c
+                JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+                WHERE c.contype = 'f' AND c.confrelid = CAST(:t AS regclass)
+                  AND c.confdeltype NOT IN ('c', 'n') AND array_length(c.conkey, 1) = 1
+                ORDER BY 1, 2
+            """),
+            {"t": referenced},
+        )
+    ]
 
 
 @pytest.fixture

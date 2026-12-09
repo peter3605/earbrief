@@ -5,6 +5,13 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-69c has no board story (2026-12-09)
+
+EAR-69c bundles test-cleanup follow-ups from the EAR-69b and EAR-B34 reviews: the conftest cleanup
+now also reaches leftover users' sessions and sign-in links, the `committed` wipe uses it, and a
+stuck race test fails instead of hanging. It is done and committed. Please groom it if you want it
+tracked; it changes tests only.
+
 ### EAR-B30c has no board story (2026-12-09)
 
 EAR-B30b's review found the web why block (`_player.html`) prints "Backed by 1 independent source"

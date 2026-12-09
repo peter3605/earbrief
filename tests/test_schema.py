@@ -18,7 +18,7 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import Connection, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from conftest import NewSource, clear_other_listeners
 
@@ -349,3 +349,207 @@ def test_conn_cleanup_removes_listeners_that_have_referencing_rows(conn: Connect
     assert conn.execute(text(other.format("listeners", "id"))).scalar_one() == 0
     assert conn.execute(text(other.format("listener_topics", "listener_id"))).scalar_one() == 0
     assert conn.execute(text("SELECT count(*) FROM listeners WHERE id = 1")).scalar_one() == 1
+
+
+def test_conn_cleanup_removes_a_leftover_listener_whose_user_has_a_session_and_link(
+    conn: Connection,
+) -> None:
+    """A user row holds sessions and signin_links; the cleanup must clear them first."""
+    listener_id = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('leftover-user') RETURNING id")
+    ).scalar_one()
+    user_id = conn.execute(
+        text(
+            "INSERT INTO users (email, status, listener_id) "
+            "VALUES ('cleanup-probe@example.test', 'active', :l) RETURNING id"
+        ),
+        {"l": listener_id},
+    ).scalar_one()
+    conn.execute(
+        text("""
+            INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, last_seen_at)
+            VALUES ('\\x01', :u, 'web', now(), now() + interval '1 day', now())
+        """),
+        {"u": user_id},
+    )
+    conn.execute(
+        text("""
+            INSERT INTO signin_links (token_hash, user_id, purpose, expires_at)
+            VALUES ('\\x02', :u, 'signin', now() + interval '1 day')
+        """),
+        {"u": user_id},
+    )
+
+    clear_other_listeners(conn)
+
+    for table, column in (("listeners", "id"), ("users", "listener_id")):
+        sql = f"SELECT count(*) FROM {table} WHERE {column} <> 1"
+        assert conn.execute(text(sql)).scalar_one() == 0
+    for table in ("sessions", "signin_links"):
+        sql = f"SELECT count(*) FROM {table} WHERE user_id = :u"
+        assert conn.execute(text(sql), {"u": user_id}).scalar_one() == 0
+    assert conn.execute(text("SELECT count(*) FROM listeners WHERE id = 1")).scalar_one() == 1
+
+
+# ── EAR-69c tester probes: what the recursive cleanup must keep, and a cycle ──
+
+
+def _session_and_link(conn: Connection, user_id: int, tag: int) -> None:
+    conn.execute(
+        text("""
+            INSERT INTO sessions (token_hash, user_id, kind, created_at, expires_at, last_seen_at)
+            VALUES (:h, :u, 'web', now(), now() + interval '1 day', now())
+        """),
+        {"h": bytes([0xA0, tag]), "u": user_id},
+    )
+    conn.execute(
+        text("""
+            INSERT INTO signin_links (token_hash, user_id, purpose, expires_at)
+            VALUES (:h, :u, 'signin', now() + interval '1 day')
+        """),
+        {"h": bytes([0xB0, tag]), "u": user_id},
+    )
+
+
+def test_conn_cleanup_keeps_listener_1s_user_its_rows_and_unattached_users(
+    conn: Connection,
+) -> None:
+    conn.execute(
+        text("""
+            INSERT INTO users (email, status, listener_id)
+            VALUES ('probe-one@example.test', 'active', 1) ON CONFLICT (listener_id) DO NOTHING
+        """)
+    )
+    one = conn.execute(text("SELECT id FROM users WHERE listener_id = 1")).scalar_one()
+    waiting = conn.execute(
+        text(
+            "INSERT INTO users (email, status) VALUES ('probe-wait@example.test', 'waitlisted') "
+            "RETURNING id"
+        )
+    ).scalar_one()
+    leftover = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('leftover-2') RETURNING id")
+    ).scalar_one()
+    gone = conn.execute(
+        text(
+            "INSERT INTO users (email, status, listener_id) "
+            "VALUES ('probe-gone@example.test', 'active', :l) RETURNING id"
+        ),
+        {"l": leftover},
+    ).scalar_one()
+    for tag, user in enumerate((one, waiting, gone)):
+        _session_and_link(conn, user, tag)
+
+    clear_other_listeners(conn)
+
+    users = set(conn.execute(text("SELECT id FROM users")).scalars())
+    assert {one, waiting} <= users
+    assert gone not in users
+    for table in ("sessions", "signin_links"):
+        kept = set(conn.execute(text(f"SELECT user_id FROM {table}")).scalars())
+        assert {one, waiting} <= kept
+        assert gone not in kept
+    assert conn.execute(text("SELECT count(*) FROM listeners WHERE id = 1")).scalar_one() == 1
+
+
+def _probe_item(conn: Connection, source_id: int, ext: str, listener: int | None) -> int:
+    return conn.execute(
+        text("""
+            WITH r AS (
+                INSERT INTO raw_items (source_id, external_id, url, raw_title, content_hash,
+                                       listener_id)
+                VALUES (:s, :ext, 'https://example.invalid/a', 't', 'h', :l)
+                RETURNING id
+            )
+            INSERT INTO items (raw_item_id, title, summary, topics, entities, event_type,
+                               claim_type, importance, embedding, model_version)
+            SELECT r.id, 't', 's', ARRAY['x'], '[]', 'news', 'reported_fact', 3,
+                   (SELECT array_agg(0.0 ORDER BY g)::real[]::vector
+                    FROM generate_series(1, 1536) g), 'test'
+            FROM r
+            RETURNING id
+        """),
+        {"s": source_id, "ext": ext, "l": listener},
+    ).scalar_one()
+
+
+def test_conn_cleanup_never_deletes_listener_1s_rows_through_a_shared_story(
+    conn: Connection, new_source: NewSource
+) -> None:
+    """A story can hold a leftover listener's private item (its canonical one) and a public
+    item listener 1 heard. Clearing the leftover listener must not take listener 1's
+    candidate_outcomes or story_items with it: either it keeps them or it refuses."""
+    leftover = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('leftover-3') RETURNING id")
+    ).scalar_one()
+    source_id = new_source()
+    private = _probe_item(conn, source_id, "probe-private", leftover)
+    public = _probe_item(conn, source_id, "probe-public", None)
+    story = conn.execute(
+        text("""
+            INSERT INTO stories (canonical_item_id, first_seen_at, last_seen_at, max_trust,
+                                 embedding)
+            SELECT id, now(), now(), 0.9, embedding FROM items WHERE id = :i
+            RETURNING id
+        """),
+        {"i": private},
+    ).scalar_one()
+    for item in (private, public):
+        conn.execute(
+            text("INSERT INTO story_items (story_id, item_id) VALUES (:s, :i)"),
+            {"s": story, "i": item},
+        )
+    _insert_outcome(conn, story)
+
+    try:
+        with conn.begin_nested():
+            clear_other_listeners(conn)
+    except DBAPIError:
+        pass  # refusing is acceptable; deleting listener 1's rows is not
+
+    outcomes = "SELECT count(*) FROM candidate_outcomes WHERE listener_id = 1 AND story_id = :s"
+    assert conn.execute(text(outcomes), {"s": story}).scalar_one() == 1
+    members = "SELECT count(*) FROM story_items WHERE item_id = :i"
+    assert conn.execute(text(members), {"i": public}).scalar_one() == 1
+
+
+def test_conn_cleanup_ends_on_a_reference_cycle(conn: Connection) -> None:
+    """Tables that reference each other or themselves (rolled back with the test): the
+    cleanup refuses on a row it does not reach, and otherwise ends and clears the rest."""
+    conn.execute(
+        text("""
+            CREATE TABLE probe_cycle_a (id bigint PRIMARY KEY,
+                                        listener_id bigint REFERENCES listeners(id),
+                                        b_id bigint);
+            CREATE TABLE probe_cycle_b (id bigint PRIMARY KEY,
+                                        a_id bigint REFERENCES probe_cycle_a(id));
+            ALTER TABLE probe_cycle_a ADD FOREIGN KEY (b_id) REFERENCES probe_cycle_b(id);
+            CREATE TABLE probe_cycle_self (id bigint PRIMARY KEY,
+                                           listener_id bigint REFERENCES listeners(id),
+                                           parent bigint REFERENCES probe_cycle_self(id));
+        """)
+    )
+    leftover = conn.execute(
+        text("INSERT INTO listeners (name) VALUES ('leftover-4') RETURNING id")
+    ).scalar_one()
+    for sql in (
+        "INSERT INTO probe_cycle_a VALUES (1, :l, NULL), (2, 1, NULL)",
+        "INSERT INTO probe_cycle_b VALUES (10, 1), (20, 2)",
+        "INSERT INTO probe_cycle_self VALUES (1, :l, NULL), (2, 1, NULL)",
+    ):
+        conn.execute(text(sql), {"l": leftover})
+
+    # The cleanup walks no further than the listener-referencing tables, so a row of
+    # probe_cycle_b that references a leftover probe_cycle_a row makes it refuse.
+    with pytest.raises(IntegrityError, match="probe_cycle_b_a_id_fkey"), conn.begin_nested():
+        clear_other_listeners(conn)
+    assert conn.execute(text("SELECT count(*) FROM probe_cycle_b")).scalar_one() == 2
+
+    # With the blocker gone it ends (no recursion on the cycle or the self-reference)
+    # and removes only the leftover listener's rows.
+    conn.execute(text("DELETE FROM probe_cycle_b WHERE id = 10"))
+    clear_other_listeners(conn)
+
+    assert conn.execute(text("SELECT array_agg(id) FROM probe_cycle_a")).scalar_one() == [2]
+    assert conn.execute(text("SELECT array_agg(id) FROM probe_cycle_b")).scalar_one() == [20]
+    assert conn.execute(text("SELECT array_agg(id) FROM probe_cycle_self")).scalar_one() == [2]
