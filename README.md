@@ -955,7 +955,7 @@ uv run pytest tests/test_web.py
   player sends no play or skip events of its own.
   Each story chapter also has a "Sources and why" `<details>` (no script), shared with
   `/account`: the main reasons it was chosen in plain words, "Backed by N independent
-  sources", and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
+  sources" ("Backed by 1 source" for one, no line for none), and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
   URL that is not http or https is plain text). Outlets are the story's items this
   listener can see, so another listener's private newsletter never shows (EI-4); an
   episode made before the reasons were recorded says so. No raw scores are shown, and

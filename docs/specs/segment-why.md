@@ -85,7 +85,8 @@ Decision: `docs/decisions/0020-why-this-story.md`. Part **B30a**: server, API an
 - `_player.html`, used by `/listen/{id}` and `/account`: each story chapter gets a
   `<details><summary>Sources and why</summary>…</details>` holding:
   - the reasons as a list;
-  - "Backed by N independent sources" (use "1 source" for one);
+  - "Backed by N independent sources"; "Backed by 1 source" for one; no line at all for 0 (the
+    same words as the iOS `sourcesLine`; clarified for EAR-B30c);
   - the outlets as links with `rel="noopener noreferrer"`. An outlet with no URL is plain text.
   - When nothing is recorded, "The reasons weren't recorded for this episode."
 - Feed and item text is escaped by Jinja autoescape; no `|safe`.

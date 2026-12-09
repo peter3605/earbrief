@@ -96,7 +96,7 @@ commit and merge that branch.
 ## Now
 
 2026-12-09, sixth run, resumed after Peter restarted Docker. Done: EAR-B26d (9d45ee1), EAR-B30b
-(see Log). Added EAR-B30c (web wording drift). EAR-B34, EAR-B35 done. In progress: EAR-B30c. EAR-69b still blocked (could be
+(see Log). Added EAR-B30c (web wording drift). EAR-B34, EAR-B35, EAR-B30c done. EAR-69b still blocked (could be
 resumed on a quiet machine: stash 590ba47).
 
 ## Log
@@ -233,3 +233,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-B30b done (resumed after the Docker restart): tester 5/5 shards `== all checks passed`, ios-test 239 `== ios checks passed`; the ffmpeg error did not recur (environment). Tester added TesterB30bTests.swift. Review PASS. Notes: empty "Why it was picked" header when recorded with no reasons; a malformed `why` fails the whole episode decode (spec only asks null/missing leniency). Plan change: added EAR-B30c, since the web template prints "Backed by 1 independent source" and a 0-count line, against the spec.
 - 2026-12-09 EAR-B34 done: accounts.apple_signin, where the lock waiter that finds its own sub signs in and a `users_apple_sub_key` unique violation is caught in a savepoint before step 1 repeats (api.md step 4); apple key-fetch warning naming only the exception type or HTTP status; jobs timeout branch guards the spend record and still settles failed/timeout. Tester 5/5 shards green, added tests/test_b34_probes.py. Review PASS. Follow-up (nit, fold into the next task touching these files): the "Covers:" docstrings in tests/test_api.py and tests/test_apple.py do not list the new tests; and `_blocked_signin` should pg_terminate_backend its connection on timeout.
 - 2026-12-09 EAR-B35 done: `--serious` is #b06f00 in both modes (about 4.1:1 on bg and surface; OKLab 0.138 and 44° from missed red); chart hover draws a 1.5px `var(--muted)` outline on bars and all status cells, with no fade (`--muted` keeps the existing token-allowlist test unchanged). Tester added two tests; all five new tests fail on the old stylesheet. Narrowed run `== all checks passed`. Review PASS. After merge: axe re-run in after-merge.md.
+- 2026-12-09 EAR-B30c done: the web sources line reads "Backed by N independent sources", "Backed by 1 source" for one, and no line for 0 (the spec's web bullet was clarified to match the iOS `sourcesLine`). The implementer's first pass narrowed an assertion to "Backed by "; it now checks the exact line per chapter count, which is stricter than before. Narrowed run `== all checks passed`. Tester and review PASS. No board story (a Needs Peter entry asks Peter to groom it).
