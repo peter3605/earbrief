@@ -142,9 +142,15 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09: the sixth run has ended. Every task is done or blocked (EAR-44 only). See Summary.
+2026-12-09, seventh run started. Plan: Phase D (EAR-B33, EAR-64, EAR-53p, EAR-67p; EAR-47 blocked, no
+snapshot). origin/main has 3fc3915 "Public launch, merge 1 of 4" (a merge commit of prefix da25c5c,
+no content beyond it); not merged into loop/public, per Peter. CI green on ca0d9a0.
+EAR-B33 blocked (needs a second record-replies run; stash 21e571d). Current task: EAR-64.
 
 ## Log
+
+- 2026-12-09 seventh run: started. Added Phase D to PLAN.md. var/snapshots/ absent: EAR-44 stays blocked, EAR-47 marked blocked (left as it is, per Peter).
+- EAR-B33 blocked: built and its tests pass, but the one allowed recording drew a tech-and-politics script keeping 3 of 6 stories (replay min 4). Live script-model variance, not the judge change. Stash 21e571d; Needs Peter asks for a second recording.
 
 - 2026-11-30: run started. origin/main has nothing loop/public lacks. No PR yet. var/snapshots/ absent (EAR-44 will block).
 - EAR-37 done: notes open with feedback + player links using the request's token. Fix round 1: README test command only (reviewer had passed). DESIGN §8 example puts the feedback link last; fix in EAR-45.

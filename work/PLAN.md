@@ -68,6 +68,23 @@ EAR-B26d, EAR-B30b, EAR-B34, EAR-B35.
   and also treats 401 that way.
 - **Build governor:** a capacity refusal now ends the run cleanly (CLAUDE.md rule 11). No waiting.
 
+**Seventh run (Peter, 2026-12-09).** A short run. Peter is merging prefixes of `loop/public` into
+`main` while it runs: never rebase, merge or reset; keep adding commits and pushing. Order:
+1. **EAR-B33**: tell the judge that code speaks the section labels. A prompt change: re-record the
+   replies with `scripts/record-replies.sh` once.
+2. **EAR-64**, staging: build what lives in this repo (the deploy workflow and box scripts that
+   deploy to staging, run one fake-provider morning there, and promote only if it publishes). All
+   AWS and apps-infra work goes as a patch with exact commands in
+   `docs/checklists/apps-infra/EAR-64.md`. Read `~/Repos/apps-infra` but never change it. The story
+   goes In Review, noting that the infra part is Peter's.
+3. **EAR-53 prep**, doc-only, the orchestrator writes it: `docs/checklists/apps-infra/EAR-53.md`,
+   SES for earbrief.peterho.dev (domain identity, DKIM records for Cloudflare, SMTP user and its SSM
+   parameters, SMTP_HOST/SMTP_PORT/MAIL_FROM in `box/docker-compose.box.yml`, and a draft of the
+   production-access request). The board story stays as it is.
+4. **EAR-67 prep**, doc-only, the orchestrator writes it: `docs/checklists/launch.md`, launch day in
+   order. The board story stays as it is.
+5. **EAR-44 and EAR-47** only if a pg_dump is in `var/snapshots/`; otherwise leave them.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -146,6 +163,16 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B29c | Bring DESIGN §9 and G2 in line with app listening signals | EAR-B29 | done |
 | EAR-B34 | Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch | EAR-B26c, EAR-59b | done |
 | EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | done |
+
+## Phase D: seventh run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B33 | Tell the judge that code speaks the section labels | | blocked |
+| EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | todo |
+| EAR-53p | EAR-53 prep (doc-only): the SES setup checklist for earbrief.peterho.dev | | todo |
+| EAR-67p | EAR-67 prep (doc-only): the launch-day checklist | EAR-53p | todo |
+| EAR-47 | Measure real limits (only with a snapshot in var/snapshots/): none on 2026-12-09, left as it is | | blocked |
 
 ## Notes
 

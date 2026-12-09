@@ -339,3 +339,19 @@ Board: https://www.notion.so/42e074d920fe816f824bd77a67e9fc03 · Estimate XS · 
 **Done when:** The publishing chart's 'late' colour is an amber (about #b06f00) that keeps 3:1 against the background in light and dark mode and is clearly apart from 'missed' red; hovering a bar draws an outline instead of lowering opacity; the axe run stays clean; scripts/test.sh passes.
 
 **Notes and traps:** From EAR-57b.
+
+## EAR-B33: Tell the judge that code speaks the section labels
+
+Board: https://www.notion.so/42a074d920fe810c86c4df6c66118a03 · Estimate XS · Seq 95 (added 2026-12-09)
+
+**Done when:** The judge prompt in src/earbrief/judge.py says the section labels ('In sports: ') are spoken by code and are the transitions, so the model is not marked down for not writing its own; script-regression replies are re-recorded; scripts/test.sh passes.
+
+**Notes and traps:** Since EAR-43, code speaks each section label and the script model is told not to write transitions, but the judge's rubric still scores transitions and never sees the labels. Replayed scores still clear 3.5, so this matters only if live transitions scores or low-score rewrites rise. A prompt change: re-record replies with scripts/record-replies.sh.
+
+## EAR-64: Add a staging environment and run a fake-provider morning before each production deploy
+
+Board: https://www.notion.so/429074d920fe819f92f4d32e1968868a · Estimate M · Seq 84 (added 2026-12-09)
+
+**Done when:** A merge to main deploys first to a staging stack (same image, a separate earbrief_staging database on the shared RDS instance, fake LLM and TTS providers), runs one morning end to end there, and promotes to production only if that run publishes; a failed staging run leaves production untouched and sends an ntfy alert; docs/shared-box.md covers it.
+
+**Notes and traps:** Today a merge goes straight to the production box. Once other people's mornings depend on it, a bad deploy at night means an empty feed for everyone at 6am. An agent writes the apps-infra and workflow changes and the exact commands; Peter applies them as apps-admin. Keep cost near zero: fake providers, and the staging web container only runs during the check.

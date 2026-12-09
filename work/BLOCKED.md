@@ -5,6 +5,35 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B33: may the loop re-record replies a second time? (2026-12-09)
+
+The change is built and its own tests pass: the judge now sees each segment's spoken label
+(`"section": "In sports"`), and the "transitions" line says code speaks the labels and they are the
+transitions. The one allowed `scripts/record-replies.sh` run re-recorded all three fixtures (about
+4 cents for tech-and-politics). Its new tech-and-politics script draw kept 3 of 6 stories after the
+grounding retries, under the replay test's minimum of 4, so `test_every_aired_segment_is_grounded`
+fails. The three script calls all come before the judge, and the script prompt is unchanged, so
+this is live script-model variance, not the new rubric. (The new judge reply scores transitions 4,
+up from 3, and its notes mention the labels.) The loop's rule is one recording per task, so I did not
+allow a second.
+
+Question: may the loop run `scripts/record-replies.sh` once more for EAR-B33 (a few cents)? If yes,
+apply stash `21e571d` ("EAR-B33 blocked"), re-record, run the three test files, then tester and
+reviewer. Also worth knowing: a 3-of-6 draw can happen live too, and the minimum of 4 is a replay
+check only.
+
+### Seventh run: a guard refused a jq read of a saved Notion result (2026-12-09)
+
+The board's road-view query was too large to return inline, so the tool saved it under
+`~/.claude/projects/.../tool-results/`. My `jq` read of that file was refused. Under rule 11 I did not
+retry it; I fetched the EAR-B33 and EAR-64 story pages directly instead. Nothing was lost. If you
+want the orchestrator to be able to read saved tool results, allow reads of that folder.
+
+### EAR-47 left as it is: no snapshot (2026-12-09)
+
+`var/snapshots/` still does not exist in the loop worktree, so EAR-44 and EAR-47 were not started.
+EAR-47 is `blocked` in `PLAN.md` for that reason only; its board story is unchanged.
+
 ### EAR-69c has no board story (2026-12-09)
 
 EAR-69c bundles test-cleanup follow-ups from the EAR-69b and EAR-B34 reviews: the conftest cleanup
