@@ -202,6 +202,10 @@ recording changes the weights, so restore `tests/durations.json` between shards,
 split differently and files can be missed). `scripts/test.sh` with no arguments or with pytest
 arguments works as before, and CI runs the whole suite unsharded.
 
+Every `scripts/*.sh` and `box/deploy-box.sh` is shellchecked by `tests/test_shell_scripts.py`, one case
+per file, found by glob so a new script is covered with no edit. Locally the cases skip if
+`shellcheck` is not installed; with `CI` set (as `scripts/test.sh` does) a missing shellcheck fails.
+
 ### The database
 
 Postgres with pgvector, in Docker. It publishes on **5433**, not 5432, to stay

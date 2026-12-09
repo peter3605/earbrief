@@ -14,6 +14,7 @@ if [ ! -f .env ]; then
   exit 2
 fi
 set -a
+# .env is created per machine and is not in the repo, so shellcheck cannot follow it
 # shellcheck disable=SC1091
 . ./.env
 set +a

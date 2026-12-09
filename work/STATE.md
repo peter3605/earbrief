@@ -201,10 +201,15 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09: eighth run finished; see Summary.
+2026-12-09, ninth run: EAR-B36 done; EAR-44 next. Snapshot `earbrief_snapshot` present (alembic 0029, 6,619
+raw items, 10 pipeline_runs, 2026-11-30 to 12-09, one listener). EAR-44 goes ahead; EAR-47 will
+report what the snapshot supports and block on the second-listener gap, as the plan says.
+`origin/main` has 3fc3915 and a36636c (merges 1 and 2) and 5894444 (LC-32, `.claude/launch-control.json`
+views) that `loop/public` lacks; no task this run touches those files. Not merged, per the rules.
 
 ## Log
 
+- 2026-12-09 ninth run: EAR-B36 done: tests/test_shell_scripts.py shellchecks every scripts/*.sh and box/deploy-box.sh (globbed); old record-replies-only test removed. Tester PASS (59 passed, narrowed), reviewer PASS; one small fix round (SC1091 reason comment, path ids) checked by me.
 - 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.
 
 - 2026-12-09: EAR-64 CI round: shellcheck SC2015 in step 0b (CI's shellcheck is newer than local 0.12.0); fixed with if blocks, tests unedited.

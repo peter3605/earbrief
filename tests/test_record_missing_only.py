@@ -4,16 +4,12 @@ Covers:
 - MissingOnlyLLMClient: replays recorded replies, records only calls with no reply.
 - Loading base calls and keying prompts by hash.
 - The recorder_for wiring of the mode.
-- scripts/record-replies.sh passing shellcheck (skipped locally if absent, fails in CI).
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
-import os
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -191,14 +187,3 @@ def test_a_replayed_entry_is_not_aliased_to_the_base() -> None:
     run(client, a)
     client.calls[0]["text"] = "mutated"
     assert base[0]["text"] == "ra"
-
-
-def test_record_replies_script_passes_shellcheck() -> None:
-    tool = shutil.which("shellcheck")
-    if tool is None:
-        if os.environ.get("CI"):
-            pytest.fail("CI must lint record-replies.sh; shellcheck is missing")
-        pytest.skip("shellcheck is not installed")
-    script = Path(__file__).resolve().parents[1] / "scripts" / "record-replies.sh"
-    result = subprocess.run([tool, str(script)], capture_output=True, text=True, check=False)
-    assert result.returncode == 0, result.stdout + result.stderr
