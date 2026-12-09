@@ -5,6 +5,21 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### The sixth run stopped: the Docker daemon went down during EAR-B30b (2026-12-09)
+
+- During EAR-B30b's full local run, shard 5/5 got 153 database connection errors, then "Cannot
+  connect to the Docker daemon" twice. At 00:59 Docker Desktop's app was running but its daemon
+  did not answer (`docker info` fails). Rule 11 says stop, so the run ended. **Please restart
+  Docker Desktop, then restart the run.**
+- In the same run, shard 4/5 had one error:
+  `test_waitlist.py::test_no_log_line_holds_an_email_token_or_hash_through_join_invite_and_activation`
+  said "CI must test real audio; missing ['ffmpeg', 'ffprobe']". Both are in /opt/homebrew/bin,
+  and shard 4/5 passed twice earlier tonight (EAR-B26d), so the test process probably lost
+  Homebrew from its PATH. Worth a look if it comes back after the Docker restart.
+- EAR-B30b is built and `scripts/ios-test.sh` passes. Its change is uncommitted in the
+  `earbrief-loop` worktree, which this session left as it was (no stash). Resume: run shards
+  4/5 and 5/5, then the tester and the reviewer. The change touches no Python.
+
 ### EAR-69b: a guard refused a direct pytest call; the machine is heavily loaded (2026-12-06)
 
 - The EAR-69b implementer's direct `pytest` call (collecting node ids for the lossless-split proof)

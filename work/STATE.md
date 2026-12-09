@@ -97,7 +97,13 @@ commit and merge that branch.
 
 2026-12-08, sixth run (Peter: "continue"). origin/main has nothing new; CI green on the last push.
 Load average was ~110 at start (no simulator hog left; testmanagerd gone). EAR-69b stays blocked.
-EAR-B26d done (see Log). Next: B30b, then B34, B35.
+EAR-B26d done (9d45ee1, CI green). **Run stopped 2026-12-09 ~01:00: the Docker daemon went down**
+(BLOCKED.md, top). In progress: EAR-B30b, implemented, `scripts/ios-test.sh` passed, impl report
+says BLOCKED only on the environment. Shards 1-3 passed, 4 had an ffmpeg PATH error, and 5 could
+not reach the database. **Resume:** with Docker up, check `git status` (the B30b change is
+uncommitted in the worktree). Spawn the tester on work/tasks/EAR-B30b.md (it runs all shards and
+ios-test), then the reviewer, then commit. Then B34, B35. EAR-69b is still blocked; the machine was
+quiet tonight (load ~5) apart from the start, so it could be resumed (stash 590ba47).
 
 ## Log
 
@@ -229,3 +235,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-06 EAR-B29c done (doc-only, orchestrator wrote it): DESIGN G2, the follow_up_bonus line and sentence, the §9 signal table (two app rows, thumb wins), and the profile update block, all per 0019. Review PASS. Needs Peter: other stale thumbs-only passages (bandit reward ~556 and six more), with proposed wording in BLOCKED.md.
 - 2026-12-06 Plan change: EAR-69b moved ahead of EAR-B26d (it has no dependents; every later task needs a full local run that fits under the cap). Decision 0021 `## Changes`, brief work/tasks/EAR-69b.md. No board story: a Needs Peter entry asks Peter to groom it.
 - 2026-12-09 EAR-B26d done: `api_user` answers 401 `unauthenticated` + `WWW-Authenticate: Bearer` (new code, distinct from `invalid_token`; spec api.md, ios-app.md, decision 0016 Changes). iOS: APIClient clears the token and fires one hook on 401 `unauthenticated` from any bearer call; AuthModel signs out. Fix round 1: linkApple/deleteAccount showed "Something went wrong" on the sign-in screen; fixed. Tester added tests/test_api_b26d_probes.py. All 5 shards `== all checks passed` (load ~5 by then), ios `== ios checks passed`. Review PASS. Notes for EAR-B34's brief: `tokens.clear()` clears the token held now, not the one the failed call sent (race after a fresh sign-in); AuthModel's new catches rely on the client hook having run `onSessionEnd`.
+- 2026-12-09 EAR-B30b implemented (spec segment-why.md "B30b: iOS"; decision 0020 Changes: an info button, because a row tap jumps to the chapter). ios-test `== ios checks passed`. Shards 1-3/5 `== all checks passed`. 4/5: one ffmpeg-PATH error (env). 5/5: Docker daemon down. The run stopped (rule 11).
