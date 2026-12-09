@@ -1167,6 +1167,27 @@ async def test_an_unexpected_error_still_fails_the_job_when_the_accounting_fails
     assert job_row(engine, listener) == ("failed", "error", DAY)
 
 
+async def test_a_timeout_still_fails_the_job_at_once_when_the_accounting_fails(
+    engine: Engine,
+    committed: None,
+    config: PipelineConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await morning_with_stories(engine, config, monkeypatch)
+    listener, _ = start_listener(engine, "late")
+    ticks = iter([0.0] + [10_000.0] * 1000)
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OSError("database gone")
+
+    monkeypatch.setattr(jobs, "_account_for_failed_run", broken)
+    with caplog.at_level(logging.DEBUG):
+        assert await run_next(engine, config, deadline_s=900.0, monotonic=lambda: next(ticks)) == 0
+    assert job_row(engine, listener) == ("failed", "timeout", DAY)
+    assert "job spend not recorded: OSError" in caplog.text
+
+
 async def test_a_real_accounts_job_names_it_only_by_its_listener_label_everywhere(
     engine: Engine,
     committed: None,

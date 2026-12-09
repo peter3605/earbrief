@@ -12,10 +12,12 @@ listener isolation (EI-4); logs (EI-8); and the OpenAPI schema and its committed
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
 import logging
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -853,3 +855,143 @@ def test_write_schema_rewrites_the_copy(tmp_path: Path, monkeypatch: pytest.Monk
 def test_apple_keys_are_built_at_start_without_fetching(tmp_path: Path) -> None:
     app = create_app(make_config(tmp_path, FakeMailer(), apple_bundle_id=AUD))
     assert isinstance(app.state.apple_keys, AppleKeys)
+
+
+# ── EAR-B34: two first sign-ins at once ─────────────────────────────────────
+
+RACE_EMAILS = ("race-a@example.test", "race-b@example.test")
+
+
+@pytest.fixture
+def committed_users(engine: Engine) -> Iterator[None]:
+    """The race tests commit on real connections, so they clean up after themselves."""
+
+    def wipe() -> None:
+        with engine.begin() as tx:
+            listener_ids = [
+                r[0]
+                for r in tx.execute(
+                    text(
+                        "SELECT listener_id FROM users "
+                        "WHERE email = ANY(:e) AND listener_id IS NOT NULL"
+                    ),
+                    {"e": list(RACE_EMAILS)},
+                )
+            ]
+            tx.execute(text("DELETE FROM users WHERE email = ANY(:e)"), {"e": list(RACE_EMAILS)})
+            tx.execute(text("DELETE FROM profile WHERE listener_id = ANY(:l)"), {"l": listener_ids})
+            tx.execute(text("DELETE FROM listeners WHERE id = ANY(:l)"), {"l": listener_ids})
+
+    wipe()
+    yield
+    wipe()
+
+
+def _wait_until_blocked(engine: Engine, pid: int) -> None:
+    """Return once backend ``pid`` waits on a lock held by another transaction.
+
+    A condition, not a sleep used as the race: the caller goes on only when Postgres says so.
+    """
+    deadline = time.monotonic() + 20
+    with engine.connect() as watcher:
+        while time.monotonic() < deadline:
+            waiting = watcher.execute(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :p"), {"p": pid}
+            ).scalar()
+            if waiting == "Lock":
+                return
+            time.sleep(0.01)
+    raise AssertionError("the second sign-in never blocked")
+
+
+def _blocked_signin(
+    engine: Engine, who: AppleIdentity
+) -> tuple[Connection, int, concurrent.futures.Future[int]]:
+    """Start ``apple_signin`` on its own connection; return it once it is blocked on a lock."""
+    other = engine.connect()
+    pid = other.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    other.commit()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(accounts.apple_signin, other, who, now=NOW)
+    pool.shutdown(wait=False)
+    _wait_until_blocked(engine, pid)
+    return other, pid, future
+
+
+def test_two_first_sign_ins_for_one_invited_user_both_sign_in_as_them(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        uid = make_user(tx, RACE_EMAILS[0], status="invited")
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    first = engine.connect()
+    second = None
+    try:
+        assert accounts.apple_signin(first, who, now=NOW) == uid  # holds the row lock
+        second, _, future = _blocked_signin(engine, who)
+        first.commit()
+        assert future.result(timeout=20) == uid
+        second.commit()
+    finally:
+        first.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        row = user_row(check, uid)
+        listeners_made = check.execute(
+            text("SELECT count(*) FROM users WHERE id = :u AND listener_id IS NOT NULL"), {"u": uid}
+        ).scalar_one()
+    assert (row.status, row.apple_sub) == ("active", "race-sub")
+    assert listeners_made == 1
+
+
+def test_a_sub_taken_between_the_checks_and_the_write_signs_in_as_its_holder(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        wanted = make_user(tx, RACE_EMAILS[0])
+        holder = make_user(tx, RACE_EMAILS[1])
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    taker = engine.connect()
+    second = None
+    try:
+        taker.execute(text("UPDATE users SET apple_sub = 'race-sub' WHERE id = :u"), {"u": holder})
+        second, _, future = _blocked_signin(engine, who)  # blocked on the unique index
+        taker.commit()
+        assert future.result(timeout=20) == holder
+        assert second.execute(text("SELECT 1")).scalar_one() == 1  # the transaction survived
+        second.commit()
+    finally:
+        taker.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        assert user_row(check, wanted).apple_sub is None
+        assert user_row(check, holder).apple_sub == "race-sub"
+
+
+def test_a_unique_violation_whose_holder_cannot_sign_in_is_not_invited(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        wanted = make_user(tx, RACE_EMAILS[0])
+        holder = make_user(tx, RACE_EMAILS[1])
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    taker = engine.connect()
+    second = None
+    try:
+        taker.execute(
+            text("UPDATE users SET apple_sub = 'race-sub', status = 'waitlisted' WHERE id = :u"),
+            {"u": holder},
+        )
+        second, _, future = _blocked_signin(engine, who)
+        taker.commit()
+        with pytest.raises(accounts.NotInvited):
+            future.result(timeout=20)
+        assert second.execute(text("SELECT 1")).scalar_one() == 1
+    finally:
+        taker.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        assert user_row(check, wanted).apple_sub is None

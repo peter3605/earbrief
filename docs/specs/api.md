@@ -84,6 +84,12 @@ episodes, ratings, feed link), B26c (onboarding).
      `active` or `invited`: if that user has a different `apple_sub` → `AppleConflict`; otherwise set
      `apple_sub`, activate if invited, return it.
   3. Else → `NotInvited`. Nothing is written.
+  4. **Two first sign-ins at once (EAR-B34).** When two requests for the same user race through
+     step 2, both sign in as that user. The one that waits on the row lock finds `apple_sub`
+     already equal to its own `sub`, which is not a conflict and not `NotInvited`. A unique
+     violation on `users.apple_sub` from the UPDATE is caught in a savepoint. After it, the user
+     holding that `sub` is looked up again, as in step 1. A real conflict (another user holds the
+     `sub`) still ends as `AppleConflict` or `NotInvited`, as today.
 - `link_apple(conn, user_id, identity) -> None`: set `apple_sub` on this user. Raises
   `AppleConflict` if another user holds that `sub`, or this user already holds a different one.
   Linking the same `sub` again is a no-op. The identity's email is not stored.

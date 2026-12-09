@@ -96,7 +96,7 @@ commit and merge that branch.
 ## Now
 
 2026-12-09, sixth run, resumed after Peter restarted Docker. Done: EAR-B26d (9d45ee1), EAR-B30b
-(see Log). Added EAR-B30c (web wording drift). Next: B34, B35, B30c. EAR-69b still blocked (could be
+(see Log). Added EAR-B30c (web wording drift). EAR-B34 done. In progress: EAR-B35. Then B30c. EAR-69b still blocked (could be
 resumed on a quiet machine: stash 590ba47).
 
 ## Log
@@ -231,3 +231,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-B26d done: `api_user` answers 401 `unauthenticated` + `WWW-Authenticate: Bearer` (new code, distinct from `invalid_token`; spec api.md, ios-app.md, decision 0016 Changes). iOS: APIClient clears the token and fires one hook on 401 `unauthenticated` from any bearer call; AuthModel signs out. Fix round 1: linkApple/deleteAccount showed "Something went wrong" on the sign-in screen; fixed. Tester added tests/test_api_b26d_probes.py. All 5 shards `== all checks passed` (load ~5 by then), ios `== ios checks passed`. Review PASS. Notes for EAR-B34's brief: `tokens.clear()` clears the token held now, not the one the failed call sent (race after a fresh sign-in); AuthModel's new catches rely on the client hook having run `onSessionEnd`.
 - 2026-12-09 EAR-B30b implemented (spec segment-why.md "B30b: iOS"; decision 0020 Changes: an info button, because a row tap jumps to the chapter). ios-test `== ios checks passed`. Shards 1-3/5 `== all checks passed`. 4/5: one ffmpeg-PATH error (env). 5/5: Docker daemon down. The run stopped (rule 11).
 - 2026-12-09 EAR-B30b done (resumed after the Docker restart): tester 5/5 shards `== all checks passed`, ios-test 239 `== ios checks passed`; the ffmpeg error did not recur (environment). Tester added TesterB30bTests.swift. Review PASS. Notes: empty "Why it was picked" header when recorded with no reasons; a malformed `why` fails the whole episode decode (spec only asks null/missing leniency). Plan change: added EAR-B30c, since the web template prints "Backed by 1 independent source" and a 0-count line, against the spec.
+- 2026-12-09 EAR-B34 done: accounts.apple_signin, where the lock waiter that finds its own sub signs in and a `users_apple_sub_key` unique violation is caught in a savepoint before step 1 repeats (api.md step 4); apple key-fetch warning naming only the exception type or HTTP status; jobs timeout branch guards the spend record and still settles failed/timeout. Tester 5/5 shards green, added tests/test_b34_probes.py. Review PASS. Follow-up (nit, fold into the next task touching these files): the "Covers:" docstrings in tests/test_api.py and tests/test_apple.py do not list the new tests; and `_blocked_signin` should pg_terminate_backend its connection on timeout.
