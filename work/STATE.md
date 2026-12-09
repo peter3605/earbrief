@@ -5,6 +5,53 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Fifth and sixth runs, finished 2026-12-09.** Every task in `PLAN.md` is `done` or `blocked`.
+Everything is on `loop/public` in draft PR #60. Nothing is merged.
+
+**Done (In Review on the board; "no story" = not on the board, see Needs Peter):**
+- Fifth run:
+  - EAR-69: test shards (5c78348).
+  - EAR-68: DC traffic and weather only for the primary listener and those who picked it (8b75d77).
+  - EAR-B28 part 2: the iOS player (0f461f7).
+  - EAR-B29b: chart counts every signal (dd7c170).
+  - EAR-B29c: DESIGN §9 and G2 (079998c).
+- Sixth run:
+  - EAR-B26d: 401 `unauthenticated` for a bad bearer on /api/v1, and the app signs out on it
+    (9d45ee1).
+  - EAR-B30 part 2: the iOS "Sources and why" sheet (2d50056).
+  - EAR-B34: concurrent first Apple sign-in, key-fetch logging, the job timeout branch (b71f0fe).
+  - EAR-B35: amber "late" and a hover outline on the publishing chart (0076e60).
+  - EAR-B30c, no story: web wording "Backed by 1 source" (bcc4b10).
+  - EAR-69b, no story: nine shards with 2x headroom, each 106-184 s at load 2-7 (6cade10). CLAUDE.md
+    rule 14 now says 9.
+  - EAR-69c, no story: test cleanup can no longer be broken by a stopped run's leftovers (439ddb3).
+
+**Blocked:** only EAR-44, which still needs a production snapshot.
+
+**Needs Peter (new, at the top of `work/BLOCKED.md`):**
+- Groom EAR-B30c, EAR-69b and EAR-69c onto the board, or leave them as loop follow-ups.
+- The Docker stop on 2026-12-09 is resolved.
+- Older entries are unchanged, among them the DESIGN thumbs-only passages (EAR-B29c) and §18.1/§18.8
+  (EAR-B32).
+
+**CI:** green through 6cade10, which contains everything except EAR-69c. The runs for b71f0fe and
+0076e60 were cancelled by later pushes; bcc4b10, which contains both, passed. The run for 439ddb3
+(EAR-69c, tests only) and for this summary commit was still going when the run ended. Check it
+before merging.
+
+**After merge:** `docs/checklists/after-merge.md`. New items:
+- B30b: check the "Sources and why" sheet on a device;
+- B35: re-run axe on `/admin/metrics` in light and dark mode.
+
+**Merging in pieces:** the pieces (a) to (g) listed below still stand. No migration was added after
+a652676. Then:
+- (h) `079998c`: the fifth run (shards, EAR-68, the iOS player, B29b, B29c).
+- (i) `439ddb3`: the sixth run. The API's 401 change (B26d) and the app's sign-out on it ship
+  together here. An app build from before B26d still treats a dead session as an error, which is
+  harmless.
+
+### Fourth run's summary
+
 **Fourth run, finished 2026-12-05.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
 `loop/public` in draft PR #60. Nothing is merged.
 
@@ -95,9 +142,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, sixth run, resumed after Peter restarted Docker. Done: EAR-B26d (9d45ee1), EAR-B30b
-(see Log). Added EAR-B30c (web wording drift). EAR-B34, EAR-B35, EAR-B30c done. EAR-69b still blocked (could be
-resumed on a quiet machine: stash 590ba47).
+2026-12-09: the sixth run has ended. Every task is done or blocked (EAR-44 only). See Summary.
 
 ## Log
 
