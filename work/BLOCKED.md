@@ -5,6 +5,26 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-69b: a guard refused a direct pytest call; the machine is heavily loaded (2026-12-06)
+
+- The EAR-69b implementer's direct `pytest` call (collecting node ids for the lossless-split proof)
+  was refused by the auto-mode classifier. It used only `scripts/test.sh` afterwards, which is the
+  allowed tool. Logged under rule 11. The node-name proof was still made (2440 vs 2440).
+- It also started and stopped two background runs, against rule 13. It was told not to.
+- Load average on this machine was 10-16 during the run (other sessions), so shard wall times were
+  about 2x the recordings. EAR-69b now targets 240 s recorded per shard. If loads like this persist,
+  full local runs will keep hitting the 10-minute cap.
+- EAR-69b has no board story. Please groom it if you want it tracked.
+- The EAR-69b tester ran `pytest` directly once (against rule 5). Its `psql` cleanup of the loop
+  database got "no verdict" from the guard twice and did not run, so it stopped (rule 11). Fix
+  round 1 then made the cleanup unnecessary (conftest fix, see "Blocked tasks").
+- **The fifth run ended early on machine load (2026-12-06).** Since EAR-69 landed, rule 14 requires
+  a full sharded local run for every task, and B30b needs `scripts/ios-test.sh`. The load average
+  stayed at 30-170 from other sessions: an iOS 26.5 simulator `testmanagerd` at ~300% CPU for 11+
+  hours, plus a StepStool app in the simulator. Shards hit the 600 s cap. Rule 13 allows no waiting,
+  so the run stopped with EAR-B26d, EAR-B30b, EAR-B34 and EAR-B35 still `todo`. Please stop that
+  simulator, then restart the run.
+
 ### EAR-B29c: more DESIGN text describes thumbs-only learning (2026-12-06)
 
 EAR-B29c applied your approved wording (§9 signal table, profile update, follow_up_bonus, G2). The
@@ -343,7 +363,24 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
 
 ## Blocked tasks
 
-- **EAR-B29b** (2026-12-05), the seed-versus-learned chart counts signals, primary listener only.
+- **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board.
+  - Why it is blocked: the machine is too loaded to prove "every shard passes under 10 minutes".
+    Other sessions held the load average at 40-170 (an iOS simulator's `testmanagerd` at ~300% CPU
+    for 11+ hours). Round 1's nine shards all passed in 298-507 s at load 8-11. The tester's shards
+    1-4 and fix round 1's shards 1-2 hit the 600 s cap, with load at 40-178.
+  - What is done and checked: the splits of test_jobs.py and test_delivery_tick_probes.py are
+    lossless (59=59 and 27=27 tests, every def identical by AST). `DEFAULT_SHARDS=9` with the
+    shard 1 head start. Fix round 1 makes the conftest `conn` fixture clear every non-cascading FK
+    row before deleting listeners. A stopped run had left listener_topics rows that made the next
+    shard fail with 219 errors. A new test in test_schema.py covers this and passes.
+  - Stash: `EAR-69b blocked`, SHA `590ba4769e6094bf1680ce00c8cfe7aeeadeb4b0`. It holds the code,
+    the brief, the reports and the CLAUDE.md rule 14 change ("now 9").
+  - Resume, on a quiet machine (load under ~15):
+    1. `git stash apply 590ba47`.
+    2. The tester runs `scripts/test.sh --shard 1/9` ... `9/9`, then the reviewer.
+    3. Commit as `EAR-69b: ...`.
+
+- **EAR-B29b** (2026-12-05), the seed-versus-learned chart counts signals, primary listener only. **Resolved 2026-12-06: committed as dd7c170; stash dropped.**
   - Why it is blocked: a guard refused the lint fix (see "Needs Peter").
   - Stash: `EAR-B29b blocked`, SHA `09c8c3cb03a93f3ffd1c2e0185ec73fdf5a1fc3b`. It holds the brief
     (`work/tasks/EAR-B29b.md`), the spec section and decision note (app-signals.md "Seed versus
