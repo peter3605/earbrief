@@ -10,6 +10,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-38: confirm the proposed trust score (0.80, outlet class default) for the new sports outlet(s) in `config/sources.yaml`.
 - [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
+- [ ] Migration 0023 (`listeners.started_at`): when it first deploys, existing listeners, the primary included, get `started_at` = the deploy time. Merge any piece that contains 0023 outside 05:00–07:00 ET, and ideally before that day's morning run. Otherwise that day's missed-episode check skips the primary as a listener who joined after the run. Publishing is unaffected, and from the next day the check is normal. (Found in EAR-B32's CI fix round.)
 
 ## After deploy
 
@@ -30,6 +31,33 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-51: the morning after deploy, the worker log shows the topics sync (`topics:` line) and `select key, enabled from topics order by position` on the box lists the catalog. Over the first week, watch normalize cost per run (the new sources add items) and listen for drift in your own episode; disable any new source in `sources.yaml` that adds noise.
 
+- [ ] EAR-54: with EAR-53 (SES), put `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` in SSM and set `SMTP_HOST` (the SES SMTP endpoint) and `MAIL_FROM` (a verified identity) in `box/docker-compose.box.yml`, then redeploy. Until then `/signin` says sign-in is not open and nothing else changes. Sign-in also needs `LISTEN_SALT` and `PUBLIC_BASE_URL`, both already set.
+- [ ] EAR-54: on the box, `docker compose run --rm worker python -m earbrief.admin add-user --admin --listener primary` and type your email, so your primary listener becomes a user.
+- [ ] EAR-54 (at EAR-67): request a link at https://earbrief.peterho.dev/signin. It arrives within a minute, opening it shows a button (your mail scanner has not spent it), the button signs you in to /account, the cookie survives a browser restart, and Sign out ends it.
+
+- [ ] EAR-55 (at EAR-67, with mail on): join https://earbrief.peterho.dev/waitlist from a phone with a second address, invite it from /admin ("invite next 1"), and check that the invite mail arrives, its link activates the account (a new `listener-<id>` with no episodes until onboarding), and the slots line on /admin counts it.
+
+- [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
+
+- [ ] EAR-57: on production, open `/`, `/feedback?t=…` and `/listen/<name>?t=…` from a phone in light and in dark mode. Nothing scrolls sideways, buttons are easy to tap, and the player still plays and its thumbs still work.
+- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
+- [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
+- [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
+- [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing.
+- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your feed" and the episode appears in a real podcast app within about five minutes.
+- [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
+- [ ] EAR-60: sign in on a phone and use each account page: play and rate today's episode on `/account`, change topics, add a rule in your own words and switch one off, get a new feed link and update the podcast app with it (the old link keeps working for 7 days).
+
+- [ ] EAR-B32: apply `docs/checklists/apps-infra/EAR-B32.md` (the two hourly timers at any time; then setting `DELIVERY_BY_TIME_ZONE=1`, removing the 05:00 and 06:00 ET timers and moving the `earbrief-run-silent` alarm to `Job=tick` together, on one day, outside 04:45–07:00 ET). The first morning with the flag on, the primary is on time on `/admin/metrics`, no ntfy alert arrives, and `journalctl -u earbrief-job@tick` shows ticks that build nobody in other hours. A day later `earbrief-run-silent` is OK. DESIGN §18.1 and §18.8 still describe one 05:00 ET run (Needs Peter).
+
 ## Later (needs days of data)
 
+- [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).
+
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).
+- [ ] EAR-56: from EAR-47's per-listener cost and run times, set `GLOBAL_DAILY_SPEND_CENTS` in `box/docker-compose.box.yml` (unset means no global cap), and raise `LISTENER_CONCURRENCY` above 2 only if a morning with `MAX_ACTIVE_LISTENERS` listeners at 2 ends after about 05:50 ET and memory and the TTS rate limits leave room.
+- [ ] **EAR-60b:** apply `docs/checklists/apps-infra/EAR-60b.md` (`--delete` on the audio sync). Then sign up a test account, let it get an episode, delete it at `/account/delete`, and check that its files leave `/opt/earbrief/audio` (within a minute with the jobs timer, else after the next morning run) and S3 (within the next hourly sync), and that the day's spend on `/admin` did not drop.
+- [ ] **EAR-61:** record a new sample episode from a real morning run after EAR-43, picked by hand (varied topics, no listicles, no two stories from one source), and install it with `python -m earbrief.web.sample` (see README). Then run Lighthouse (mobile) on https://earbrief.peterho.dev/ and `/how-it-works`: performance and accessibility should be 90 or more. Paste the site link into a messaging app and check the preview shows the title, description and image.
+
+## EAR-66: admin listeners view
+- [ ] Open `/admin/listeners` in production and check the primary listener's 30-day cost against `/admin/metrics`, and that the totals include deleted accounts.

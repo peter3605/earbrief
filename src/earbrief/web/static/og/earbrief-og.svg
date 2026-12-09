@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Source of earbrief-og.png (EAR-61). The command that remakes the PNG is in the metadata element below (XML comments cannot hold double hyphens). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <metadata><![CDATA[
+  Source of earbrief-og.png, the Open Graph image (EAR-61). Remake the PNG with headless Chrome:
+
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
+      --hide-scrollbars --window-size=1200,630 \
+      --screenshot=src/earbrief/web/static/og/earbrief-og.png \
+      file://$PWD/src/earbrief/web/static/og/earbrief-og.svg
+
+  Uses system fonts only. Colours are the site's (static/earbrief.css).
+]]></metadata>
+  <rect width="1200" height="630" fill="#fbfaf7"/>
+  <rect width="1200" height="14" fill="#1d5a8c"/>
+  <g transform="translate(96 150)">
+    <circle cx="48" cy="48" r="48" fill="#1d5a8c"/>
+    <path d="M27 54v-6a21 21 0 0 1 42 0v6" fill="none" stroke="#ffffff" stroke-width="7.5" stroke-linecap="round"/>
+    <rect x="21" y="51" width="15" height="21" rx="6" fill="#ffffff"/>
+    <rect x="60" y="51" width="15" height="21" rx="6" fill="#ffffff"/>
+  </g>
+  <text x="96" y="372" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="132" font-weight="700" fill="#1c1b19" letter-spacing="-3">earbrief</text>
+  <text x="96" y="448" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="44" fill="#57554f">A short private news podcast, made for you</text>
+  <text x="96" y="504" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="44" fill="#57554f">each morning, from outlets you can trust.</text>
+</svg>

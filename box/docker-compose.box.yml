@@ -15,9 +15,10 @@
 # contract.
 #
 # The daily run is not started from here. apps-infra installs the systemd
-# timers (earbrief-run, earbrief-check, earbrief-audio-sync) that call
-# `docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run
-# --rm worker|check` as the earbrief user.
+# timers (earbrief-run, earbrief-check, earbrief-audio-sync,
+# earbrief-first-episodes) that call `docker compose -f
+# /opt/earbrief/docker-compose.box.yml --profile jobs run --rm
+# worker|check|jobs` as the earbrief user.
 #
 # Its own project name, so a laptop running this file never adopts the dev
 # stack (docker-compose.yml, project `earbrief`).
@@ -117,6 +118,10 @@ services:
       <<: *settings
       # Remove audio no feed or resume needs after each run (EAR-65).
       AUDIO_CLEANUP: "1"
+      # Listener episodes after the primary's run two at a time so every
+      # listener fits before 06:00 (DESIGN 18.8); raise only from EAR-47's
+      # numbers. GLOBAL_DAILY_SPEND_CENTS stays unset until then.
+      LISTENER_CONCURRENCY: "2"
     volumes:
       - ./audio:/data/audio
     restart: "no"
@@ -133,6 +138,46 @@ services:
     command: ["python", "-m", "earbrief.guards", "check-published"]
     restart: "no"
     mem_limit: 160m
+
+  # The hourly tick (EAR-B32b; the timer is apps-infra's, see
+  # docs/checklists/apps-infra/EAR-B32.md): builds each listener whose local
+  # time is 05:00-06:00. Does nothing until DELIVERY_BY_TIME_ZONE is set, which
+  # is deliberately not set here.
+  tick:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["worker", "--tick"]
+    environment:
+      <<: *settings
+      AUDIO_CLEANUP: "1"
+      LISTENER_CONCURRENCY: "2"
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    mem_limit: 384m
+
+  # The hourly check: one ntfy push naming listeners still without an episode
+  # an hour after their 05:00. Does nothing until the flag is set.
+  check-tick:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["python", "-m", "earbrief.guards", "check-published", "--tick"]
+    restart: "no"
+    mem_limit: 160m
+
+  # The first-episode runner (earbrief-first-episodes.timer, every minute, EAR-59): builds
+  # at most one queued first-episode job and exits. Does nothing with no jobs.
+  # FIRST_EPISODE_JOBS is a web setting and is deliberately not set here.
+  jobs:
+    <<: *app
+    profiles: ["jobs"]
+    command: ["python", "-m", "earbrief.jobs", "run-next"]
+    environment:
+      <<: *settings
+    volumes:
+      - ./audio:/data/audio
+    restart: "no"
+    mem_limit: 384m
 
   # One-shot jobs on the new image, before web is replaced: `alembic upgrade
   # head` (the default command), then `worker --dry-run`. deploy-box.sh runs

@@ -39,6 +39,68 @@ flowchart TD
     learn -- "nightly profile update" --> rank
 ```
 
+**With more than one listener** (`src/earbrief/run.py`), the run goes in this
+order: the primary listener's run alone, then the other listeners one at a time
+until the day's stories (ingest, normalize, cluster) are built, then the rest
+at most `LISTENER_CONCURRENCY` at once. A run counts as having built the stories
+when it ran `cluster` or started past it. Ingest, normalize and cluster write
+tables every listener shares, so nothing runs beside them. Each concurrent run
+has its own database connection and commits its own checkpoints, and its own
+token, character and spend budgets. With `LISTENER_CONCURRENCY` unset (1) every
+listener runs one after another in id order, as before. The box sets 2
+(design 18.8), so at most two ffmpeg encodes run at once inside the worker's
+384m. One listener's failure never stops another's; the outcome line names the
+first failure in id order.
+
+`GLOBAL_DAILY_SPEND_CENTS` caps what one episode date may spend across all
+listeners, priced like the per-listener cap. It is checked before each listener
+after the primary starts, never inside a run, so a run already started finishes
+under its own cap and the day can pass the cap by what the runs in flight spend.
+A listener it stops gets no episode, a `pipeline_runs` row whose outcome is
+`global_spend_cap`, and counts as a failure (`status=failed
+stage=global_spend_cap listener=<name>`, exit 1). One ntfy alert, "earbrief:
+global spend cap reached", is sent per date: the date is kept in
+`global_cap_alerts`, so a rerun does not alert again. A listener whose episode is
+already published is not stopped. A cap check that fails is logged and ignored.
+Unset means no global cap and nothing is written for it.
+`uv run pytest tests/test_run_concurrency.py` covers it.
+
+**The build lock and the marker** (EAR-59, `src/earbrief/jobs.py`). The run holds one
+Postgres session-level advisory lock, `EPISODE_BUILD_LOCK`, on a connection of its own
+from before sessionize until it ends, so a first-episode job (below) never builds at the
+same time. It waits up to 20 minutes for it; past that it logs, sends one ntfy alert
+("earbrief: morning run did not get the build lock") and runs anyway, because the
+primary's episode matters more (`(listener_id, episode_date)` still allows only one
+episode). `--dry-run` takes no lock. The run also keeps `morning_runs`: `started_at`,
+`stories_built_at` (the first time the day's stories exist) and `finished_at` (written
+even when the run fails). Every marker write is best effort: a failure is logged and the
+run goes on. `uv run pytest tests/test_jobs.py` covers it.
+
+**First-episode jobs.** With `FIRST_EPISODE_JOBS=1` on the web service, finishing
+onboarding queues one `first_episode` job per account (`jobs` table, unique per listener
+and kind). `python -m earbrief.jobs run-next` (compose service `jobs`, started once a
+minute by `earbrief-first-episodes.timer`) handles at most one job and exits. It does
+nothing from 04:45 ET until today's morning run has finished (or until 08:00), takes the
+lock without waiting, dates the job by the latest day whose stories are built
+(`morning_runs.stories_built_at`, else the latest run that reached `cluster`), and runs
+that one listener through the morning run's own path with `shared=False`: no ingest,
+normalize or cluster. It stops 15 minutes after it starts, at a checkpoint, so nothing
+half-built is published. A job's status is one of:
+
+| Status | Meaning (`outcome`) |
+|---|---|
+| `queued` | waiting for its turn |
+| `running` | building; `stale` marks a job whose process died (over 20 minutes) |
+| `published` | the episode is in the feed (`already_published`: it already was) |
+| `failed` | the failed stage, `timeout`, `stale` or `error`; never retried |
+| `skipped` | `global_spend_cap`; never retried |
+
+A failed or skipped listener gets their episode from the next morning run. Read them with
+`SELECT id, listener_id, status, outcome, episode_date FROM jobs ORDER BY id DESC;`.
+Run one by hand on the box (see `docs/shared-box.md`) with
+`docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run --rm jobs`.
+The 06:00 check leaves out a listener who started after that morning's run began.
+
 ### Design decisions
 
 - **Grounding before voicing.** The model writes the script, but plain code
@@ -683,6 +745,8 @@ uv run pytest tests/test_tts.py
   is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
   `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
   still renders, with its audio a 404. `cache/` is not pruned.
+  Files of deleted accounts are removed separately, whatever `AUDIO_CLEANUP` says (see Account
+  deletion).
   `uv run pytest tests/test_audio_cleanup.py`
 
 | Variable | Default | Meaning |
@@ -721,6 +785,19 @@ uv run pytest tests/test_web.py
   grace period links with itself. The feed is built per request, so past
   episodes get the links too.
   `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
+- **Pages and the stylesheet.** Every page extends `templates/base.html` (the
+  header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
+  the viewport meta and `no-referrer`) and links the one stylesheet,
+  `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
+  tables in `.table-wrap`, each focusable with a region role and label). Pages are `noindex` unless they override the `robots`
+  block (`/`, `/how-it-works`, `/privacy`, `/terms`). No template has a `<style>` element or a
+  `style=` attribute. `tests/test_web_layout.py` renders every page and checks
+  the structure (one h1, labels, button and link text, `alt`, wrapped tables),
+  escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
+  `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
+  data (rolled back, loop database only) plus `static/earbrief.css`, for
+  screenshots and axe.
+  `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
 - **The token is the only access control.** A missing or wrong token gets 404,
   the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
   the app serves no feed at all.
@@ -793,6 +870,28 @@ uv run pytest tests/test_web.py
   `no-store` and `Referrer-Policy: no-referrer`, so the token in the URL does
   not leak to a source site through a followed link.
   `uv run pytest tests/test_admin_auth.py`
+- **`GET /admin/listeners?t=<token>`** (EAR-66) lists every listener, so one costing far
+  more than the rest, or one whose episodes keep failing, stands out. Same guard as
+  `/admin/metrics`: a missing or wrong token, or `ADMIN_TOKEN` unset, is a 404 before any database
+  connection opens, and a signed-in listener's session (even the admin user's) does not open it.
+  `no-store`, `noindex`; no email, feed token or feed URL is shown. `/admin` names it as text, and the
+  sort links carry no token (no page body shows the token). It reads existing tables only (`src/earbrief/listener_report.py`), in a fixed number of
+  queries however many listeners there are. Windows are by `episode_date` and end on
+  `/admin/metrics`' "today": 7 days is today minus 6 to today, 30 days today minus 29 to today.
+  - **Listener:** `listeners.id` and name. **Status:** `users.status`, or `primary` for listener 1
+    with no user, or `no account`; "(onboarding)" is added while `listeners.started_at` is empty.
+    **Signed up:** `users.created_at`, else `listeners.created_at`.
+  - **Topics:** names from `listener_topics`, alphabetical. **Last episode:** the date and title
+    of the latest *published* episode (a newer failed one is not shown).
+  - **Cost, 7 / 30 days:** the sum of `pipeline_runs.cost_cents`, in dollars. Click a cost header
+    to sort by it (`sort=cost_7d` or `cost_30d`, descending, ties by id); the default is 30 days,
+    and an unknown `sort` falls back to it.
+  - **Rating rate (30 days):** rated story segments over story segments of the listener's
+    published episodes (the `/admin/metrics` definition); "—" when there are none.
+  - **Failed runs:** `pipeline_runs` whose `outcome` is not `published`.
+  - **Footer:** "Deleted accounts" is `retired_spend` priced with `SpendConfig` (a deleted
+    listener's usage, design 18.9); "All listeners" is the listed rows plus that line.
+  `uv run pytest tests/test_listener_report.py`
 - **`GET /feedback?e=<episode id>&t=<token>`** is the feedback page for one
   published episode. It has a text box for preferences in plain English, a
   thumbs up/down for each story segment, and every rule parsed so far, each
@@ -867,12 +966,35 @@ uv run pytest tests/test_web.py
   and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
-- **`GET /`** is the public demo page. It has the sample episode with an inline
-  player and its chapters, the architecture diagram, and how it works. No token
-  is needed, and it is indexable. It renders from the checked-in sample alone,
-  never from config or the database, so no token and no listening data can
-  appear in it. The sample is served from `/static/sample/` and is not logged
-  as a listen.
+- **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision
+  `docs/decisions/0014-public-site.md`). It opens with what earbrief is and, with sign-in on, an inline
+  waitlist form (one email field posting to `/waitlist`, no topics boxes) and an "Already invited?
+  Sign in" line; with sign-in off there is no form and no link, and a line says earbrief is not open
+  to new listeners yet. Then the sample episode with an inline player (`preload="none"`) and its
+  chapters, "Why you can trust it" (each point maps to code or DESIGN), and a link to
+  `/how-it-works`. No token is needed and it is indexable.
+- **`GET /how-it-works`** is the engineering write-up that used to be on `/`: the architecture
+  diagram, how listeners join, and the stages. Public and indexable. Both pages read only the sample's
+  files, the sign-in switch, `PUBLIC_BASE_URL` and (`/how-it-works`'s first-episode sentence)
+  `FIRST_EPISODE_JOBS`, all config: never the database or listener data (EI-5). The
+  public header has a short nav (How it works; Sign in only with sign-in on) and the footer links
+  How it works, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
+  listen.
+  - **Sharing.** Both pages carry Open Graph and Twitter tags. `og:url` and the `og:image` tags are
+    absolute, so they need `PUBLIC_BASE_URL`; unset, they are left out and the pages still render.
+    The image is `static/og/earbrief-og.png` (1200x630), made from `static/og/earbrief-og.svg`; remake
+    it with headless Chrome (the command is in the SVG's metadata):
+
+    ```sh
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
+        --hide-scrollbars --window-size=1200,630 \
+        --screenshot=src/earbrief/web/static/og/earbrief-og.png \
+        file://$PWD/src/earbrief/web/static/og/earbrief-og.svg
+    ```
+
+    Lighthouse is not in the repo: tests hold page weight (under 40 KB), `preload="none"`, no
+    external request and labelled controls; the mobile score is checked on production after merge.
+  `uv run pytest tests/test_public_site.py tests/test_web.py -k "public or demo or home or how_it_works"`
   - **Installing the sample.** Listen to the episode first, because what is
     spoken cannot be removed, though a whole segment can be. Then run:
 
@@ -892,6 +1014,122 @@ uv run pytest tests/test_web.py
 
   `uv run pytest tests/test_sample.py`
 
+- **Accounts and sign-in** (EAR-54; spec `docs/specs/accounts.md`, decision
+  `docs/decisions/0006-accounts-and-sessions.md`). People can have an account and sign in by
+  an emailed single-use link; nothing else uses the session yet.
+  - `GET /signin` shows the email form; `POST /signin` mails a link
+    `{PUBLIC_BASE_URL}/signin/confirm?t=<token>` to an `active` or `invited` user and always
+    answers the same "check your email" page, so it never shows whether an address has an
+    account. It is limited to 5 per hour per email and 20 per hour per client address (429),
+    counted in Postgres (`rate_events`, keyed hashes under `LISTEN_SALT`) so a deploy does not
+    reset them. An address that is not an email is a 400.
+  - `GET /signin/confirm?t=` only shows a button: mail scanners fetch links, so only
+    `POST /signin/confirm` spends the link (15 minutes, once). Success sets the
+    `earbrief_session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, 30 days, renewed when used
+    more than an hour after the last use) and redirects to `/account` (or to onboarding, below, for a user whose listener is not started); a bad, used or expired
+    link is a 400. `POST /signout` ends the session. `GET /account` is today's episode (below); it sends an
+    unstarted user to onboarding and is a 404 without a valid session.
+  - Link and session tokens are stored only as SHA-256 hashes. The session cookie opens no feed,
+    audio or admin route; those keep their tokens. `/feedback` and `/listen` take either a
+    token or the session (see Account pages).
+  - **Unset means off.** Sign-in is on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
+    `MAIL_FROM`, `LISTEN_SALT` and `PUBLIC_BASE_URL` are all set. Otherwise `/signin` says
+    sign-in is not open yet, the other routes are 404, and nothing else changes.
+  - `uv run python -m earbrief.admin add-user [--admin] [--listener primary|ID]` adds an active
+    user. The email is typed at a prompt, never an argument, so it stays out of shell history.
+    `--listener primary` links listener 1. It exits 2 with one line for a bad or taken email, a
+    missing listener, or one that already has a user.
+
+  - **Waitlist, invites and the cap** (EAR-55; spec `docs/specs/waitlist.md`, decision
+    `docs/decisions/0007-waitlist-and-invites.md`), on only when sign-in is on (`/waitlist` is a
+    404 and `/admin` has no waitlist section otherwise).
+    - `GET/POST /waitlist` takes an email and optional topics (enabled, non-beta ones only; the
+      rest are dropped). Every email, new or already on file in any status, gets the same "you're
+      on the list" page, and **joining sends no mail**, so the form cannot be used to mail an
+      address someone types. Limits: 3 per hour per email, 20 per hour per client address (429).
+    - `/admin?t=` shows the slots line, topic demand, and the waitlist ("Waiting (N)", the first
+      200 in invite order); `POST /admin/invite?t=`
+      invites the next N (1 to 100): never-invited people first, oldest first, lapsed ones after.
+      The invite mail goes out after the commit; a mail failure is logged by user id and the
+      invite stands.
+    - **The cap** counts active users that have a listener, plus live invites; an admin with no
+      listener and `add-listener` listeners are outside it. It is `MAX_ACTIVE_LISTENERS`. Two
+      admins inviting at once cannot pass it (an advisory lock).
+    - **Lapse:** an invite is live for 14 days. After that the link and the user's sign-in stop
+      working and the slot is free at once; `lapse_invites` later rewrites the row to
+      `waitlisted`, keeping `invited_at`. Nothing depends on a timer.
+    - **Activation:** using the invite link, or a sign-in link, makes the user `active` with a
+      new listener `listener-<id>` and a profile row. That listener is **unstarted**
+      (`listeners.started_at` NULL): the morning run (`all_listeners`) skips it until onboarding
+      (EAR-58) starts it. Existing listeners and `add-listener` ones are started.
+
+  - **Onboarding** (EAR-58; spec `docs/specs/onboarding.md`, decision
+    `docs/decisions/0010-onboarding.md`), for a signed-in user whose listener is unstarted.
+    Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
+    topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
+    words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
+    bad OPML is a 400 with the text kept) and the subscribe page. The typed text is seeded through
+    the same parse and embed path as `/setup`, for the user's own listener; a model failure never
+    blocks. Finishing starts the listener and issues its feed token. The feed link is shown
+    once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
+    Podcasts, Overcast and Pocket Casts; `GET /onboarding/subscribe` later shows no URL, and
+    `POST /onboarding/feed-link` issues a new one (the old link keeps working for seven days,
+    `feed_tokens.GRACE`). Chosen topics are stored in `listener_topics`; the ranking does not
+    read them yet. Every route is a 404 without a session or without a listener, and a started
+    user is sent to `/account` from steps 1 and 2.
+    Finishing is safe to submit twice (the listener row is locked, one setup row, one job) and
+    the button disables on submit. With `FIRST_EPISODE_JOBS=1` it queues the first-episode job
+    (above); the subscribe page shows its state in a `role="status"` notice and polls
+    `GET /onboarding/first-episode` (JSON `state` and `message`, `no-store`, the session user's
+    own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
+    JavaScript. `uv run pytest tests/test_jobs.py` covers it.
+    **Time zone** (EAR-B32a; spec `docs/specs/time-zone-delivery.md`, decision
+    `docs/decisions/0015-time-zone-delivery.md`): the `/onboarding/about` step asks for one
+    (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
+    browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
+    changed on `/account/topics` (`POST /account/time-zone`; a missing field is a 400 and changes
+    nothing). With `DELIVERY_BY_TIME_ZONE` on, the hourly tick and check schedule by it (see
+    "Delivery by time zone" under "Alarms"); with it unset nothing does and the run, the check and
+    the feed are unchanged.
+
+  - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
+    `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
+    started user, with a header nav. `/account` is "Your episode": the latest published episode's
+    player with thumbs, or the first-episode state message. `/account/topics` changes the saved
+    topics (beta ones left out, none gives 400). `/account/rules` lists the rules, lets you add
+    some in your own words (a model call, 5 an hour, then 429; empty text makes no call) and
+    turn each on or off. `/account/feed` explains that the private feed link cannot be shown
+    again; `POST /account/feed-link` issues a new one, shown once with `no-store`, and the old
+    link keeps working for seven days. With the feed off there is no form. Every page is a 404
+    without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
+    A session POST whose `Origin` header is present and not the site's gets 403 and changes
+    nothing.
+  - **Account deletion** (EAR-60b; spec `docs/specs/account-deletion.md`, decision
+    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete` asks
+    the user to type "delete", then removes in one transaction every row keyed by their listener
+    or user (episodes, segments, ratings, listen events, rules, topics, profile, feed tokens,
+    sign-ins, sessions, jobs). The `users` row stays as `deleted` with a placeholder email, so the
+    address can sign up again. The admin and the primary listener cannot delete (404), and a
+    deletion during an episode build is refused (409, try again in an hour). Their spend moves
+    into `retired_spend`, which the global daily cap still counts, so deleting never lowers the
+    day's total. Old session, feed link and audio URLs are 404 at once. Nothing is emailed.
+    The web mount of audio is read-only, so deleted episode ids go in the `audio_deletions`
+    queue. The worker removes `episodes/<id>.mp3` and `segments/<id>/` at the start of each
+    `jobs run-next` tick and at the end of every morning run, whether or not `AUDIO_CLEANUP` is
+    set (best effort, never fails the run). S3 copies go only after Peter applies
+    `docs/checklists/apps-infra/EAR-60b.md` (adds `--delete` to the sync); until then the EAR-65
+    lifecycle rule expires them.
+    `uv run pytest tests/test_account_deletion.py`
+  - **Session or token for `/feedback` and `/listen`.** With a `t` in the URL the token decides,
+    as before, and an invalid one is a 404 even with a session. With no `t`, the session user's
+    own listener is used. Forms on a session-reached page carry no `t`. Show notes keep their
+    `?t=` links.
+    `uv run pytest tests/test_account_pages.py tests/test_web_layout.py`
+
+  `uv run pytest tests/test_onboarding.py tests/test_web_layout.py`
+
+  `uv run pytest tests/test_accounts.py tests/test_accounts_probes.py tests/test_admin.py tests/test_waitlist.py tests/test_waitlist_probes.py`
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `FEED_TOKEN` | *(none: no feed)* | The feed's secret, 32 random bytes |
@@ -901,10 +1139,15 @@ uv run pytest tests/test_web.py
 | `LEGAL_CONTACT_EMAIL` | *(none: pages say a contact address will be added)* | Address shown on `/privacy` and `/terms` for questions and deletion requests. Not secret |
 | `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP. The address is used only for hashing in `listen_events`; the access log never writes it |
+| `MAX_ACTIVE_LISTENERS` | `10` | Active listeners plus live invites allowed. Unset or not a non-negative integer means 10 (a bad value logs a warning); 0 invites no one. Needs sign-in on |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
 | `EMAIL_IN_SECRET` | *(none: no `/email-in`)* | The bearer secret the email Worker posts with, 32 random bytes. SSM `/earbrief/EMAIL_IN_SECRET` and the Worker secret of the same name |
+| `SMTP_HOST` | *(none: sign-in off)* | The SES SMTP endpoint. Not secret |
+| `SMTP_PORT` | `587` | STARTTLS port |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | *(none: sign-in off)* | SES SMTP credentials. SSM `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` |
+| `MAIL_FROM` | *(none: sign-in off)* | The From address, an SES-verified identity. Not secret |
 | `EMAIL_IN_SOURCE` | `Forwarded newsletters` | The enabled `email` source forwarded newsletters are stored under |
 
 ### Alarms: spend cap and missed publish
@@ -930,6 +1173,9 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
+| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. Not set on the box until EAR-47 measures |
+| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
+| `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
@@ -941,6 +1187,50 @@ source, best effort (`NTFY_TOPIC` unset or ntfy down is logged and ingest carrie
 on). Tests: `tests/test_ingest.py -k disable`.
 
 To receive alerts, install the ntfy app and subscribe to the topic.
+
+### Delivery by time zone (EAR-B32b)
+
+Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-time-zone-delivery.md`
+(`src/earbrief/delivery.py`). With `DELIVERY_BY_TIME_ZONE` on, each listener's episode is built at
+05:00 in their own zone, dated by their local date, and missed at 06:00 local.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DELIVERY_BY_TIME_ZONE` | *(unset: off)* | `1` or `true` turns it on; anything else is off, and every command behaves as before. Set on the box by Peter after merge, not in compose |
+| `SHARED_REFRESH_MINUTES` | `180` | How long a tick reuses the shared stages (ingest, normalize, cluster) built by an earlier tick. Clamped to 30-1440; text means 180. Read only with the flag on |
+
+| Command | Flag off | Flag on |
+|---|---|---|
+| `worker` | UTC date, every started listener (as before) | a tick at the current time |
+| `worker --tick` | logs "delivery by time zone is off", exits 0, builds nothing | a tick |
+| `worker --date D` | the dated run | still the dated run (every started listener, date `D`); not a tick |
+| `check-published` | as before (`--date`, default today UTC) | a tick check |
+| `check-published --tick` | sends nothing, exits 0 | a tick check |
+
+A **tick** builds each started listener whose local time is in [05:00, 06:00) and who has no
+published episode for their local date. Two listeners due in one tick can carry different dates
+(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, and a failure choosing or
+building any other listener is logged by id and skipped, so it never costs the primary's episode.
+A `time_zone` outside the list counts as `America/New_York`, logged once per tick. A rerun is
+idempotent per (listener, date): a published episode is left alone and a failed one resumes (EI-6).
+Ticks run on the hour in UTC, so a zone on the :30 or :45 (Asia/Kolkata, Asia/Kathmandu) is built
+at 05:30 or 05:45 local, not at 05:00, and a tick the
+box misses is not caught up: that hour's listeners get no episode until their next day (the check
+names them).
+
+The shared stages run when the primary is due (05:00 ET) and are reused by later ticks within
+`SHARED_REFRESH_MINUTES`; a tick finding them older runs them again. When they last finished is
+kept in `shared_stage_runs`, apart from `morning_runs`, which stays the primary's morning run: a
+tick without the primary never ends the first-episode jobs' quiet window (04:45-08:00 ET) and
+`latest_built_date` still names a date with stories. The story window keeps its 48 hours and ends
+at the tick's time (plus a 30-minute allowance for stories with no publication time, which are
+dated by when they were fetched).
+
+The **tick check** (`check-published --tick`, hourly) sends one push naming every listener (by
+name, as today's check does) whose local time is in [06:00, 07:00), who started before 05:00 local and has no published
+episode for their local date. One who started later is the first-episode job's. An unreachable
+database alerts as before. First-episode jobs, flag on, build yesterday's local date before 05:00
+local and today's from 05:00 local. Tests: `tests/test_delivery_tick.py`.
 
 ### Production database (RDS)
 

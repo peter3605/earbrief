@@ -1,27 +1,57 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow">
-  <title>earbrief admin</title>
-  <style>
-    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
-    body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.4rem; margin-bottom: 0; }
-    h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
-    .muted { color: var(--muted); }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-    td.num { font-variant-numeric: tabular-nums; }
-    .status { font-weight: 600; }
-  </style>
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}earbrief admin{% endblock %}
+{% block page_class %}page--wide{% endblock %}
+{% block content %}
   <h1>earbrief admin</h1>
   <p class="muted">{{ today.isoformat() }} (UTC)</p>
   <p class="muted">The 30-day charts are at <code>/admin/metrics</code>, opened with this page's token.</p>
+  <p class="muted">The listener table is at <code>/admin/listeners</code>, opened with this page's token.</p>
+
+  {% if waitlist_on %}
+  <section id="waitlist">
+    <h2>Waitlist</h2>
+    {% if invited is not none %}
+      <p class="notice notice--ok" role="status">Invited {{ invited }}{% if capped %}; the cap stopped the rest{% endif %}.</p>
+    {% endif %}
+    <p>{{ slots.active + slots.invited }} of {{ slots.cap }} places taken: {{ slots.active }} active, {{ slots.invited }} invited, {{ slots.free }} free</p>
+    <form method="post" action="/admin/invite?t={{ token | urlencode }}">
+      <div class="field">
+        <label for="n">Invite the next</label>
+        <input id="n" name="n" type="number" min="1" max="100" value="1" required>
+      </div>
+      <button type="submit" class="button--primary">Invite</button>
+    </form>
+    <h3>Topic demand</h3>
+    {% if demand %}
+      <ul>
+        {% for key, name, count in demand %}<li>{{ name }}: {{ count }}</li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">No topics requested yet.</p>
+    {% endif %}
+    <h3>Waiting ({{ waiting }})</h3>
+    {% if waiting > shown %}<p class="muted">showing the first {{ shown }}</p>{% endif %}
+    {% if entries %}
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Waiting list">
+      <table>
+        <thead><tr><th>Email</th><th>Topics</th><th>Joined</th><th></th></tr></thead>
+        <tbody>
+          {% for e in entries %}
+            <tr>
+              <td>{{ e.email }}</td>
+              <td>{{ e.topics | join(", ") }}</td>
+              <td>{{ e.joined.strftime("%Y-%m-%d") }}</td>
+              <td class="muted">{% if e.invited_before %}invited before{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p class="muted">No one is waiting.</p>
+    {% endif %}
+  </section>
+  {% endif %}
 
   <section id="episode">
     <h2>Today's episode</h2>
@@ -56,6 +86,7 @@
   <section id="sources">
     <h2>Sources <span class="muted">({{ sources | length }})</span></h2>
     {% if sources %}
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Sources">
       <table>
         <thead>
           <tr><th>Name</th><th>Kind</th><th>Class</th><th>Trust</th><th>Enabled</th><th>Last OK</th><th>Fails</th></tr>
@@ -74,10 +105,9 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <p class="muted">No sources. Run <code>python -m earbrief.sources sync</code>.</p>
     {% endif %}
   </section>
-  {% include "_footer.html" %}
-</body>
-</html>
+{% endblock %}

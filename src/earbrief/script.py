@@ -349,14 +349,21 @@ class EpisodeLockedError(ScriptError):
 # ── Selection ──────────────────────────────────────────────────────────────
 
 
-def window(episode_date: dt.date) -> tuple[dt.datetime, dt.datetime]:
+def window(
+    episode_date: dt.date, end: dt.datetime | None = None
+) -> tuple[dt.datetime, dt.datetime]:
     """The 48 hours of news an episode draws on: the day before, and the day itself.
 
     This is also clustering's rolling 48-hour window (section 7, stage 3). Stories
     an earlier episode already aired are excluded separately, so the overlap
     between consecutive days does not repeat a story.
+
+    ``end`` is given by a delivery tick (EAR-B32b): the window then ends there, so no story
+    from after the tick is used, and keeps its 48 hours. Without it the window ends at midnight
+    UTC after ``episode_date``, as before.
     """
-    end = dt.datetime.combine(episode_date + dt.timedelta(days=1), dt.time(), dt.UTC)
+    if end is None:
+        end = dt.datetime.combine(episode_date + dt.timedelta(days=1), dt.time(), dt.UTC)
     return end - dt.timedelta(days=2), end
 
 
@@ -586,6 +593,7 @@ def load_candidates(
     *,
     listener_id: int = PRIMARY,
     rated_before: dt.datetime | None = None,
+    window_end: dt.datetime | None = None,
 ) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
@@ -593,9 +601,9 @@ def load_candidates(
     exclude, and could leave the episode short. It is 48 hours of stories.
 
     ``rated_before`` limits the ratings behind ``follow_up`` to those updated before it
-    (offline replay); None counts every rating so far.
+    (offline replay); None counts every rating so far. ``window_end``: see :func:`window`.
     """
-    start, end = window(episode_date)
+    start, end = window(episode_date, window_end)
     rows = conn.execute(
         _SELECT_CANDIDATES,
         {
@@ -914,6 +922,7 @@ async def script(
     local: LocalSegment | None = None,
     can_spend: Callable[[int], bool] | None = None,
     listener_id: int = PRIMARY,
+    window_end: dt.datetime | None = None,
 ) -> ScriptReport:
     """Write the script for ``listener_id``'s ``episode_date`` episode.
 
@@ -943,7 +952,7 @@ async def script(
         raise EpisodeLockedError(f"episode {episode_date} is {status}; its script is final")
 
     rules = active_rules(conn, listener_id=listener_id)
-    candidates = load_candidates(conn, episode_date, listener_id=listener_id)
+    candidates = load_candidates(conn, episode_date, listener_id=listener_id, window_end=window_end)
     ranking = load_config(config.ranking_path)
     loaded = profiles.load(conn, listener_id=listener_id)
     profile = loaded.embedding if loaded else None

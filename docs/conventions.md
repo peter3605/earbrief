@@ -31,6 +31,9 @@ why in `docs/decisions/`.
 - Time and randomness are injected (`now=`, `rng=`) so tests can fix them.
 - SQL through SQLAlchemy `text()` with bound parameters, as the existing modules do. Every query on
   per-listener data has a `listener_id` condition.
+- Every engine the web app or an admin command creates sets `hide_parameters=True`: SQL
+  parameters hold emails and token hashes, and a database error must not print them (EI-8,
+  decision 0006).
 - Network calls go through `httpx` clients that tests replace with a mock transport.
 - No new dependencies (Python or JavaScript) without Peter.
 

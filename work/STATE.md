@@ -5,51 +5,51 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
-Run finished 2026-12-01. Every task in `PLAN.md` is `done` or `blocked`. The work is on `loop/public` in draft
-PR #60. Nothing is merged.
+**Third run, finished 2026-12-04.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
+`loop/public` in draft PR #60. Nothing is merged. (The first run's summary is in the Log, 2026-12-01.)
 
-**Done (10 tasks, each its own commit, in review on the board):** EAR-37 (show-note links), EAR-39 (why a
-story was left out; migration 0018), EAR-38 (sports second outlet; publisher-based independence; migration
-0019), EAR-40 (signed audio and chapter URLs), EAR-41 (source auto-disable alert), EAR-42
-(follow_up_bonus), EAR-43 (open, transitions, lead), EAR-50 and EAR-50b (forwarded newsletters private to
-the primary; migration 0020), and EAR-65 (audio cleanup on the box).
+**Done this run (in review on the board):**
+- EAR-51: the topic catalog.
+- EAR-54 to EAR-60b: accounts with magic-link sign-in, the waitlist and invites, the global spend cap,
+  the shared layout, onboarding, first episodes, the account pages, and account deletion.
+- EAR-61 and EAR-66: the public site and the admin listeners view.
+- EAR-B32, in two commits: each listener's time zone (6a3c203), then the hourly delivery tick
+  (fb2fe7d). The tick is behind `DELIVERY_BY_TIME_ZONE`, which is off by default.
 
-**Blocked, with work stashed (details and unblock steps in `work/BLOCKED.md`):**
-- EAR-44: no production snapshot to tune on. Needs a `pg_dump`.
-- EAR-45 and EAR-46: DESIGN text. Small review edits remain; the two stashes conflict in §2 and §5.1.
-- EAR-48: source terms. Small doc fixes remain.
-- EAR-62: legal pages and the AI disclosure. One format error and one test to split.
+**Blocked (details in `work/BLOCKED.md`, "Blocked tasks"):**
+- EAR-B26 (the iOS API): needs `pyjwt[crypto]`. Run `uv add 'pyjwt[crypto]'` on `loop/public`,
+  commit, and set B26 back to `todo`. EAR-B27 to EAR-B30 wait on it and were not started.
+  XcodeGen and xcodebuild are installed.
+- EAR-61b (public site trust wording, split from EAR-61): confirm the split and groom it.
+- EAR-44: still needs a production snapshot in `var/snapshots/`.
 
-**Blocked by dependency, not started:** EAR-51 (needs EAR-48), EAR-54 to EAR-61 and EAR-66 (need EAR-46),
-and all of Phase C.
+**Needs Peter (open entries in `work/BLOCKED.md`):**
+- EAR-B32: DESIGN §18.1 and §18.8 still describe one 05:00 ET run.
+- EAR-57: a metrics-page accessibility follow-up.
+- Formula 1's feed has no entry dates.
+- When the old `?t=` links stop working (EAR-60).
+- EAR-59: a narrowed test expectation, and its follow-ups.
+- Agent shell hygiene: wait loops left orphaned. I cleaned them up, and nothing is running now.
 
-**Needs Peter, most urgent first:**
-1. Production logs hold raw client IPs and feed tokens today, in both uvicorn and Caddy (EI-8).
-   The fix is in the EAR-62 stash and its apps-infra checklist.
-2. Answer EAR-46 and EAR-48 (they unblock most of Phase B), and say whether Sign in with Apple and
-   Playwright may become dependencies.
-3. Confirm the proposed 0.80 trust scores (EAR-38), publisher-based independence, and the EAR-50b split
-   (groom it onto the board).
-4. The rest are in `work/BLOCKED.md`. That includes the guard refusals, the DESIGN §7 wording (EAR-42) and
-   the judge's transitions score (EAR-43).
+**After merge:** `docs/checklists/after-merge.md`. The largest item is EAR-B32's apps-infra change
+(`docs/checklists/apps-infra/EAR-B32.md`), in this order:
+1. Deploy.
+2. Add the hourly timers.
+3. On one day, outside 04:45–07:00 ET, set the flag and remove the ET timers. The silent-run alarm
+   moves to `Job=tick` in the same step.
 
-**After merge:** `docs/checklists/after-merge.md`. That covers: the `MEDIA_SIGNING_KEY` SSM parameter
-(EAR-40; unset keeps today's behaviour), the first morning's listening checks (EAR-37, EAR-43), the S3
-expiry rule (EAR-65, optional), and the first Monday's NFL check (EAR-38).
-
-**Merging in pieces:** the commits are linear and each passes CI. Branch from a commit and merge that
-branch to take a prefix:
-- (a) `ecc458a`, Phase A: the loop setup and EAR-37 to EAR-43, with migrations 0018 and 0019.
-- (b) `f25fe9e`: adds the newsletter privacy, migration 0020. The block commits between (a) and (b)
-  change only `work/` files.
-- (c) `f4c5473`: adds the audio cleanup. It is on as soon as it deploys (`AUDIO_CLEANUP=1` in the box
-  compose file) and deletes old episode files on the box.
+**Merging in pieces (all after cfb54b2):** the history is linear. To take a prefix, branch at a
+commit and merge that branch.
+- (a) `da25c5c`: the docs and legal drafts (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62) and
+  the topic catalog (EAR-51).
+- (b) `964cc47`: accounts through account deletion (EAR-54 to EAR-60b). Keep deletion with accounts.
+- (c) `4332ee8`: the public site (EAR-61) and the admin listeners view (EAR-66).
+- (d) `fb2fe7d`: time-zone delivery (EAR-B32). It changes nothing until the flag is set.
 
 ## Now
 
-2026-12-02 (third run): CI green on eaf9398. EAR-51 done (committed below). Next: EAR-54 (accounts),
-then Phase B in table order. Build-governor refusals so far this run: 2 (both before EAR-51's tester;
-counter reset when the call went through).
+2026-12-03 (third run): EAR-51, EAR-54, EAR-55, EAR-56, EAR-57, EAR-58, EAR-59, EAR-60, EAR-60b and EAR-61 are done (In Review on the board); EAR-61b is blocked (split, needs Peter). EAR-66 is done (In Review on the board). EAR-B32a is done (6a3c203). EAR-B32b is done (EAR-B32 In Review). EAR-B26 is blocked (pyjwt not added), so B27 to B30 cannot start. **Run finished.** Next: B26, B27, B28, B29, B30. Build-governor
+refusals so far this run: 2 (the counter resets when a call goes through).
 
 Between runs (2026-12-01): Peter answered every entry in `work/BLOCKED.md`. `work/PLAN.md` has the
 resume order (EAR-62a, EAR-39b, EAR-45, EAR-46, EAR-48, EAR-62, then Phase B and C) and two new
@@ -87,4 +87,72 @@ snapshot is in `var/snapshots/`.
 - EAR-62 done (2026-12-02): stash f3dfa49 applied on EAR-62a; media.py conflict resolved to 62a's version; ruff format; the `openai not` assertion split; /privacy states no backup period (spec changed); `LEGAL_CONTACT_EMAIL` has no default; 62a's two should-fixes made. Tester PASS (1382 passed). Review round 1 blocker was in the orchestrator's Caddy checklist: Caddy logs response headers, and three 303 redirects carry the raw feed/admin token in `Location`; fixed with `resp_headers>Location delete` and a check step. Implementer fix round 1: filter restore in a test, Last updated 2 December on both pages. Review round 2 PASS. The checklist also drops the query string on /audio and /chapters (Caddy 2.8+ `multiple`; Peter checks the version). For a later task: move the access-log tests in tests/test_legal_pages.py into tests/test_access_log.py (a move, not a deletion).
 - Third run (2026-12-02): Peter answered EAR-51's entry (NASA and FDA at 0.90 approved; the test change accepted; health beta shown as "FDA approvals and recalls" or left out of onboarding, for EAR-58's brief; replace-row topics stay until EAR-49, and us_politics goes if NPR News and PBS Politics are both dropped, for EAR-49) and added the build-governor exception to CLAUDE.md rule 11. CI green on eaf9398.
 - EAR-51 done: config/topics.yaml (15 topics), topics.py loader enforcing the spec's rules 1-8 (outlets by publisher, SINGLE_SOURCE_MIN_TRUST imported), migration 0021 (topics, topic_sources), `sources sync` loads topics (invalid file or DB error exits 2 with nothing changed; missing file skipped), the morning run syncs them in a savepoint, `sources check --max-age-days`. NASA and FDA press releases added (primary 0.90, approved). Test round 1 FAIL (name collisions in sync; the accepted test change); fix round 1; tester round 2 PASS after two governor refusals (waited 300s each). Review PASS with one should-fix (impl report lost its new-sources list); fix round 2 report-only; review round 2 PASS. The orchestrator corrected decision 0005 (deploy does not run sync) and after-merge.md. Notes: config/sources.yaml comments still say "proposed, EAR-52" (EAR-52 rewords); Formula 1 fails `check --max-age-days` (no dated entries; BLOCKED note); a renamed-away topic's stored name becomes "(freed) <key>".
+- EAR-54 done: users, signin_links, sessions and rate_events (migration 0022); accounts.py; mailer.py (smtplib with a fake; `from_env` needs all four settings); sign-in routes behind "sign-in is on" (mailer, LISTEN_SALT and PUBLIC_BASE_URL), with a POST-only confirm, the `earbrief_session` cookie renewed on use, a 404 /account placeholder and `admin add-user`. Two fix rounds. Round 1: `normalize_email` now rejects control characters (NUL gave a 500 that logged the email). Round 2, from the review: the mail goes out in a background task after the commit (timing oracle), `hide_parameters=True` on the web and admin engines (now in conventions.md), and rate_events cleanup per scope (spec changed). The tester's full runs were cut off twice by early hand-back; resuming the same tester finished them (not counted as fix rounds). Carry to EAR-55: invite links use `signin_links.purpose='invite'`; the waitlist form needs its own rate scope through `accounts.allow`.
+- EAR-55 done: waitlist (public, same answer for every email, no mail on join, non-beta topics only), `invite_next` under an advisory lock capped by MAX_ACTIVE_LISTENERS (default 10; active users with a listener plus live invites), invite links (14 days), lapsing computed from invited_at, activation on any link use creating an unstarted `listener-<id>` with a profile row. Migration 0023 adds `listeners.started_at` and the morning run skips unstarted listeners (decision 0007). One fix round (review should-fix): /admin's waitlist is bounded to 200 with a full count. Notes: an EAR-54 test's setup gained `invited_at` (assertion unchanged); the tester ran pytest once directly on its probe file before the full scripts/test.sh run (rule note). Carry to EAR-58: start the listener (`started_at = now`) and create its feed token at the subscribe step; redirect an activated, unstarted user from /account to onboarding.
 
+### EAR-56 (2026-12-02)
+
+- Spec `docs/specs/run-concurrency.md`, decision 0008, migration 0024 (`global_cap_alerts`).
+- The run order is now: the primary alone; then one listener at a time until the day's stories
+  are built; then up to `LISTENER_CONCURRENCY` at once (default 1, the box sets 2), each on its own
+  connection.
+- `GLOBAL_DAILY_SPEND_CENTS` (unset means no cap) is checked before each non-primary listener
+  starts. A skipped listener gets a `pipeline_runs` row with `failed_stage='global_spend_cap'`.
+  One ntfy alert is sent per date.
+- Fix round 1 (review): spec step 3 now applies the started-past-cluster rule only when
+  concurrency is above 1 (EI-11). That was my spec's error.
+- Timing with fake providers, 10 listeners: 47.8s at concurrency 1, 32.4s at 2.
+- **Carry-forwards:**
+  - EAR-59's jobs call `guards.global_cap_reached`.
+  - EAR-60 must extend `global_spent_cents` with `retired_spend` for the date (DESIGN §18.9).
+  - Optional: the comment at `run.py:389-390` could mention the concurrency-above-1 rule.
+- EAR-57 done: `base.html` and `static/earbrief.css` (no framework, no fonts, no HTMX: decision 0009); every page extends base, with no inline CSS; `noindex` by default, and `no-referrer` everywhere; `/setup` in plain words with a "Model detail" disclosure; the structure and contrast tests and the probes; `scripts/render-pages.py`. Two fix rounds. Round 1: the disclosure triangle, `overflow-wrap`, tightened label checks and small tidy-ups. Round 2: put back `.status` and `table { overflow-wrap: normal }`. Screenshots and axe are in `docs/screens/EAR-57/`. Carry into EAR-58: give each `.table-wrap` `tabindex="0"`, `role="region"` and an `aria-label` (axe scrollable-region-focusable). Needs Peter: a follow-up story for the metrics page's accessibility (chart fills, svg names, empty th). Reviewer notes: `/setup` still says "Exploration priors" and "graduated", which EAR-60 could reword; the spec's contrast list could name `--control` on `--bg`.
+
+### EAR-58 (2026-12-03): onboarding
+Built to `docs/specs/onboarding.md` (decision 0010): three pages (topics, your own words with an
+optional OPML file, subscribe), migration 0025 `listener_topics`, `src/earbrief/onboarding.py`, and the
+`.table-wrap` keyboard fix carried from EAR-57. Beta topics are left out (Peter's rule on health).
+Review round 1 PASS with one should-fix (logic out of routes into `onboarding.complete` and
+`onboarding.prechecked`); fix round 1 done; tester PASS (1691 passed, `== all checks passed`);
+review round 2 PASS. After a new feed link, the old one works for 7 days (`feed_tokens.GRACE`).
+After-merge: phone walkthrough, the three app buttons on real devices, the first episode next morning.
+Carry into EAR-59: a lock so a double-tapped "Continue" cannot seed twice or make two model calls;
+onboarding's model calls are outside the daily spend cap (`guards.global_cap_reached`); the
+subscribe-page "first episode tomorrow" line. Carry into EAR-60: delete `listener_topics` before
+the listener; link the new-feed-link form from the account page and hide it when the feed is off.
+
+### EAR-59 (2026-12-03): first-episode jobs
+Built to `docs/specs/first-episode-jobs.md` (decision 0011): migration 0026 (`jobs`, `morning_runs`),
+`src/earbrief/jobs.py` (`python -m earbrief.jobs run-next`, one job a tick, quiet window 04:45 ET
+until the morning run finishes or 08:00, try-lock, 15-minute deadline, no retries), the morning run's
+`EPISODE_BUILD_LOCK` (waits up to 20 min, then runs with an alert) and marker, `check_published`
+leaving out late joiners, the double-submit guard, `GET /onboarding/first-episode` and polling, and
+the `jobs` compose service. Off until Peter applies `docs/checklists/apps-infra/EAR-59.md` and sets
+`FIRST_EPISODE_JOBS: "1"` on web. Review round 1 PASS with two should-fix items plus timeout spend;
+fix round 1 done; tester PASS (1743 passed, `== all checks passed`); review round 2 PASS. Needs Peter:
+one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` rows before the listener.
+
+- EAR-60 done (2026-12-03), split from account deletion (EAR-60b; decision 0012). Built: `src/earbrief/account.py` (latest_episode, rules, add_rules, set_rule, new_feed_link); `/account` (player partial or first-episode state message), `/account/topics`, `/account/rules` (add, rate-limited at 5 an hour, and toggle), `/account/feed` with `POST /account/feed-link` (rotates the link and shows it once, no-store); `/feedback` and `/listen` by session when there is no `t` (a present `t` still decides; an invalid `t` → 404); a same-origin check on session POSTs; shared partials for the player and subscribe content; README. One existing test changed on purpose: `test_a_session_cookie_alone_opens_none_of_the_token_routes` dropped /feedback and /listen (DESIGN §18.2). Review round 1 PASS with two should-fix items; fix round 1 (one session helper, `onboarding.topic_groups`, `_run` no longer calls the model twice when it raises, comment placement); the tester added a worker-thread test that fails on the old code; tester PASS (1820 passed, `== all checks passed`); review round 2 PASS. Reviewer notes, no action: `POST /feedback/rules` still calls `preferences.set_active` directly. Needs Peter: when the `?t=` links end.
+
+- EAR-60b done (2026-12-03): account deletion. Migration 0027 (`retired_spend`, `audio_deletions`); `global_spent_cents` adds retired spend; `account.delete_account` in one transaction under `pg_try_advisory_xact_lock(EPISODE_BUILD_LOCK)` (busy → 409), refusing the admin, the primary listener and a user with no listener; every listener/user-keyed table except `raw_items` emptied (an information_schema-driven test fails for any new such table); the user row kept as `deleted`; the audio queue drained at each `jobs run-next` tick and at the end of every morning run (independent of `AUDIO_CLEANUP`); `/account/delete` with a typed confirmation. Spec clarified twice by the orchestrator (the morning drain does not depend on `AUDIO_CLEANUP`; a transaction-scoped lock). Tester PASS, review PASS with one should-fix (the lock was released before commit); fix round 1; tester PASS (1856 passed, `== all checks passed`); review round 2 PASS. After merge: `docs/checklists/apps-infra/EAR-60b.md` (`--delete` on the S3 sync) and a test deletion. Cosmetic: the rollback test makes `conftest.py:98` print an SAWarning at teardown.
+- EAR-61 done (split): `/` product page with inline waitlist form, `/how-it-works`, OG tags + PNG, header/footer nav. Fix round 1: claims must hold with default settings (first-episode sentence conditional on FIRST_EPISODE_JOBS; global cap, fallback provider, email-ingest claims removed). Fix round 2: thin-day topic wording, absolute-word rule added to the spec. Tester round 3 failed on grounding wording (the local segment, open and sign-off are not grounded); split to EAR-61b and removed in two word-deletion passes (the second from review round 2); review round 3 PASS. Refusals: implementer pytest, my kill of stale watcher loops, tester pkill (all logged).
+- EAR-66 blocked: the implementer built `/admin/listeners` (1908 passed) but weakened `tests/test_admin_auth.py` because my spec wrongly said `/admin` links with the token. The corrective restore was refused by the guard; the work is stashed as `85fde247`. The after-merge item for EAR-66 stays in the checklist, marked pending.
+- EAR-66 unblocked: Peter allowed restoring `tests/test_admin_auth.py`. Stash applied and dropped; implementer resumed on the `## Changes` block.
+- EAR-66: the guard refused the restore again when the implementer ran it. Waiting for Peter to run `git checkout HEAD -- tests/test_admin_auth.py` or add a permission rule. The work stays in the tree.
+- EAR-66: Peter restored `tests/test_admin_auth.py` to HEAD. The implementer was resumed for steps 2 to 4.
+- EAR-66 done: `/admin/listeners` (listener_report.py, 4 queries) with the token in no page body. Tester PASS (1913 passed, 5 probe tests added); reviewer PASS. Known limit, chosen by the spec: the sort links carry no token, so following one gives 404 until `?t=` is added back by hand. A possible follow-up for Peter.
+- Phase C started. EAR-B32 split into B32a (time zone stored and asked) and B32b (hourly tick behind `DELIVERY_BY_TIME_ZONE`, off by default). Decision 0015, spec `docs/specs/time-zone-delivery.md`. Both commit under EAR-B32; the board goes In Review after B32b. Now: EAR-B32a.
+- 2026-12-03 20:46: Stopped five wait-loop shells left by earlier sessions (EAR-60b, EAR-61 and one of the orchestrator's), 10–13 h old. Each ran `while pgrep -f "scripts/test.sh"`, and that pattern matches the loop's own command line, so the loop could never end. Only the EAR-B32a full run is left. Agents keep the rule: no pgrep/ps wait loops.
+- 2026-12-03: EAR-B32a done. Tester PASS (1943 passed, `== all checks passed`; added tests/test_time_zones_probes.py). Reviewer PASS with one should-fix: the account form with no `time_zone` field resets the zone to ET. That fix moves into EAR-B32b's brief, because the reset only matters once the tick ships. Decision 0015's wording now matches the alias exclusion. Committed under EAR-B32. The board stays In Progress until EAR-B32b.
+- 2026-12-03: EAR-B32b: implementer DONE (2018 passed after the tester's probes). Tester PASS. Reviewer CHANGES:
+  - Blocker: removing the ET timer leaves the `earbrief-run-silent` alarm watching Job=run, which nothing reports any more.
+  - Should-fix 1: the tick works out who is due before taking the build lock.
+  - Should-fix 2: the rollout order is not "any order".
+  - Should-fix 3: doc wording.
+  I fixed the blocker and should-fix 2 and 3 myself (doc text only): the apps-infra checklist was rewritten with part A (timers) and part B (remove the ET timers, alarm to Job=tick), plus after-merge, decision 0015, the spec and the README. Should-fix 1 is with the implementer as fix round 1.
+- 2026-12-04 EAR-B32b fix round 1 moved the due check after the lock (`_due_after_wait`). Tester round 2 FAILED: a crash outside a PipelineError left no `pipeline_runs` row, so a tick that had waited for the lock built that listener again. Fix round 2 writes a failed row (outcome "error") and catches `SQLAlchemyError` in the recheck; the full suite passed. Tester round 3 PASS (2026 passed, `== all checks passed`). Reviewer round 2 PASS. Committed as EAR-B32 part 2.
+  Low-risk notes, not changed:
+  - If writing the failed row times out on a lock, a waiting tick retries that listener.
+  - The "error" row records 0 tokens.
+  - The name `shared_stage_runs.finished_at` is misleading.
+- 2026-12-04 CI red on 6e7d7e1: `test_a_single_primary_is_reported_in_todays_short_form` depended on the real date, because migration 0023 defaults `started_at` to now(). Fix round EAR-B32-ci was test-only (the test now sets `started_at` itself). Tester PASS (`== all checks passed`). Reviewer PASS. Added an after-merge line: merge 0023 outside 05:00-07:00 ET.

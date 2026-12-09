@@ -1,0 +1,22 @@
+{#- The topic checkboxes: main topics, then each region's opt-in group. Shared by onboarding step 1
+    and /account/topics (EAR-60). Needs ``topics``, ``regions`` and ``checked``. -#}
+    <fieldset>
+      <legend>Topics</legend>
+      {% for topic in topics if not topic.region %}
+        <div class="field">
+          <label><input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}> {{ topic.name }}</label>
+          <span class="field__hint">{{ topic.description }}</span>
+        </div>
+      {% endfor %}
+    </fieldset>
+    {% for region, group in regions %}
+      <fieldset>
+        <legend>Local to {{ region }}</legend>
+        {% for topic in group %}
+          <div class="field">
+            <label><input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}> {{ topic.name }}</label>
+            <span class="field__hint">{{ topic.description }}</span>
+          </div>
+        {% endfor %}
+      </fieldset>
+    {% endfor %}

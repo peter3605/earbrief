@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}earbrief listeners{% endblock %}
+{% block page_class %}page--wide{% endblock %}
+{% block content %}
+  <h1>earbrief listeners</h1>
+  <p class="muted">The 30 days to {{ today.isoformat() }} (UTC). Costs are the runs' own, by episode date, today included.</p>
+
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Listeners">
+  <table>
+    <caption>Every listener, costliest first by {{ "7-day" if sort == "cost_7d" else "30-day" }} cost</caption>
+    <thead>
+      <tr>
+        <th scope="col">Listener</th>
+        <th scope="col">Status</th>
+        <th scope="col">Signed up</th>
+        <th scope="col">Topics</th>
+        <th scope="col">Last episode</th>
+        <th scope="col"{% if sort == "cost_7d" %} aria-sort="descending"{% endif %}><a href="?sort=cost_7d">Cost, 7 days</a></th>
+        <th scope="col"{% if sort == "cost_30d" %} aria-sort="descending"{% endif %}><a href="?sort=cost_30d">Cost, 30 days</a></th>
+        <th scope="col">Rating rate (30 days)</th>
+        <th scope="col">Failed runs, 7 days</th>
+        <th scope="col">Failed runs, 30 days</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ r.id }} {{ r.name }}</td>
+          <td>{{ r.status }}</td>
+          <td>{{ r.signed_up.isoformat() }}</td>
+          <td>{{ r.topics | join(", ") if r.topics else "—" }}</td>
+          <td>{% if r.last_episode_date %}{{ r.last_episode_date.isoformat() }} {{ r.last_episode_title }}{% else %}—{% endif %}</td>
+          <td>{{ r.cost_7d }}</td>
+          <td>{{ r.cost_30d }}</td>
+          <td>{{ r.rating }}</td>
+          <td>{{ r.failed_7d }}</td>
+          <td>{{ r.failed_30d }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row" colspan="5">Deleted accounts</th>
+        <td>{{ totals.deleted_cost_7d }}</td>
+        <td>{{ totals.deleted_cost_30d }}</td>
+        <td></td><td></td><td></td>
+      </tr>
+      <tr>
+        <th scope="row" colspan="5">All listeners</th>
+        <td>{{ totals.cost_7d }}</td>
+        <td>{{ totals.cost_30d }}</td>
+        <td></td>
+        <td>{{ totals.failed_7d }}</td>
+        <td>{{ totals.failed_30d }}</td>
+      </tr>
+    </tfoot>
+  </table>
+  </div>
+{% endblock %}

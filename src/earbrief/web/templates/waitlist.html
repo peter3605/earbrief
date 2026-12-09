@@ -1,0 +1,22 @@
+{% extends "_public.html" %}
+{% block title %}Join the earbrief waitlist{% endblock %}
+{% block content %}
+  <h1>Join the waitlist</h1>
+  <p class="muted">Places are limited. We email you once, when there is a place for you.</p>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/waitlist">
+    <div class="field">
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+    </div>
+    {% if offered %}
+      <fieldset>
+        <legend>What would you like to hear about? (optional)</legend>
+        {% for key, name in offered %}
+          <label><input type="checkbox" name="topics" value="{{ key }}"> {{ name }}</label>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+    <button type="submit" class="button--primary">Join the waitlist</button>
+  </form>
+{% endblock %}

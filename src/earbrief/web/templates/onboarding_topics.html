@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Pick your topics{% endblock %}
+{% block content %}
+  <h1>What do you want to hear about?</h1>
+  <p class="muted">Step 1 of 3</p>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/onboarding/topics">
+    {% include "_topic_fieldsets.html" %}
+    <button type="submit" class="button--primary">Continue</button>
+  </form>
+{% endblock %}

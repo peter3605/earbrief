@@ -1,0 +1,17 @@
+{#- The feed URL, its Copy button, the privacy hint and the three app links. Shared by onboarding
+    step 3 and POST /account/feed-link (EAR-60). Needs ``feed_url`` and ``app_links``. -#}
+    <div class="field">
+      <label for="feed-url">Your private feed link</label>
+      <input id="feed-url" type="text" readonly value="{{ feed_url }}">
+    </div>
+    <p>
+      <button type="button" id="copy" hidden>Copy</button>
+      <span id="copied" role="status"></span>
+    </p>
+    <p class="field__hint">This link is yours alone: anyone who has it can hear your episodes, so don’t share it.</p>
+    <h2>Add it to your podcast app</h2>
+    <p>
+      {% for name, href in app_links %}
+        <a class="button" href="{{ href }}">{{ name }}</a>
+      {% endfor %}
+    </p>

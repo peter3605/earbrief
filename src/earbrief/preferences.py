@@ -487,7 +487,7 @@ _INSERT = text("""
 """)
 
 _ALL = text("""
-    SELECT id, episode_id, text_raw, parsed_rules, created_at
+    SELECT id, episode_id, text_raw, parsed_rules, created_at, kind
     FROM preferences
     WHERE listener_id = :listener
     ORDER BY created_at DESC, id DESC
@@ -554,6 +554,8 @@ class Submission:
     #: Index in ``parsed_rules`` and the rule, for every rule that validates.
     rules: list[tuple[int, Rule]]
     created_at: Any
+    #: ``setup`` for the sign-up or setup answer, ``feedback`` for typed text (EAR-60).
+    kind: str = "feedback"
 
 
 def submissions(conn: Connection, *, listener_id: int = PRIMARY) -> list[Submission]:
@@ -564,7 +566,9 @@ def submissions(conn: Connection, *, listener_id: int = PRIMARY) -> list[Submiss
         checked = ((i, rule_from_json(entry)) for i, entry in enumerate(raw))
         rules = [(i, rule) for i, rule in checked if rule is not None]
         out.append(
-            Submission(row["id"], row["episode_id"], row["text_raw"], rules, row["created_at"])
+            Submission(
+                row["id"], row["episode_id"], row["text_raw"], rules, row["created_at"], row["kind"]
+            )
         )
     return out
 

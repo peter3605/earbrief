@@ -1,47 +1,30 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow">
-  <title>earbrief setup</title>
-  <style>
-    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; }
-    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.3rem; margin-bottom: 0; }
-    h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
-    .muted { color: var(--muted); }
-    .message { padding: .5rem .75rem; border: 1px solid var(--rule); border-radius: .4rem; }
-    label { display: block; margin-top: 1rem; font-weight: 600; }
-    textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 10rem; }
-    button { font: inherit; padding: .25rem .7rem; cursor: pointer; }
-    ul { padding-left: 1.2rem; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: .25rem .6rem .25rem 0; border-bottom: 1px solid var(--rule); }
-    td.num { font-variant-numeric: tabular-nums; }
-    tr.disabled td { color: var(--muted); text-decoration: line-through; }
-  </style>
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}earbrief setup{% endblock %}
+{% block content %}
   <h1>earbrief setup</h1>
   <p class="muted">Two questions. Your answers seed what the show picks before it has heard you listen.</p>
 
-  {% if message %}<p class="message" role="status">{{ message }}</p>{% endif %}
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 
   <form method="post" action="/setup?{{ query }}" enctype="multipart/form-data">
-    <label for="want">What do you want to hear most mornings?</label>
-    <span class="muted">One per line, as phrases: “tactical analysis, not transfer rumors” beats “soccer”.</span>
-    <textarea id="want" name="want" maxlength="4000" required>{{ want }}</textarea>
+    <div class="field">
+      <label for="want">What do you want to hear most mornings?</label>
+      <span class="field__hint" id="want-hint">One per line, as phrases: “tactical analysis, not transfer rumors” beats “soccer”.</span>
+      <textarea id="want" name="want" maxlength="4000" aria-describedby="want-hint" required>{{ want }}</textarea>
+    </div>
 
-    <label for="dont_want">What specifically don’t you want?</label>
-    <textarea id="dont_want" name="dont_want" maxlength="4000">{{ dont_want }}</textarea>
+    <div class="field">
+      <label for="dont_want">What specifically don’t you want?</label>
+      <textarea id="dont_want" name="dont_want" maxlength="4000">{{ dont_want }}</textarea>
+    </div>
 
-    <label for="subscriptions">Podcasts you already follow (optional)</label>
-    <span class="muted">An OPML export from your podcast app. Each show’s title and description joins your interests in the seed.</span>
-    <input id="subscriptions" name="subscriptions" type="file" accept=".opml,.xml,text/x-opml,application/xml,text/xml">
+    <div class="field">
+      <label for="subscriptions">Podcasts you already follow (optional)</label>
+      <span class="field__hint" id="subscriptions-hint">An OPML export from your podcast app. Each show’s title and description joins your interests in the seed.</span>
+      <input id="subscriptions" name="subscriptions" type="file" aria-describedby="subscriptions-hint" accept=".opml,.xml,text/x-opml,application/xml,text/xml">
+    </div>
 
-    <p><button type="submit">Save and seed the profile</button></p>
+    <button type="submit" class="button--primary">Save and seed the profile</button>
   </form>
 
   <section id="profile">
@@ -59,23 +42,40 @@
   <section id="arms">
     <h2>Exploration priors</h2>
     {% if arms %}
-      <table>
-        <thead><tr><th>Topic</th><th>Why</th><th>Prior</th><th>Trials</th></tr></thead>
-        <tbody>
-          {% for arm in arms %}
-            <tr{% if arm.disabled %} class="disabled"{% endif %}>
-              <td>{{ arm.topic }}</td>
-              <td>{{ {"stated": "you asked for it", "adjacent": "near what you asked for", "other": "everything else", "excluded": "you excluded it"}[arm.prior] }}</td>
-              <td class="num">Beta({{ "%g" | format(arm.alpha) }}, {{ "%g" | format(arm.beta) }})</td>
-              <td class="num">{{ arm.trials }}{% if arm.graduated_at %} · graduated{% endif %}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Exploration priors">
+        <table>
+          <thead><tr><th>Topic</th><th>Why</th><th>What it has learned</th></tr></thead>
+          <tbody>
+            {% for arm in arms %}
+              <tr{% if arm.disabled %} class="disabled"{% endif %}>
+                <td>{{ arm.topic }}</td>
+                <td>{{ {"stated": "you asked for it", "adjacent": "near what you asked for", "other": "everything else", "excluded": "you excluded it"}[arm.prior] }}</td>
+                <td>{{ arm.signal }}{% if arm.graduated_at %} · graduated{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary>Model detail</summary>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Exploration priors, model detail">
+          <table>
+            <thead><tr><th>Topic</th><th>Prior</th><th>Beta</th><th>Trials</th></tr></thead>
+            <tbody>
+              {% for arm in arms %}
+                <tr{% if arm.disabled %} class="disabled"{% endif %}>
+                  <td>{{ arm.topic }}</td>
+                  <td>{{ arm.prior }}</td>
+                  <td class="num">Beta({{ "%g" | format(arm.alpha) }}, {{ "%g" | format(arm.beta) }})</td>
+                  <td class="num">{{ arm.trials }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
     {% else %}
       <p class="muted">No arms yet.</p>
     {% endif %}
   </section>
-  {% include "_footer.html" %}
-</body>
-</html>
+{% endblock %}

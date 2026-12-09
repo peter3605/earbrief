@@ -73,17 +73,19 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | done |
 | EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
 | EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | done |
-| EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | todo |
-| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | todo |
-| EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | todo |
-| EAR-57 | Build the web app's shared layout and design system | EAR-46 | todo |
-| EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | todo |
-| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | todo |
-| EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | todo |
-| EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | todo |
+| EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | done |
+| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | done |
+| EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | done |
+| EAR-57 | Build the web app's shared layout and design system | EAR-46 | done |
+| EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | done |
+| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | done |
+| EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | done |
+| EAR-60b | Delete an account: every listener row, its audio, and retired spend (split from EAR-60) | EAR-60, EAR-59 | done |
+| EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | done |
+| EAR-61b | Public site: accurate trust and sources wording (grounding of story segments only; the local segment's live data) (split from EAR-61) | EAR-61 | blocked |
 | EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
 | EAR-65 | Clean up old audio on the box and in S3 | | done |
-| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | todo |
+| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
 
 ## Phase C: after the web launch work
 
@@ -91,8 +93,9 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B32 | Deliver each listener's episode by 06:00 in their own time zone | EAR-56 | todo |
-| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60 | todo |
+| EAR-B32a | Deliver by time zone, part 1: each listener's time zone (schema, onboarding, account) | EAR-56 | done |
+| EAR-B32b | Deliver by time zone, part 2: the hourly tick, local episode dates and the per-listener check | EAR-B32a | done |
+| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60, EAR-60b | blocked |
 | EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
 | EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |

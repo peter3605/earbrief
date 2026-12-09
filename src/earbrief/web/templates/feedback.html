@@ -1,47 +1,26 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow">
-  <title>earbrief feedback</title>
-  <style>
-    :root { color-scheme: light dark; --muted: #6b7280; --rule: #d1d5db; --on: #15803d; }
-    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-    h1 { font-size: 1.3rem; margin-bottom: 0; }
-    h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
-    .muted { color: var(--muted); }
-    .message { padding: .5rem .75rem; border: 1px solid var(--rule); border-radius: .4rem; }
-    textarea { width: 100%; box-sizing: border-box; font: inherit; min-height: 6rem; }
-    button { font: inherit; padding: .25rem .7rem; cursor: pointer; }
-    ul { padding-left: 0; list-style: none; }
-    li { padding: .45rem 0; border-bottom: 1px solid var(--rule); }
-    form.inline { display: inline; }
-    .rated { font-weight: 700; }
-    .rule.off .what { text-decoration: line-through; color: var(--muted); }
-    .said { font-style: italic; }
-  </style>
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}earbrief feedback{% endblock %}
+{% block content %}
   <h1>{{ title }}</h1>
   <p class="muted">Tell it what to change. <a href="{{ listen_url }}">Play this episode in the browser</a>.</p>
 
-  {% if message %}<p class="message" role="status">{{ message }}</p>{% endif %}
+  {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 
   <section id="say">
     <h2>What should change?</h2>
     <form method="post" action="/feedback?{{ query }}">
-      <label for="text" class="muted">Plain English, e.g. “less transfer rumors” or “explain the why, skip the score”.</label>
-      <textarea id="text" name="text" maxlength="2000" required></textarea>
-      <p><button type="submit">Save</button></p>
+      <div class="field">
+        <label for="text" class="field__hint">Plain English, e.g. “less transfer rumors” or “explain the why, skip the score”.</label>
+        <textarea id="text" name="text" maxlength="2000" required></textarea>
+      </div>
+      <button type="submit" class="button--primary">Save</button>
     </form>
   </section>
 
   <section id="segments">
     <h2>This episode</h2>
     {% if segments %}
-      <ul>
+      <ul class="list-plain">
         {% for segment in segments %}
           <li>
             {{ segment.title }} — <a href="{{ segment.url }}" rel="noreferrer noopener">source</a><br>
@@ -65,13 +44,13 @@
   <section id="rules">
     <h2>Your rules</h2>
     {% if submissions %}
-      <ul>
+      <ul class="list-plain">
         {% for submission in submissions %}
           <li>
             <span class="said">“{{ submission.text_raw }}”</span>
             <span class="muted">· {{ submission.created_at.strftime("%Y-%m-%d") }}</span>
             {% if submission.rules %}
-              <ul>
+              <ul class="list-plain">
                 {% for index, rule in submission.rules %}
                   <li class="rule{% if not rule.active %} off{% endif %}">
                     <span class="what">{{ rule.describe() }}</span>
@@ -96,6 +75,4 @@
       <p class="muted">Nothing typed yet.</p>
     {% endif %}
   </section>
-  {% include "_footer.html" %}
-</body>
-</html>
+{% endblock %}

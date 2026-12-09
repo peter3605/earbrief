@@ -15,6 +15,10 @@ segments out.
 scheduler at 06:00 and sends one ntfy notification unless the day's episode is
 ``published``, the only status the run treats as final.
 
+With ``DELIVERY_BY_TIME_ZONE`` on, ``check-published`` (without ``--date``) and
+``check-published --tick`` run hourly and name each listener whose local 06:00 hour has come
+without a published episode (EAR-B32b, :func:`check_tick`); off, ``--tick`` does nothing.
+
 Exit status of the check: 0 when it ran (alert sent or not needed), 1 when the
 alert could not be delivered or the database could not be read, 2 when
 ``NTFY_TOPIC`` is unset. A broken alarm must not look like a quiet morning.
@@ -40,6 +44,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
+from earbrief import delivery
 from earbrief.db import database_url
 from earbrief.ingest import new_client
 from earbrief.listeners import PRIMARY, all_listeners
@@ -50,6 +55,8 @@ log = logging.getLogger(__name__)
 
 #: ``PipelineError.stage`` when the run was halted by the cap.
 SPEND_CAP_STAGE = "spend_cap"
+#: ``pipeline_runs.outcome`` of a listener the global daily cap kept from starting (EAR-56).
+GLOBAL_CAP_STAGE = "global_spend_cap"
 
 #: $10 a month (design section 13) over 30 days.
 DEFAULT_SPEND_CAP_CENTS = 33
@@ -78,6 +85,15 @@ _ADD_SPEND = text("""
       tts_characters = daily_spend.tts_characters + EXCLUDED.tts_characters
 """)
 
+# Deleted listeners' usage stays in the day's total (EAR-60b, design 18.9).
+_GLOBAL_SPEND = text("""
+    SELECT
+      COALESCE((SELECT SUM(tokens) FROM daily_spend WHERE episode_date = :date), 0)
+        + COALESCE((SELECT SUM(tokens) FROM retired_spend WHERE episode_date = :date), 0),
+      COALESCE((SELECT SUM(tts_characters) FROM daily_spend WHERE episode_date = :date), 0)
+        + COALESCE((SELECT SUM(tts_characters) FROM retired_spend WHERE episode_date = :date), 0)
+""")
+
 _SET_COST = text("""
     UPDATE episodes SET cost_cents = :cents
     WHERE listener_id = :listener AND episode_date = :date
@@ -91,6 +107,14 @@ _SEGMENT_TEXTS = text("""
 
 _EPISODE_STATUS = text("""
     SELECT status FROM episodes WHERE listener_id = :listener AND episode_date = :date
+""")
+
+# True for a listener who started after that date's morning run did: they were not in it, and
+# their first episode is the first-episode job's (EAR-59). No marker row: not late, as before.
+_JOINED_AFTER_RUN = text("""
+    SELECT l.started_at > m.started_at
+    FROM listeners l JOIN morning_runs m ON m.episode_date = :date
+    WHERE l.id = :listener
 """)
 
 
@@ -215,6 +239,28 @@ class SpendGuard:
         )
 
 
+def global_spent_cents(conn: Connection, *, episode_date: dt.date, config: SpendConfig) -> float:
+    """What ``episode_date`` has cost so far across every listener, shared stages included.
+
+    Priced with the same :class:`SpendConfig` as the per-listener cap, so the two caps cannot
+    disagree about what a token or a character costs (decision 0008).
+    """
+    tokens, characters = conn.execute(_GLOBAL_SPEND, {"date": episode_date}).one()
+    return config.cents(int(tokens), int(characters))
+
+
+def global_cap_reached(
+    conn: Connection, *, episode_date: dt.date, config: SpendConfig, cap_cents: int | None
+) -> bool:
+    """Whether no new listener episode may start for ``episode_date`` (design 18.7).
+
+    False with no cap. EAR-59's first-episode jobs call this too.
+    """
+    if cap_cents is None:
+        return False
+    return global_spent_cents(conn, episode_date=episode_date, config=config) >= cap_cents
+
+
 def uncached_tts_characters(
     conn: Connection,
     *,
@@ -293,10 +339,15 @@ async def check_published(
 ) -> bool:
     """Alert unless every listener's ``episode_date`` episode is published.
 
-    One alert names every listener still without one. True when it was sent.
+    One alert names every listener still without one. True when it was sent. A listener who
+    started after that day's morning run began is left out: their episode is the job's (EAR-59).
     """
     missing = []
     for listener in all_listeners(conn):
+        if conn.execute(
+            _JOINED_AFTER_RUN, {"listener": listener.id, "date": episode_date}
+        ).scalar():
+            continue
         status = conn.execute(
             _EPISODE_STATUS, {"listener": listener.id, "date": episode_date}
         ).scalar()
@@ -312,6 +363,59 @@ async def check_published(
         message = f"No episode published for {episode_date} ({detail})."
     await notify(client, alerts, message, title="earbrief: missed publish")
     return True
+
+
+def _missed_message(missed: list[delivery.Missed], *, started: int) -> str:
+    """The tick check's push, in the format of :func:`check_published`.
+
+    Listeners are named by their listener name, as today; dates are each one's local date.
+    """
+    dates = ", ".join(sorted({str(m.episode_date) for m in missed}))
+    if len(missed) == 1 and missed[0].listener.id == PRIMARY and started == 1:
+        return f"No episode published for {dates} (status: {missed[0].status or 'no episode'})."
+    detail = ", ".join(f"{m.listener.name}: {m.status or 'no episode'}" for m in missed)
+    return f"No episode published for {dates} ({detail})."
+
+
+async def check_tick(
+    conn: Connection, client: httpx.AsyncClient, *, now: dt.datetime, alerts: AlertConfig
+) -> bool:
+    """The hourly check (EAR-B32b): one push naming every listener whose local 06:00 hour has
+    come without a published episode. True when it was sent.
+    """
+    missed = delivery.missed_listeners(conn, now)
+    if not missed:
+        return False
+    await notify(
+        client,
+        alerts,
+        _missed_message(missed, started=len(all_listeners(conn))),
+        title="earbrief: missed publish",
+    )
+    return True
+
+
+async def _check_tick_command(now: dt.datetime, alerts: AlertConfig) -> int:
+    engine = create_engine(database_url(), poolclass=NullPool)
+    async with new_client() as http:
+        try:
+            with engine.connect() as conn:
+                sent = await check_tick(conn, http, now=now, alerts=alerts)
+        except OperationalError:
+            print("cannot read the database; alerting", file=sys.stderr)
+            await alert_best_effort(
+                http,
+                "Could not check the episodes: the database is unreachable.",
+                title="earbrief: missed publish",
+            )
+            return 1
+        except AlertError as exc:
+            print(f"alert not delivered: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            engine.dispose()
+    print("tick check: " + ("missed episodes, alert sent" if sent else "nothing missed"))
+    return 0
 
 
 async def _check_command(episode_date: dt.date, alerts: AlertConfig) -> int:
@@ -349,15 +453,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument(
         "--date",
         type=dt.date.fromisoformat,
-        default=dt.datetime.now(dt.UTC).date(),
-        help="episode date, YYYY-MM-DD (default: today, UTC, as for the run)",
+        default=None,
+        help="episode date, YYYY-MM-DD (default: today, UTC, as for the run). Always the "
+        "one-date check, whether or not delivery by time zone is on",
+    )
+    check.add_argument(
+        "--tick",
+        action="store_true",
+        help="the hourly per-listener check (needs DELIVERY_BY_TIME_ZONE; otherwise does nothing)",
     )
     args = parser.parse_args(argv)
+    if args.tick and args.date is not None:
+        parser.error("--tick and --date cannot be used together")
+    settings = delivery.DeliveryConfig.from_env()
+    if args.tick and not settings.enabled:
+        print("delivery by time zone is off; nothing checked")
+        return 0
     alerts = AlertConfig.from_env()
     if alerts is None:
         print("NTFY_TOPIC is not set; the check cannot alert anyone", file=sys.stderr)
         return 2
-    return anyio.run(_check_command, args.date, alerts)
+    if settings.enabled and args.date is None:
+        return anyio.run(_check_tick_command, dt.datetime.now(dt.UTC), alerts)
+    return anyio.run(_check_command, args.date or dt.datetime.now(dt.UTC).date(), alerts)
 
 
 if __name__ == "__main__":

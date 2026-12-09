@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Your feed link{% endblock %}
+{% block content %}
+  <h1>Your feed link</h1>
+  <p class="muted">Step 3 of 3</p>
+  {% if feed_url %}
+    <p class="notice notice--ok" role="status" aria-live="polite" id="first-episode" data-state="{{ first_state }}">You’re set up. {{ first_message }}</p>
+    {% if first_state in ("queued", "running") %}
+    <noscript><p><a href="/onboarding/subscribe">Check again</a></p></noscript>
+    {% endif %}
+    {% include "_feed_link.html" %}
+    <p><a href="/account">Done</a></p>
+  {% elif started_only %}
+    <p>You’re set up. Your feed link was shown once, when you finished, and can’t be shown again.</p>
+    {% if first_state != "none" %}
+    <p class="notice notice--ok" role="status" aria-live="polite" id="first-episode" data-state="{{ first_state }}">{{ first_message }}</p>
+    {% if first_state in ("queued", "running") %}
+    <noscript><p><a href="/onboarding/subscribe">Check again</a></p></noscript>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/onboarding/feed-link">
+      <button type="submit" class="button--danger">Get a new feed link</button>
+      <p class="field__hint">Your old link keeps working in podcast apps for seven days, then stops. You will need to add the new one.</p>
+    </form>
+    <p><a href="/account">Done</a></p>
+  {% else %}
+    <p class="notice" role="status">You’re set up. {{ first_message }}</p>
+    <p class="notice notice--warn" role="status">Feeds are switched off right now; your link will appear on your account page.</p>
+    <p><a href="/account">Done</a></p>
+  {% endif %}
+{% endblock %}
+{% block scripts %}
+  {% if first_state in ("queued", "running") %}
+  <script>
+    (function () {
+      var notice = document.getElementById("first-episode");
+      if (!notice || !window.fetch) return;
+      var prefix = notice.textContent.indexOf("You’re set up.") === 0 ? "You’re set up. " : "";
+      var stop = Date.now() + 15 * 60 * 1000;
+      function poll() {
+        if (Date.now() > stop) return;
+        fetch("/onboarding/first-episode", { credentials: "same-origin", cache: "no-store" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (!d) return;
+            notice.textContent = prefix + d.message;
+            notice.setAttribute("data-state", d.state);
+            if (d.state === "queued" || d.state === "running") setTimeout(poll, 10000);
+          })
+          .catch(function () { setTimeout(poll, 10000); });
+      }
+      setTimeout(poll, 10000);
+    })();
+  </script>
+  {% endif %}
+  {% if feed_url %}
+  {% include "_copy_script.html" %}
+  {% endif %}
+{% endblock %}
