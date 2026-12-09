@@ -17,10 +17,11 @@ this file and `PLAN.md` are the source of truth, not the conversation.
   - Narrowed run: 130 passed. Tester PASS, reviewer PASS.
   - Fix round 1 (test-only): the new shellcheck test now fails in CI if shellcheck is missing. I
     checked that diff myself.
-- **Stash 21e571d** (the first round's failed recording) is superseded. I left it in the stash; drop
-  it when you like.
+- **Stash 21e571d** (the first round's failed recording) is superseded. Peter cleared it and the four
+  older stashes (EAR-62, 48, 46, 45) on 2026-12-09; there are no stashes now.
 - **Blocked:** unchanged. EAR-44 and EAR-47 still need a snapshot.
-- **Needs Peter:** new, at the top of BLOCKED.md: shellcheck all of `scripts/*.sh` in CI? Optional.
+- **Needs Peter:** answered 2026-12-09: yes, groomed as EAR-B36, for the ninth run with EAR-44 and
+  EAR-47.
 - **After merge:** nothing new. Watch the first mornings' transitions scores in the run log.
 - **Merge 4:** a7d41ad (plan only) and 5043803 can join merge 4, after 6bacf17 and once CI on this
   summary commit is green. 5043803 has no migration, setting or infra change. In production it

@@ -11,6 +11,9 @@ Only `box/deploy-box.sh` is linted in CI (`image.yml`). EAR-B33 added a pytest t
 `scripts/record-replies.sh` alone. If you want every `scripts/*.sh` linted, groom a story for it;
 the loop did not create one.
 
+Answer (2026-12-09): yes. Groomed as EAR-B36 (XS, Ready). Don't start a run just for it: it goes in
+the ninth run with EAR-44 and EAR-47, once a snapshot is in `var/snapshots/`.
+
 ### EAR-B33: may the loop re-record replies a second time? (2026-12-09)
 
 The change is built and its own tests pass: the judge now sees each segment's spoken label

@@ -355,3 +355,11 @@ Board: https://www.notion.so/429074d920fe819f92f4d32e1968868a · Estimate M · S
 **Done when:** A merge to main deploys first to a staging stack (same image, a separate earbrief_staging database on the shared RDS instance, fake LLM and TTS providers), runs one morning end to end there, and promotes to production only if that run publishes; a failed staging run leaves production untouched and sends an ntfy alert; docs/shared-box.md covers it.
 
 **Notes and traps:** Today a merge goes straight to the production box. Once other people's mornings depend on it, a bad deploy at night means an empty feed for everyone at 6am. An agent writes the apps-infra and workflow changes and the exact commands; Peter applies them as apps-admin. Keep cost near zero: fake providers, and the staging web container only runs during the check.
+
+## EAR-B36: Lint every scripts/*.sh with shellcheck in CI
+
+Board: https://www.notion.so/431074d920fe8158987af7eaad87cc0b · Estimate XS · Seq 95.7 (added 2026-12-09)
+
+**Done when:** CI runs shellcheck on every scripts/*.sh (today test.sh, record-replies.sh and ios-test.sh) alongside box/deploy-box.sh, and fails on any finding; existing findings are fixed in the scripts, not silenced, unless a directive comment says why; a new script under scripts/ is picked up without editing the workflow; scripts/test.sh passes.
+
+**Notes and traps:** From EAR-B33's review (BLOCKED.md, 2026-12-09). Today only box/deploy-box.sh is linted in CI (image.yml), and EAR-B33 added a pytest that runs shellcheck on record-replies.sh alone: either widen that test to every script or replace it with the CI step, not both. ios-test.sh runs on macOS; shellcheck is static, so lint it anyway. Peter, 2026-12-09: groom it, but don't start a run just for it; it goes in the ninth run with EAR-44 and EAR-47.
