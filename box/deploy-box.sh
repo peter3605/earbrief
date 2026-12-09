@@ -231,9 +231,11 @@ staging_check() {
     }
 
     if [ -z "$step" ]; then
-        staging_step reset 180 run --rm -T reset &&
+        if staging_step reset 180 run --rm -T reset &&
             staging_step migrate 180 run --rm -T migrate &&
-            staging_step worker 600 run --rm -T worker worker --date "$run_date" || true
+            staging_step worker 600 run --rm -T worker worker --date "$run_date"; then
+            :
+        fi
     fi
     if [ -z "$step" ]; then
         # Its last line is the outcome: exit 0 alone is not enough.
@@ -244,9 +246,11 @@ staging_check() {
         fi
     fi
     if [ -z "$step" ]; then
-        staging_step web 180 up -d --wait --wait-timeout 120 web &&
+        if staging_step web 180 up -d --wait --wait-timeout 120 web &&
             staging_step probe 180 exec -T web python -m earbrief.staging probe \
-                --date "$run_date" || true
+                --date "$run_date"; then
+            :
+        fi
     fi
 
     # A web that never got healthy or a failed probe: its logs go with the down.

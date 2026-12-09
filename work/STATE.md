@@ -25,13 +25,17 @@ Nothing is merged; `origin/main` is at 3fc3915 (merge 1 of 4), unchanged by this
 
 **Safe for the next merge** (on top of what is already on main, once CI is green on e5a8b71):
 - 49c3238 and e5a8b71: plan and docs only.
-- 362e15c (EAR-64): safe before the infra patch. With no staging parameter the deploy prints
+- 362e15c (EAR-64) plus its CI fix (the commit after the summary): safe before the infra patch. With no staging parameter the deploy prints
   `staging: not configured ...` and runs as before. Merge it on its own and read that line in
   the first deploy's log. The workflow now waits up to 1860 s, but the document still stops
   at 900 s until the patch is applied, so a hung deploy fails as it does today.
 
-**CI:** 362e15c's run was superseded by e5a8b71's, which was pending when this summary was written.
-Check `gh pr checks 60` before merging.
+**CI:** the push of the summary commit failed `build` at shellcheck: CI's newer shellcheck flags
+SC2015 in step 0b, which the local 0.12.0 passed. Fixed in the EAR-64 CI round (brief
+`work/tasks/EAR-64-ci.md`): two `&& ... || true` chains became `if` blocks, with no behaviour change
+and 40 tests passing unedited. I checked the 6-line diff myself instead of running a separate test
+and review round. **Merge EAR-64 together with this CI fix commit, never 362e15c alone.** CI for
+the fix was pending when the run ended; check `gh pr checks 60` before merging.
 
 ## Earlier summary
 
@@ -178,6 +182,8 @@ no content beyond it); not merged into loop/public, per Peter. CI green on ca0d9
 EAR-B33 blocked (needs a second record-replies run; stash 21e571d). EAR-64 done (one fix round: AWS_REGION before the staging SSM read, alert via docker run, web logs on failure); infra part in docs/checklists/apps-infra/EAR-64.md is Peter's. EAR-53p and EAR-67p written (docs/checklists/apps-infra/EAR-53.md, docs/checklists/launch.md); board stories left as they are. EAR-47/EAR-44 left: no snapshot.
 
 ## Log
+
+- 2026-12-09: EAR-64 CI round: shellcheck SC2015 in step 0b (CI's shellcheck is newer than local 0.12.0); fixed with if blocks, tests unedited.
 
 - 2026-12-09: EAR-64 done after one fix round (review blocker: SSM read before AWS_REGION was set, which would have failed every deploy). Tester 68 passed on the narrowed run; reviewer PASS. Infra checklist written; after-merge entry added.
 
