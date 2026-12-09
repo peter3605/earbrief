@@ -5,6 +5,36 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Seventh run, finished 2026-12-09.** Every task in Phase D of `PLAN.md` is `done` or `blocked`.
+Nothing is merged; `origin/main` is at 3fc3915 (merge 1 of 4), unchanged by this run.
+
+**Done:**
+- EAR-64: staging (362e15c), In Review on the board. `deploy.sh` runs a fake-provider morning on the
+  new image against `earbrief_staging` and deploys production only if it publishes and the feed
+  serves the episode. It stays off until `/earbrief/staging/DATABASE_URL` exists. The infra part is
+  Peter's: `docs/checklists/apps-infra/EAR-64.md` (login and database, two SSM parameters, the
+  deploy document timeout from 900 to 1800 s, in that order).
+- EAR-53 prep (e5a8b71): `docs/checklists/apps-infra/EAR-53.md`, the SES setup for
+  earbrief.peterho.dev with a draft production-access request. Board story untouched.
+- EAR-67 prep (e5a8b71): `docs/checklists/launch.md`, launch day in order. Board story untouched.
+
+**Blocked:**
+- EAR-B33: the re-recorded replies fail replay from live script-model variance, and a second
+  `record-replies.sh` run needs Peter's OK (BLOCKED.md; resume with `git stash apply 21e571d`).
+- EAR-44 and EAR-47: no pg_dump in `var/snapshots/`.
+
+**Safe for the next merge** (on top of what is already on main, once CI is green on e5a8b71):
+- 49c3238 and e5a8b71: plan and docs only.
+- 362e15c (EAR-64): safe before the infra patch. With no staging parameter the deploy prints
+  `staging: not configured ...` and runs as before. Merge it on its own and read that line in
+  the first deploy's log. The workflow now waits up to 1860 s, but the document still stops
+  at 900 s until the patch is applied, so a hung deploy fails as it does today.
+
+**CI:** 362e15c's run was superseded by e5a8b71's, which was pending when this summary was written.
+Check `gh pr checks 60` before merging.
+
+## Earlier summary
+
 **Fifth and sixth runs, finished 2026-12-09.** Every task in `PLAN.md` is `done` or `blocked`.
 Everything is on `loop/public` in draft PR #60. Nothing is merged.
 
