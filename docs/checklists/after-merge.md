@@ -102,3 +102,4 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       Then check that `app_listen_events` gets rows for that listener once the phone is back online.
       CarPlay needs an Apple entitlement before it shows a CarPlay app; the lock-screen controls
       work in the car already.
+- [ ] EAR-B26d: on a signed build, sign in on two devices, delete nothing, then sign out on one. Wait until that app's session is ended or expired, then open the app and pull to refresh. It should return to the sign-in screen, not show an error.

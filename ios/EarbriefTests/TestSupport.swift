@@ -63,6 +63,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 /// A fake EarbriefAPI for view-model tests. Only `me`, `signIn`, `signOut` and friends used by
 /// AuthModel are configurable; the rest fail the test if called.
 final class FakeAPI: EarbriefAPI, @unchecked Sendable {
+    let unauthenticated = UnauthenticatedHook()
     var meResult: Result<Me, Error> = .failure(APIError.notFound)
     var signInResult: Result<Void, Error> = .success(())
     var requestLinkResult: Result<Void, Error> = .success(())

@@ -95,9 +95,9 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-06, fifth run. Done: EAR-69 (5c78348, CI green), EAR-68 (8b75d77, pushed). In progress:
-EAR-B28b fix round 3 (stash dc2a3bd applied, after-merge.md conflict resolved by keeping both;
-stash entry still in the list until commit). Then B29b, B29c, B26d, B30b, B34, B35.
+2026-12-08, sixth run (Peter: "continue"). origin/main has nothing new; CI green on the last push.
+Load average was ~110 at start (no simulator hog left; testmanagerd gone). EAR-69b stays blocked.
+EAR-B26d done (see Log). Next: B30b, then B34, B35.
 
 ## Log
 
@@ -228,3 +228,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-06 EAR-B29b done: stash 09c8c3c applied; implementer wrapped the two metrics.py lines with Edit (Peter's permission), narrowed run 87 passed. Shard 3/5 hit the 600 s cap under load (shard 2/5 took 9m38s), so the tester ran an 8-way split: all 8 `== all checks passed`, 2413 passed; 1/8 (tests/test_jobs.py alone, plus lint/alembic/Worker) took 9m48s. Review PASS. Added EAR-69b (default shard count and shard 1's overhead). Stash entry dropped.
 - 2026-12-06 EAR-B29c done (doc-only, orchestrator wrote it): DESIGN G2, the follow_up_bonus line and sentence, the §9 signal table (two app rows, thumb wins), and the profile update block, all per 0019. Review PASS. Needs Peter: other stale thumbs-only passages (bandit reward ~556 and six more), with proposed wording in BLOCKED.md.
 - 2026-12-06 Plan change: EAR-69b moved ahead of EAR-B26d (it has no dependents; every later task needs a full local run that fits under the cap). Decision 0021 `## Changes`, brief work/tasks/EAR-69b.md. No board story: a Needs Peter entry asks Peter to groom it.
+- 2026-12-09 EAR-B26d done: `api_user` answers 401 `unauthenticated` + `WWW-Authenticate: Bearer` (new code, distinct from `invalid_token`; spec api.md, ios-app.md, decision 0016 Changes). iOS: APIClient clears the token and fires one hook on 401 `unauthenticated` from any bearer call; AuthModel signs out. Fix round 1: linkApple/deleteAccount showed "Something went wrong" on the sign-in screen; fixed. Tester added tests/test_api_b26d_probes.py. All 5 shards `== all checks passed` (load ~5 by then), ios `== ios checks passed`. Review PASS. Notes for EAR-B34's brief: `tokens.clear()` clears the token held now, not the one the failed call sent (race after a fresh sign-in); AuthModel's new catches rely on the client hook having run `onSessionEnd`.

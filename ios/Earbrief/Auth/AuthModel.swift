@@ -31,6 +31,14 @@ final class AuthModel {
     init(api: any EarbriefAPI, tokens: any TokenStore) {
         self.api = api
         self.tokens = tokens
+        api.unauthenticated.subscribe { [weak self] in self?.sessionUnauthenticated() }
+    }
+
+    /// The client cleared the token after a 401 `unauthenticated`; the sign-in screen is the message.
+    private func sessionUnauthenticated() {
+        guard state != .signedOut else { return }
+        onSessionEnd?()
+        state = .signedOut
     }
 
     /// The launch check, and the retry.
@@ -51,6 +59,9 @@ final class AuthModel {
             onSessionEnd?()
             state = .signedOut
         } catch APIError.notSignedIn {
+            state = .signedOut
+        } catch APIError.unauthorized("unauthenticated") {
+            // The client already cleared the token and moved to .signedOut through the hook.
             state = .signedOut
         } catch {
             loadError = Self.sentence(for: error)
@@ -99,6 +110,9 @@ final class AuthModel {
             do {
                 try await api.linkApple(identityToken: identityToken, nonce: nonce)
                 state = .signedIn(try await api.me())
+            } catch APIError.unauthorized("unauthenticated") {
+                // Signed out through the hook; the sign-in screen is the message.
+                state = .signedOut
             } catch {
                 message = Self.sentence(for: error)
             }
@@ -115,6 +129,9 @@ final class AuthModel {
             tokens.clear()
             onSessionEnd?()
             state = .signedOut
+        } catch APIError.unauthorized("unauthenticated") {
+            // Signed out through the hook; nothing to show.
+            return nil
         } catch {
             let sentence = Self.sentence(for: error)
             message = sentence
@@ -147,6 +164,8 @@ final class AuthModel {
             } catch APIError.notFound {
                 tokens.clear()
                 onSessionEnd?()
+                state = .signedOut
+            } catch APIError.unauthorized("unauthenticated") {
                 state = .signedOut
             } catch {
                 message = Self.sentence(for: error)

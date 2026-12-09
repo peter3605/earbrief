@@ -61,7 +61,26 @@ enum Route: CaseIterable {
     }
 }
 
+/// One place to hear that the server no longer knows the session (401 `unauthenticated`, EAR-B26d).
+/// `APIClient` fires it after clearing the token store; `AuthModel` subscribes. The handler runs on
+/// the main actor and `fire()` returns after it ran, so a caller that awaited the failed call can
+/// rely on the state having changed.
+final class UnauthenticatedHook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@MainActor @Sendable () -> Void)?
+
+    func subscribe(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        lock.withLock { self.handler = handler }
+    }
+
+    func fire() async {
+        guard let handler = lock.withLock({ self.handler }) else { return }
+        await MainActor.run { handler() }
+    }
+}
+
 protocol EarbriefAPI: Sendable {
+    var unauthenticated: UnauthenticatedHook { get }
     func requestSigninLink(email: String) async throws
     @discardableResult func signIn(linkToken: String) async throws -> Date
     @discardableResult func signInWithApple(identityToken: String, nonce: String) async throws -> Date
@@ -91,6 +110,7 @@ struct APIClient: EarbriefAPI {
     let baseURL: URL
     let session: URLSession
     let tokens: any TokenStore
+    let unauthenticated = UnauthenticatedHook()
 
     init(baseURL: URL, tokens: any TokenStore, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -254,7 +274,14 @@ struct APIClient: EarbriefAPI {
         guard let http = response as? HTTPURLResponse else { throw APIError.transport }
         guard (200..<300).contains(http.statusCode) else {
             let code = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            throw APIError.from(status: http.statusCode, code: code)
+            let error = APIError.from(status: http.statusCode, code: code)
+            // A bearer the server no longer accepts: forget it and tell the app, whatever the call
+            // was. `invalid_token` and `invalid_link` mean the submitted token failed, not the session.
+            if route.needsBearer, error == .unauthorized("unauthenticated") {
+                tokens.clear()
+                await unauthenticated.fire()
+            }
+            throw error
         }
         return data
     }

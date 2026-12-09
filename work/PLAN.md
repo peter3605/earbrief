@@ -140,7 +140,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | done |
 | EAR-B30a | Sources and why, part 1: record the score terms, the why service, the API field and the web episode page | EAR-B26b, EAR-39 | done |
 | EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | todo |
-| EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | todo |
+| EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | done |
 | EAR-B29c | Bring DESIGN §9 and G2 in line with app listening signals | EAR-B29 | done |
 | EAR-B34 | Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch | EAR-B26c, EAR-59b | todo |
 | EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | todo |

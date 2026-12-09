@@ -57,3 +57,10 @@ service functions as the web pages. Peter added `pyjwt[crypto]` (886276a) for th
 ## Revisit if
 
 Apple sign-in should open the waitlist, or a web client other than the site needs the API.
+
+## Changes
+
+- 2026-12-08 (EAR-B26d): Peter amended EI-4 on 2026-12-06. A missing or bad bearer on `/api/v1`
+  now gets 401 `{"error": "unauthenticated"}` with `WWW-Authenticate: Bearer`. The code is new and
+  distinct so the app can tell a dead session from a rejected Apple identity token (`invalid_token`).
+  Not owned, no listener and sign-in off stay 404. Spec: `docs/specs/api.md`, "Common rules".

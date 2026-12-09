@@ -1205,11 +1205,16 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   of kind `api`: 30 days, renewed on use, stored only as a hash. Cookies are never read under
   `/api/v1`, so there is no CSRF to guard, and an `api` token sent as the web cookie opens no page
   (and a `web` cookie is no bearer token).
-- **A missing, malformed, unknown or expired token, a `web` cookie used as a bearer token, and a
-  user who is not active all answer 404** `{"error": "not_found"}` with no `WWW-Authenticate`
-  header, as every private web route does (EI-4). 401 is only for a bad identity token
-  (`invalid_token`) or link token (`invalid_link`) on the sign-in routes. With sign-in off (the
-  web's switch), the whole API is 404.
+- **A missing, malformed, over-long, unknown, expired or ended token, a `web` cookie used as a
+  bearer token, and a user who is not active all answer 401** `{"error": "unauthenticated"}` with
+  `WWW-Authenticate: Bearer` (EI-4 as amended 2026-12-06, `/api/v1` only; EAR-B26d). The app signs
+  out on that code and on no other. The other 401s mean the *submitted* token failed, not the
+  session: `invalid_token` (a bad Apple identity token) and `invalid_link` (a bad link token).
+  Every bearer route can answer the 401, so the table below does not repeat it. A 404 there means
+  not found, not this listener's, or no listener; a valid token learns nothing about another
+  listener's ids, and that 404 has no `WWW-Authenticate`. With sign-in off (the web's switch), the
+  whole API is 404, before any bearer check. Web pages keep 404. Test:
+  `scripts/test.sh tests/test_api.py tests/test_api_listener_isolation.py`.
 - **Routes so far.** Errors are `{"error": "<code>"}`.
 
   | Route | Reply | Errors |
@@ -1219,7 +1224,7 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   | `POST /session/apple` `{identity_token, nonce}` | 201 `{token, expires_at}` | 404 (Apple off), 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 |
   | `DELETE /session` | 204, ends this token | 404 |
   | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone} or null}` | 404 |
-  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off or a bad bearer), 401 `invalid_token`, 409 `apple_conflict` |
+  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off), 401 `unauthenticated` (a bad bearer), 401 `invalid_token` (a bad identity token), 409 `apple_conflict` |
   | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
 
   **Listener routes (B26b).** Each needs a bearer and the user's listener (none: 404), and works
@@ -1309,6 +1314,12 @@ chapters, background and lock-screen audio, downloads for offline listening, thu
 complete, skip and stop events per chapter, queued on disk while offline and sent to
 `POST /api/v1/listen-events`. The unit tests cover the tracker, queue, model and downloads; playback
 on a device is checked after merge.
+
+- **A dead session signs out from any call.** When a call that sent a bearer gets 401
+  `unauthenticated`, `APIClient` clears the Keychain token and fires one hook
+  (`UnauthenticatedHook`); `AuthModel` subscribes and moves to the sign-in screen, with no message.
+  The call still throws. `invalid_token` and `invalid_link` do not sign out. A 404 from `me()` at
+  launch still clears the token (sign-in off).
 
 - **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
   builds the app and runs the unit tests on the first available iPhone simulator, with no signing.
