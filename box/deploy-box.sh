@@ -15,6 +15,10 @@
 # SHA (ECR keeps the last three images). Same pattern as edgefinder-v2.
 #
 # Then, from the extracted copy:
+#  0b. staging check, only when SSM has /earbrief/staging/DATABASE_URL (EAR-64,
+#      decision 0022): one fake-provider morning on this image against the
+#      earbrief_staging database, and a probe of its feed. A failure sends an
+#      ntfy push and stops here, before step 1: production is untouched.
 #   1. render /opt/earbrief/.env from SSM /earbrief/<NAME>
 #   2. record the image in .env, so `docker compose ps/logs` and the timers work
 #   3. alembic upgrade head, one-shot on the new image
@@ -22,7 +26,7 @@
 #   5. up -d --wait: replace the web container and wait for /healthz
 #   6. prove the edge hop: the shared Caddy fetches /healthz by container name
 #
-# Steps 1-4 fail before the running container is touched, so a missing secret,
+# Steps 0b-4 fail before the running container is touched, so a missing secret,
 # a failed migration or a broken configuration stops the deploy with the old
 # web still serving. The worker is not a long-running container: the next
 # morning's timer runs whatever image .env names, so step 2 is what moves it.
@@ -39,6 +43,10 @@ main() {
     local app_dir=${APP_DIR:-/opt/earbrief}
     local param_path=${PARAM_PATH:-/earbrief}
     cd "$app_dir"
+
+    # The instance profile supplies credentials but no region. Exported here so
+    # every SSM read in the script (the staging check's included) has one.
+    export AWS_REGION=${AWS_REGION:-us-east-1}
 
     fail() {
         printf '\n\033[31mDEPLOY FAILED\033[0m: %s\n\n' "$1" >&2
@@ -84,14 +92,15 @@ main() {
         fi
         docker rm "$cid" >/dev/null
         local f
-        for f in deploy-box.sh docker-compose.box.yml; do
+        for f in deploy-box.sh docker-compose.box.yml docker-compose.staging.yml; do
             [ -s "$staging/$f" ] || { rm -rf "$staging"; fail "$IMAGE is missing /app/box/$f"; }
         done
         chmod 755 "$staging/deploy-box.sh"
-        chmod 644 "$staging/docker-compose.box.yml"
+        chmod 644 "$staging/docker-compose.box.yml" "$staging/docker-compose.staging.yml"
         # rename(2) within one filesystem: each file is replaced whole, and
         # this running copy keeps its own inode.
         mv -f "$staging/docker-compose.box.yml" "$app_dir/docker-compose.box.yml"
+        mv -f "$staging/docker-compose.staging.yml" "$app_dir/docker-compose.staging.yml"
         mv -f "$staging/deploy-box.sh" "$app_dir/deploy.sh"
         rm -rf "$staging"
 
@@ -101,9 +110,15 @@ main() {
 
     local compose=(docker compose -f "$app_dir/docker-compose.box.yml")
 
+    # --- 0b. Staging check ---------------------------------------------------
+    # Nothing in this step writes /opt/earbrief/.env, runs a production compose
+    # command or touches production's database (docs/specs/staging.md).
+    staging_check "$app_dir" "$param_path" "$sha"
+
     # --- 1. .env from SSM --------------------------------------------------
     echo "==> rendering .env from SSM $param_path"
-    render_env "$app_dir/.env" "$param_path"
+    render_env "$app_dir/.env" "$param_path" \
+        DATABASE_URL LLM_API_KEY TTS_API_KEY FEED_TOKEN ADMIN_TOKEN LISTEN_SALT NTFY_TOPIC
 
     # --- 2. Record the image -------------------------------------------------
     printf "EARBRIEF_IMAGE='%s'\n" "$IMAGE" >> "$app_dir/.env"
@@ -158,18 +173,127 @@ main() {
     printf '\n\033[32mDeployed %s\033[0m\n' "$sha"
 }
 
+# One fake-provider morning on this image against the staging database, then a
+# probe of its feed. Returns normally when staging is not configured, is skipped,
+# or passed; otherwise sends the alert and fails the deploy (EAR-64).
+staging_check() {
+    local app_dir=$1 param_path=$2 sha=$3
+    local stg_dir="$app_dir/staging" stg_path="$param_path/staging"
+
+    # An SSM read error is a failure, not "not configured".
+    local names
+    names=$(aws ssm get-parameters-by-path --path "$stg_path" \
+        --query 'Parameters[].Name' --output text) ||
+        fail "could not read SSM $stg_path (check the instance role)"
+    if [[ " ${names//$'\t'/ } " != *" $stg_path/DATABASE_URL "* ]]; then
+        echo "staging: not configured (no $stg_path/DATABASE_URL); deploying without a check"
+        return 0
+    fi
+
+    if [ -e "$stg_dir/SKIP_ONCE" ]; then
+        rm -f "$stg_dir/SKIP_ONCE"
+        printf '\n\033[33m================================================\n'
+        printf ' STAGING CHECK SKIPPED (SKIP_ONCE was set; now deleted)\n'
+        printf ' Deploying %s without a staging run.\n' "$sha"
+        printf '================================================\033[0m\n\n'
+        return 0
+    fi
+
+    local run_date step='' log
+    run_date=$(date -u +%F)
+    log=$(mktemp "$app_dir/.staging.XXXXXX")
+    # shellcheck disable=SC2064  # expand now: $log is local to this function
+    trap "rm -f '$log'" EXIT
+    local scompose=(docker compose -f "$app_dir/docker-compose.staging.yml"
+        --project-directory "$stg_dir" --env-file "$stg_dir/.env" --profile oneshot)
+
+    echo "==> staging check on $sha (date $run_date)"
+    mkdir -p "$stg_dir"
+    # A subshell: render_env's `fail` exits it, and the alert below still runs.
+    if ! (render_env "$stg_dir/.env" "$stg_path" DATABASE_URL FEED_TOKEN) ||
+        ! printf "EARBRIEF_IMAGE='%s'\n" "$IMAGE" >> "$stg_dir/.env"; then
+        step=render
+    fi
+
+    # staging_step <step> <seconds> <docker compose args...>
+    staging_step() {
+        local name=$1 limit=$2
+        shift 2
+        echo "==> staging: $name"
+        if timeout "$limit" "${scompose[@]}" "$@" > "$log" 2>&1; then
+            tail -n 3 "$log"
+            return 0
+        fi
+        step=$name
+        echo "staging step $name failed; last 40 lines:" >&2
+        tail -n 40 "$log" >&2
+        return 1
+    }
+
+    if [ -z "$step" ]; then
+        staging_step reset 180 run --rm -T reset &&
+            staging_step migrate 180 run --rm -T migrate &&
+            staging_step worker 600 run --rm -T worker worker --date "$run_date" || true
+    fi
+    if [ -z "$step" ]; then
+        # Its last line is the outcome: exit 0 alone is not enough.
+        if [ "$(tr -d '\r' < "$log" | grep -v '^$' | tail -n 1)" != "status=published" ]; then
+            step=worker
+            echo "the staging worker did not print status=published; last 40 lines:" >&2
+            tail -n 40 "$log" >&2
+        fi
+    fi
+    if [ -z "$step" ]; then
+        staging_step web 180 up -d --wait --wait-timeout 120 web &&
+            staging_step probe 180 exec -T web python -m earbrief.staging probe \
+                --date "$run_date" || true
+    fi
+
+    # A web that never got healthy or a failed probe: its logs go with the down.
+    if [ "$step" = web ] || [ "$step" = probe ]; then
+        echo "staging web logs (last 80 lines):" >&2
+        timeout 60 "${scompose[@]}" logs --no-color --tail=80 web >&2 || true
+    fi
+
+    # Always, pass or fail: stop the staging web and remove its audio volume.
+    echo "==> staging: down"
+    timeout 180 "${scompose[@]}" down -v --remove-orphans > "$log" 2>&1 ||
+        { echo "warning: staging down failed" >&2; tail -n 20 "$log" >&2; }
+
+    if [ -z "$step" ]; then
+        printf '\033[32m  ok\033[0m  staging check passed\n'
+        trap - EXIT
+        rm -f "$log"
+        return 0
+    fi
+
+    # The topic goes to the alert container by name, never as a value in argv.
+    local topic
+    if topic=$(aws ssm get-parameter --name "$param_path/NTFY_TOPIC" --with-decryption \
+        --query Parameter.Value --output text 2>/dev/null) && [ -n "$topic" ]; then
+        # docker run, not compose: it must work with no staging .env (render failed).
+        NTFY_TOPIC=$topic timeout 180 docker run --rm -e NTFY_TOPIC "$IMAGE" \
+            python -m earbrief.staging alert --sha "$sha" --step "$step" ||
+            echo "warning: the staging alert was not sent" >&2
+    else
+        echo "warning: could not read $param_path/NTFY_TOPIC; no alert sent" >&2
+    fi
+    fail "staging check failed at $step; production untouched"
+}
+
 # Render <env file> from every parameter directly under <path>, one KEY='value'
-# line each. Values are never printed.
+# line each, failing unless every name after <path> is present. Values are never
+# printed.
 render_env() {
     local env_file=$1 path=$2
+    shift 2
     # Without any of these a service is broken in a way the deploy cannot
     # otherwise see: no database; no model or voice; a feed that 404s; an
     # admin page nobody can open; listens never logged (LISTEN_SALT); the
     # 06:00 check exiting 2 (NTFY_TOPIC).
-    local required=(DATABASE_URL LLM_API_KEY TTS_API_KEY FEED_TOKEN ADMIN_TOKEN LISTEN_SALT NTFY_TOPIC)
+    # The caller passes the list: production's, or the staging check's two.
+    local required=("$@")
 
-    # The instance profile supplies credentials but no region.
-    export AWS_REGION=${AWS_REGION:-us-east-1}
 
     local raw
     raw=$(aws ssm get-parameters-by-path \

@@ -169,7 +169,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-B33 | Tell the judge that code speaks the section labels | | blocked |
-| EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | todo |
+| EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | done |
 | EAR-53p | EAR-53 prep (doc-only): the SES setup checklist for earbrief.peterho.dev | | todo |
 | EAR-67p | EAR-67 prep (doc-only): the launch-day checklist | EAR-53p | todo |
 | EAR-47 | Measure real limits (only with a snapshot in var/snapshots/): none on 2026-12-09, left as it is | | blocked |

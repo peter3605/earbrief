@@ -796,6 +796,28 @@ uv run pytest tests/test_tts.py
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
 | `AUDIO_CLEANUP` | *(unset: off)* | `1` or `true` removes old episode files and segment audio after the run (see Cleanup above) |
 
+### Staging check (EAR-64)
+
+`box/deploy-box.sh` runs one fake-provider morning against a separate `earbrief_staging` database
+before it touches production, and deploys only if it published and the feed serves the episode
+(decision 0022, `docs/specs/staging.md`, `docs/shared-box.md`). The commands it runs inside the
+staging containers:
+
+- `python -m earbrief.staging reset` empties the `public` schema and `AUDIO_DIR`. It exits 2
+  unless `EARBRIEF_STAGING=1` and the database name ends in `_staging`.
+- `python -m earbrief.staging probe --date YYYY-MM-DD [--base-url ...]` waits up to 60 s for
+  `/healthz`, then needs a feed item for the date whose enclosure answers 200 as non-empty audio.
+  Exit 1 with one line on failure; the `FEED_TOKEN` is never printed.
+- `python -m earbrief.staging alert --sha SHA --step STEP` sends one ntfy push (exit 2 without
+  `NTFY_TOPIC`).
+
+| SSM parameter | Meaning |
+|---|---|
+| `/earbrief/staging/DATABASE_URL` | Turns the check on. Unset: no check, deploy as before. |
+| `/earbrief/staging/FEED_TOKEN` | The feed token the probe uses. Required when the check is on. |
+
+`uv run pytest tests/test_staging.py tests/test_deploy_box.py`
+
 ### The web service: feed, audio and admin
 
 `src/earbrief/web/app.py` serves the private podcast feed and the episode audio.

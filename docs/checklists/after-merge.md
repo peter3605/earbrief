@@ -113,3 +113,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       - it reports no colour-contrast findings;
       - "late" cells look amber, clearly apart from "missed" red;
       - hovering a bar outlines it and does not fade it.
+- [ ] EAR-64: apply `docs/checklists/apps-infra/EAR-64.md` in its order: the deploy document
+      timeout, the `earbrief_staging` login and database (it must be able to create `vector`), the two
+      `/earbrief/staging/*` parameters, `DATABASE_URL` last. Then check:
+      - the next deploy's log shows the staging morning publishing and the probe passing before step 1;
+      - no staging containers or volume are left on the box;
+      - one deliberate failure (the login set NOLOGIN) fails the deploy at `reset`, sends an ntfy push and leaves production on the previous image.
