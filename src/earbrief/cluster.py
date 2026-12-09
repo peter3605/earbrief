@@ -7,8 +7,10 @@ count how many outlets independently reported each one (section 3).
   window at or above the threshold, or starts a new story. Similarity is against
   the story's embedding, which is its canonical item's.
 - **Independent sources are originating outlets.** An item's origin is the
-  outlet it credits (``cites_source``), or else its own source, so two outlets
-  repeating one report count once. This is the no-laundering rule.
+  outlet it credits (``cites_source``), or else its own source, mapped to its
+  publisher, so two outlets repeating one report count once, and so do two feeds
+  of one publisher, or a feed and a credit naming it. This is the no-laundering rule
+  (docs/decisions/0001).
 - **Canonical item:** highest ``trust_score``, then longest summary.
 - **Developing stories.** A new story similar to one last seen in the 7 days
   before the window gets it as ``parent_story_id``.
@@ -34,7 +36,7 @@ import os
 import re
 import sys
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -95,9 +97,24 @@ def outlet_key(name: str) -> str:
     return " ".join(words[1:] if words[0:1] == ["the"] and len(words) > 1 else words)
 
 
-def independent_source_count(members: Collection[Member]) -> int:
-    """How many distinct outlets originated the reporting in these items."""
-    return len({outlet_key(m.cites_source or m.source) for m in members})
+def independent_source_count(
+    members: Collection[Member], aliases: Mapping[str, str] | None = None
+) -> int:
+    """How many distinct outlets originated the reporting in these items.
+
+    An item's origin is the old key, ``outlet_key(cites_source or source)``,
+    passed through ``aliases`` (feed name key to publisher key), so a credit
+    naming a feed and that feed's own items resolve to the same publisher and
+    the count can only fall (docs/decisions/0001).
+    """
+    aliases = aliases or {}
+    keys = (outlet_key(m.cites_source or m.source) for m in members)
+    return len({aliases.get(k, k) for k in keys})
+
+
+def publisher_aliases(conn: Connection) -> dict[str, str]:
+    """Feed name key to publisher key, for the sources that have a publisher."""
+    return {outlet_key(row.name): outlet_key(row.publisher) for row in conn.execute(_PUBLISHERS)}
 
 
 def canonical(members: Collection[Member]) -> Member:
@@ -151,6 +168,8 @@ _INSERT_STORY = text(f"""
 
 _LINK = text("INSERT INTO story_items (story_id, item_id) VALUES (:story_id, :item_id)")
 
+_PUBLISHERS = text("SELECT name, publisher FROM sources WHERE publisher IS NOT NULL")
+
 _MEMBERS = text(f"""
     SELECT i.id AS item_id, s.name AS source, s.trust_score AS trust,
            length(i.summary) AS summary_length, i.cites_source, {_SEEN_AT} AS seen_at
@@ -181,7 +200,7 @@ def _best_story(
     return (row.id, row.similarity) if row is not None else None
 
 
-def _refresh(conn: Connection, story_id: int) -> None:
+def _refresh(conn: Connection, story_id: int, aliases: Mapping[str, str]) -> None:
     """Recompute a story's aggregates from its members after one joined."""
     members = [Member(**row) for row in conn.execute(_MEMBERS, {"story_id": story_id}).mappings()]
     conn.execute(
@@ -191,7 +210,7 @@ def _refresh(conn: Connection, story_id: int) -> None:
             "canonical_id": canonical(members).item_id,
             "first_seen": min(m.seen_at for m in members),
             "last_seen": max(m.seen_at for m in members),
-            "source_count": independent_source_count(members),
+            "source_count": independent_source_count(members, aliases),
             "max_trust": max(m.trust for m in members),
         },
     )
@@ -217,6 +236,7 @@ def cluster(
     start, end = window(episode_date)
     parent_since = end - dt.timedelta(days=PARENT_LOOKBACK_DAYS)
 
+    aliases = publisher_aliases(conn)
     item_ids = conn.execute(_UNCLUSTERED, {"start": start, "end": end}).scalars().all()
     report.considered = len(item_ids)
     for item_id in item_ids:
@@ -226,7 +246,7 @@ def cluster(
 
         if best is not None and best[1] >= config.threshold:
             conn.execute(_LINK, {"story_id": best[0], "item_id": item_id})
-            _refresh(conn, best[0])
+            _refresh(conn, best[0], aliases)
             report.items_joined += 1
             continue
 

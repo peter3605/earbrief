@@ -110,6 +110,55 @@ def test_syncing_the_allowlist_twice_changes_nothing_the_second_time(conn: Conne
     assert again == SyncReport()
 
 
+SPORTS_CORROBORATORS = (
+    "New York Post NFL",
+    "New York Post NBA",
+    "New York Post NHL",
+    "Pro Football Talk",
+)
+
+
+def test_sync_adds_the_sports_corroborating_outlets_and_a_second_sync_changes_nothing(
+    conn: Connection,
+) -> None:
+    """EAR-38: ESPN alone is below the single-source bar, so a second outlet is listed."""
+    first = sync_sources(conn, load_sources())
+
+    assert set(SPORTS_CORROBORATORS) <= set(first.inserted)
+    for name in SPORTS_CORROBORATORS:
+        row = stored(conn, name)
+        assert row["class"] == "outlet"
+        assert str(row["trust_score"]) == "0.80"
+        assert row["enabled"] is True
+    assert str(stored(conn, "ESPN NFL")["trust_score"]) == "0.80"
+    assert sync_sources(conn, load_sources()) == SyncReport()
+
+
+def test_sync_writes_the_publisher_and_a_second_sync_changes_nothing(conn: Connection) -> None:
+    """docs/decisions/0001: feeds of one outlet share a publisher; single-feed ones have none."""
+    sync_sources(conn, load_sources())
+
+    assert stored(conn, "ESPN NFL")["publisher"] == "ESPN"
+    assert stored(conn, "ESPN NBA")["publisher"] == "ESPN"
+    assert stored(conn, "Pro Football Talk")["publisher"] == "NBC Sports"
+    assert stored(conn, "The Guardian World")["publisher"] is None
+    assert sync_sources(conn, load_sources()) == SyncReport()
+
+
+def test_a_changed_publisher_is_an_update(conn: Connection) -> None:
+    (spec,) = parse_sources(document(entry(publisher="Example Media")))
+    sync_sources(conn, [spec])
+    (changed,) = parse_sources(document(entry(publisher="Other Media")))
+
+    assert sync_sources(conn, [changed]).updated == ("Example",)
+    assert stored(conn, "Example")["publisher"] == "Other Media"
+
+
+def test_a_blank_publisher_is_rejected() -> None:
+    with pytest.raises(SourceConfigError, match="publisher must be a non-empty string"):
+        parse_sources(document(entry(publisher="  ")))
+
+
 # ── Validation ──────────────────────────────────────────────────────────────
 
 
@@ -301,7 +350,7 @@ def stored(conn: Connection, name: str) -> dict[str, object]:
     return dict(
         conn.execute(
             text("""
-                SELECT id, kind, class, url, trust_score, topics, enabled,
+                SELECT id, kind, class, url, trust_score, topics, enabled, publisher,
                        etag, last_modified, last_ok_at, fail_count
                 FROM sources WHERE name = :name
             """),
@@ -504,3 +553,105 @@ def test_the_sync_command_exits_two_on_a_bad_reenable(
 
     assert main(["sync", "--config", config, "--reenable", "Typo"]) == 2
     assert "no source by that name" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("prefix", "publisher"),
+    [
+        ("ESPN ", "ESPN"),
+        ("New York Post ", "New York Post"),
+        ("BBC ", "BBC"),
+        ("NPR ", "NPR"),
+        ("CNBC ", "CNBC"),
+    ],
+)
+def test_every_feed_of_a_multi_feed_publisher_names_that_publisher(
+    prefix: str, publisher: str
+) -> None:
+    """docs/decisions/0001: a missing publisher on one feed would let it count as its own outlet."""
+    feeds = [spec for spec in load_sources() if spec.name.startswith(prefix)]
+
+    assert len(feeds) >= 2
+    assert {spec.publisher for spec in feeds} == {publisher}
+
+
+# ── check --max-age-days (EAR-51) ───────────────────────────────────────────
+
+
+def dated_feed(*published: str | None) -> bytes:
+    items = "".join(
+        f"<item><title>T{n}</title><link>https://x.example/{n}</link><guid>g{n}</guid>"
+        + (f"<pubDate>{date}</pubDate>" if date else "")
+        + "</item>"
+        for n, date in enumerate(published)
+    )
+    return (
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>'
+        + items
+        + "</channel></rss>"
+    ).encode()
+
+
+def rfc822(days_ago: float) -> str:
+    import datetime as dt
+    from email.utils import format_datetime
+
+    return format_datetime(dt.datetime.now(dt.UTC) - dt.timedelta(days=days_ago))
+
+
+AGE_ROUTES: dict[str, bytes | int] = {
+    "https://fresh.example/f": dated_feed(rfc822(1), rfc822(40)),
+    "https://stale.example/f": dated_feed(rfc822(30), rfc822(60)),
+    "https://undated.example/f": dated_feed(None, None),
+}
+
+
+@pytest.fixture
+def aged(monkeypatch: pytest.MonkeyPatch) -> Feeds:
+    feeds = Feeds(AGE_ROUTES)
+    monkeypatch.setattr(sources_module, "new_client", feeds.client)
+    return feeds
+
+
+def aged_config(tmp_path: Path, *names: str) -> str:
+    return write(tmp_path, *(entry(name=n, url=f"https://{n}.example/f") for n in names))
+
+
+def test_check_without_max_age_ignores_how_old_a_feed_is(
+    aged: Feeds, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = aged_config(tmp_path, "fresh", "stale", "undated")
+
+    assert main(["check", "--config", config]) == 0
+    out = capsys.readouterr().out
+    assert "3 of 3 enabled sources ok" in out
+    assert "newest 1.0d ago" in out and "newest undated" in out
+
+
+def test_check_with_max_age_passes_a_fresh_feed(
+    aged: Feeds, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = aged_config(tmp_path, "fresh")
+
+    assert main(["check", "--config", config, "--max-age-days", "14"]) == 0
+    assert "1 of 1 enabled sources ok" in capsys.readouterr().out
+
+
+def test_check_with_max_age_fails_a_stale_feed(
+    aged: Feeds, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = aged_config(tmp_path, "fresh", "stale")
+
+    assert main(["check", "--config", config, "--max-age-days", "14"]) == 1
+    out = capsys.readouterr().out
+    assert "30.0 days old (limit 14)" in out
+    assert "1 of 2 enabled sources ok" in out
+
+
+def test_check_with_max_age_fails_an_undated_feed(
+    aged: Feeds, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = aged_config(tmp_path, "undated")
+
+    assert main(["check", "--config", config, "--max-age-days", "14"]) == 1
+    assert "FAIL  no dated entries" in capsys.readouterr().out

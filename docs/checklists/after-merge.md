@@ -1,0 +1,35 @@
+# After merge: what only Peter can check or do
+
+The loop builds and tests everything it can locally. These are the steps that need production, a
+real device, real email, a real morning, or an AWS change. The orchestrator adds to this file as
+stories finish; work through it after merging, in story order.
+
+Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
+
+## Before or at merge
+
+- [ ] EAR-38: confirm the proposed trust score (0.80, outlet class default) for the new sports outlet(s) in `config/sources.yaml`.
+- [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
+
+## After deploy
+
+- [ ] EAR-40: add `/earbrief/MEDIA_SIGNING_KEY` and redeploy (`docs/checklists/apps-infra/EAR-40.md`). Then: the feed's enclosure URLs end in `?s=…`; the newest episode still plays in Apple Podcasts and on `/listen`; `curl -s -o /dev/null -w '%{http_code}\n' https://earbrief.peterho.dev/audio/<id>.mp3` prints 404, and the same with the feed's `?s=…` appended prints 200.
+
+- [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
+- [ ] EAR-43: the first morning after deploy, listen: the open says the date and the sections coming and hands off ("We start in ..."); every story starts "In <section>:"; the lead is a multi-source story and says why it matters. If the open sounds templated ("Good morning. It's ..., and this is your briefing."), the model's open failed the check: `docker compose logs` on the run shows the reason.
+- [ ] EAR-62a: `docker logs --since 1h earbrief-api` (on the box) shows access lines starting `- - "GET ...`, with `t=REDACTED` on feed requests and `s=REDACTED` on audio, and no client IP or token anywhere.
+- [ ] EAR-62: set `LEGAL_CONTACT_EMAIL` in `box/docker-compose.box.yml` (non-secret) to the address for questions and deletion requests, and redeploy. Until then /privacy and /terms say "A contact address will be added here before launch."
+- [ ] EAR-62: confirm what backup retention RDS (`shared-postgres`) and the weekly `pg_dump` copies in `s3://apps-backups-426433020884/weekly/` actually have. The privacy page states no period until you do; then add it to the page and to `docs/specs/legal-pages.md` (or ask the loop to).
+- [ ] EAR-62: apply the Caddy log change, `docs/checklists/apps-infra/EAR-62.md`: no client address, user agent, URL credential or redirect `Location` (which carries the feed or admin token) in Caddy's earbrief log, and no query string at all on `/audio` and `/chapters`. Do it before the privacy page's draft notice comes off (EAR-63).
+- [ ] EAR-62: after deploy, https://earbrief.peterho.dev/privacy and /terms load with the draft notice, every page's footer links them, and the next morning's episode opens with "This briefing is written and read by AI."
+- [ ] EAR-65: if you agree, apply `docs/checklists/apps-infra/EAR-65.md` (an S3 rule that expires `episodes/` after 90 days; it reverses the "archive is the point" comment in `earbrief.tf`). The morning after deploy, the worker log has the audio cleanup summary line, and after a week `du -sh /opt/earbrief/audio/segments` has stopped growing.
+
+- [ ] EAR-45: read the DESIGN.md v0.3 diff (your document; the loop edits it only in EAR-45 and EAR-46). Note G2: the 70% target now applies to the thumbs-up share of rated segments (the old measure could not be counted); confirm or change the target. After deploy, the demo page at https://earbrief.peterho.dev shows step 8 as thumbs and episode-level fetches.
+
+- [ ] EAR-46: read DESIGN.md §18 (the public product, v0.4) and the §2 non-goals: it is your document and the design EAR-54 to EAR-66 and Phase C build against.
+
+- [ ] EAR-51: the morning after deploy, the worker log shows the topics sync (`topics:` line) and `select key, enabled from topics order by position` on the box lists the catalog. Over the first week, watch normalize cost per run (the new sources add items) and listen for drift in your own episode; disable any new source in `sources.yaml` that adds noise.
+
+## Later (needs days of data)
+
+- [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).

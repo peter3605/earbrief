@@ -365,10 +365,11 @@ _SELECT_SOURCES = text("""
 # an update. raw_items is append-only — there is no UPDATE path here on purpose.
 _INSERT_RAW_ITEM = text("""
     INSERT INTO raw_items
-        (source_id, external_id, url, raw_title, raw_body, author, published_at, content_hash)
+        (source_id, external_id, url, raw_title, raw_body, author, published_at, content_hash,
+         listener_id)
     VALUES
         (:source_id, :external_id, :url, :raw_title, :raw_body, :author, :published_at,
-         :content_hash)
+         :content_hash, :listener_id)
     ON CONFLICT (source_id, external_id) DO NOTHING
     RETURNING id
 """)
@@ -399,12 +400,16 @@ def load_fetchable_sources(conn: Connection) -> list[Source]:
     return [Source(**row) for row in rows]
 
 
-def _store_items(conn: Connection, source_id: int, items: Sequence[FeedItem]) -> int:
+def _store_items(
+    conn: Connection, source_id: int, items: Sequence[FeedItem], *, listener_id: int | None = None
+) -> int:
     """Insert what is new and return how many rows that was.
 
     One statement per item, each reporting whether it landed. About 150 items a
     night makes the round-trips irrelevant, and an exact count is the only
     honest way to assert that a second run inserted nothing.
+
+    ``listener_id`` makes the items private to that listener (EAR-50); feeds leave it NULL.
     """
     inserted = 0
     for item in items:
@@ -419,6 +424,7 @@ def _store_items(conn: Connection, source_id: int, items: Sequence[FeedItem]) ->
                 "author": item.author,
                 "published_at": item.published_at,
                 "content_hash": item.content_hash,
+                "listener_id": listener_id,
             },
         ).scalar()
         if row is not None:
@@ -441,9 +447,8 @@ def _record_failure(conn: Connection, source: Source, error: str) -> tuple[int, 
     ).one()
 
     if not enabled:
-        # Section 11 pairs auto-disable with a notification. Push alerting is
-        # its own story; until it lands this log line is the notification, and
-        # it names the source so the message needs no other context.
+        # Section 11 pairs auto-disable with a notification; ``ingest`` sends the
+        # push once every source's row is written (EAR-41).
         log.warning(
             "source %s (%s) disabled after %d consecutive failures; last error: %s",
             source.id,
@@ -565,4 +570,29 @@ async def ingest(
                     )
                 )
 
-    return IngestReport(outcomes=tuple(outcomes))
+    report = IngestReport(outcomes=tuple(outcomes))
+    await _alert_disabled(client, report.disabled)
+    return report
+
+
+async def _alert_disabled(client: httpx.AsyncClient, disabled: Sequence[SourceOutcome]) -> None:
+    """Push one notification per source this run disabled (design section 11, EAR-41).
+
+    Sent after the bookkeeping so no database write waits on, or is lost to, the
+    network. An alert is never allowed to raise out of ingest (EI-11), so anything
+    it throws is logged by type only: the message must not carry the topic (EI-8).
+    """
+    if not disabled:
+        return
+    # Imported here because guards imports this module (for ``new_client``).
+    from earbrief.guards import alert_best_effort
+
+    for outcome in disabled:
+        message = (
+            f"Source {outcome.source_id} ({outcome.name}) was disabled after "
+            f"{FAILURES_BEFORE_DISABLE} consecutive failures. Last error: {outcome.error}"
+        )
+        try:
+            await alert_best_effort(client, message, title="earbrief: source disabled")
+        except Exception as exc:  # an alert must never stop ingest
+            log.error("source-disabled alert not delivered (%s)", type(exc).__name__)

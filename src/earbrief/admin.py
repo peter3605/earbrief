@@ -19,6 +19,12 @@ a file shaped like ``config/interests.md``: it seeds their profile and their
 rules exactly as ``/setup`` does, which takes the LLM provider (``LLM_PROVIDER``,
 ``PREFERENCES_MODEL``, ``EMBED_MODEL``). Without it they start on the general
 brief, as the primary listener did before setup.
+
+``python -m earbrief.admin why --date YYYY-MM-DD`` prints why each candidate
+story was or was not in that day's episode (EAR-39), best score first, from the
+log the script stage writes (:mod:`earbrief.candidates`). ``--listener NAME``
+picks whose episode (default: the primary listener) and ``--grep TEXT`` keeps
+the stories whose title contains it, ignoring case.
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import feed_tokens, llm, preferences
+from earbrief import candidates, feed_tokens, llm, preferences
 from earbrief import profile as profiles
 from earbrief.db import database_url, display_database_url
 from earbrief.listeners import PRIMARY, ListenerError, by_name, create
@@ -172,6 +178,40 @@ def add_listener(
     return 0
 
 
+def why(
+    begin: Transaction,
+    episode_date: dt.date,
+    listener: str | None = None,
+    grep: str | None = None,
+) -> int:
+    """Print one line per candidate story of ``episode_date``: how it fared and why."""
+    try:
+        with begin() as conn:
+            listener_id = by_name(conn, listener).id if listener else PRIMARY
+            rows = candidates.for_day(conn, listener_id, episode_date, grep=grep)
+    except OperationalError as exc:
+        print(f"cannot reach {display_database_url()}: {exc}", file=sys.stderr)
+        return 1
+    except ListenerError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+    if not rows:
+        what = f" matching {grep!r}" if grep else ""
+        print(f"no candidate log for {episode_date.isoformat()}{what}")
+        return 0
+    for row in rows:
+        score = f"{row.score:.3f}" if row.score is not None else "-"
+        position = f"#{row.position}" if row.position is not None else "-"
+        extra = " ".join(f"{k}={v}" for k, v in row.detail.items())
+        print(
+            f"{score:>6}  {row.outcome:<18} {position:>3}  {row.sources} src  "
+            f"trust {row.max_trust}  {row.topic or '-'}  {row.title}"
+            + (f"  [{extra}]" if extra else "")
+        )
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -201,8 +241,20 @@ def main(
         metavar="FILE",
         help="answer their setup from a file shaped like config/interests.md (calls the LLM)",
     )
+    explain = commands.add_parser(
+        "why", help="print why each candidate story was or was not in a day's episode"
+    )
+    explain.add_argument("--date", required=True, type=dt.date.fromisoformat, metavar="YYYY-MM-DD")
+    explain.add_argument(
+        "--listener", metavar="NAME", help="whose episode (default: the primary listener)"
+    )
+    explain.add_argument(
+        "--grep", metavar="TEXT", help="only stories whose title contains TEXT, ignoring case"
+    )
     args = parser.parse_args(argv)
     now = now or dt.datetime.now(dt.UTC)
+    if args.command == "why":
+        return why(begin, args.date, args.listener, args.grep)
     if args.command == "add-listener":
         return add_listener(begin, now, args.name, args.interests, interpret)
     return rotate_feed_token(begin, now, args.listener)

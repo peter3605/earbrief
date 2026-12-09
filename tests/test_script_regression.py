@@ -45,7 +45,20 @@ The checks are invariants of what would air, never wording:
   (:func:`earbrief.grounding.speculation`), and the open and sign-off add none;
 - **no prompt talk**: nothing on air mentions "the entry" or the payload;
 - **judge**: the aired script's judge score is at least 3.5 (in replay, the
-  recorded judge reply's score).
+  recorded judge reply's score);
+- **the open** (EAR-43): the model's own open meets the code check (the date, every
+  section, a last sentence naming the first) and compose did not fall back to the
+  template, so a prompt change that makes the model fail the check shows up here
+  rather than in production as a flat template every morning;
+- **no label of its own**: no segment begins with its section's label ("In sports:",
+  "In sports,"), because code speaks it;
+- **the lead** (EAR-43): the first segment says why the story matters, not only what
+  happened. This is a simple check, not the judge: the segment must contain a
+  why-it-matters marker (:data:`WHY_IT_MATTERS`). Which story leads is checked in
+  test_rank, not here.
+
+Each frozen story carries ``section``, the label code would add, as the candidate
+query assigns it from the source's first topic.
 
 The live run needs ``LLM_PROVIDER`` (not ``fake``: offline replies pass by
 construction), its key, ``SCRIPT_MODEL`` and ``JUDGE_MODEL``. Asking for the
@@ -70,6 +83,7 @@ from typing import Any
 import anyio
 import pytest
 
+from earbrief import opening
 from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
     MIN_BUDGET_SECONDS,
@@ -140,6 +154,16 @@ ATTRIBUTION_MARKERS = re.compile(
 )
 
 
+#: A sentence beyond the facts: the lead says why the story matters to the listener. A
+#: marker list is a floor, not a judge of quality; the judge scores the whole script.
+WHY_IT_MATTERS = re.compile(
+    r"\b(matters?|means?|meaning|important|significan\w*|affects?|impacts?|because|"
+    r"stakes?|implications?|consequences?|why|"
+    r"for (?:you|listeners|anyone|people|those)|if you)\b",
+    re.IGNORECASE,
+)
+
+
 # ── Payloads ───────────────────────────────────────────────────────────────
 
 
@@ -149,6 +173,11 @@ class Payload:
     episode_date: dt.date
     picks: list[Pick]
     yesterday: list[str]
+
+    def picks_aired(self, draft: Draft) -> list[Pick]:
+        """The picks whose segment aired, in the draft's order."""
+        by_id = {pick.story_id: pick for pick in self.picks}
+        return [by_id[segment.story_id] for segment in draft.segments]
 
 
 def load(path: Path) -> Payload:
@@ -173,6 +202,7 @@ def load(path: Path) -> Payload:
             summary=story["summary"],
             cites_source=story["cites_source"],
             source=story["source"],
+            section=story["section"],
         )
         for story in document["stories"]
     ]
@@ -519,6 +549,26 @@ def test_judge_scores_the_aired_script_at_least_the_threshold(run: Run) -> None:
     assert run.verdict.score >= THRESHOLD, f"{run.verdict.score}: {run.verdict.notes}"
 
 
+def test_the_open_meets_the_code_check_without_the_template(run: Run) -> None:
+    sections = opening.distinct(pick.section for pick in run.payload.picks_aired(run.draft))
+    assert not run.report.open_template, f"the model's open failed the check: {run.draft.open}"
+    assert opening.check(run.draft.open, run.payload.episode_date, sections) is None, run.draft.open
+
+
+def test_no_segment_begins_with_a_section_label_of_its_own(run: Run) -> None:
+    for pick, text, _ in run.segments():
+        label = re.compile(rf"^\s*in {re.escape(pick.section)}\b", re.IGNORECASE)
+        assert not label.match(text), f"story {pick.story_id} restates its section: {text}"
+
+
+def test_the_lead_segment_says_why_it_matters(run: Run) -> None:
+    first_pick, text, _ = next(iter(run.segments()))
+    facts = f"{first_pick.title}. {first_pick.summary}"
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    beyond = [s for s in sentences if s not in facts and WHY_IT_MATTERS.search(s)]
+    assert beyond, f"the lead (story {first_pick.story_id}) has no why-it-matters sentence: {text}"
+
+
 # ── The fixtures themselves (no provider) ──────────────────────────────────
 
 
@@ -532,6 +582,7 @@ def test_frozen_payloads_cover_what_the_checks_check() -> None:
     assert len(PAYLOADS) >= 3
     assert any(s["cites_source"] and s["cites_source"] != s["source"] for s in stories)
     assert any(s["independent_source_count"] > 1 for s in stories)
+    assert all(s["section"] for s in stories)
     assert {"analysis", "opinion"} <= {s["claim_type"] for s in stories}
     assert any(re.search(r"\d", s["summary"]) for s in stories)
     for path in PAYLOADS:

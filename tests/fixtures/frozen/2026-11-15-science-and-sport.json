@@ -24,7 +24,8 @@
       "claim_type": "reported_fact",
       "source": "Ars Technica",
       "cites_source": "Cell Reports Sustainability",
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 2,
@@ -51,7 +52,8 @@
       "claim_type": "reported_fact",
       "source": "Ars Technica",
       "cites_source": "Science",
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "tech"
     },
     {
       "story_id": 3,
@@ -70,7 +72,8 @@
       "claim_type": "reported_fact",
       "source": "BBC Sport Golf",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "sports"
     },
     {
       "story_id": 4,
@@ -89,7 +92,8 @@
       "claim_type": "reported_fact",
       "source": "BBC Sport Tennis",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "sports"
     },
     {
       "story_id": 5,
@@ -108,7 +112,8 @@
       "claim_type": "opinion",
       "source": "Formula 1",
       "cites_source": null,
-      "independent_source_count": 1
+      "independent_source_count": 1,
+      "section": "sports"
     }
   ]
 }

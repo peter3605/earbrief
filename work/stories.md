@@ -1,0 +1,261 @@
+# Stories in this run
+
+A snapshot of each story on Launch Control, taken 2026-11-30 when the plan was made. Read the live
+page too when you start a story: if Peter has edited it since, the board wins. Seq is the board's
+order; `work/PLAN.md` is the order this run uses.
+
+## EAR-37: Link the feedback page and web player from every episode's show notes
+
+Board: https://www.notion.so/429074d920fe81959afad4be11f75a43 · Estimate XS · Seq 57
+
+**Done when:** Every <item> in /feed.xml starts its description with a 'Rate this episode' link to /feedback?e=<id>&t=<token> and a 'Play in the browser' link to /listen/<id>?t=<token>, built with the token the feed was requested with; tests/test_web.py covers the primary and a second listener (each feed links only with its own token); after deploy, the next episode's notes in Apple Podcasts show both links and the first one opens the feedback page.
+
+**Notes and traps:** Design section 8 and the README both say this link belongs in the notes, but _description in web/app.py never added it. Since EAR-25 thumbs are the only per-segment signal, and the 29 Nov snapshot had zero thumbs - so this unblocks the whole learning loop (profile, bandit, B13). The feed is built per request, so every past episode gets the links with no rerun. Use the token from the request, not FEED_TOKEN, so a rotated token in its grace period and a second listener's feed both link correctly. Build the URLs with escape(url, quote=True) like the existing source links.
+
+## EAR-39: Record why each candidate story was left out of an episode
+
+Board: https://www.notion.so/429074d920fe818b93e5d533ca494a31 · Estimate S · Seq 59
+
+**Done when:** Each run writes, per listener, one row per story in the day's window with its score and outcome: picked, exploration, or the exclusion reason (single_source, recently_aired, claim_type, preference_exclude, source_cap, analysis_cap, topic_floor, not_selected); python -m earbrief.admin why --date <d> [--listener NAME] [--grep TEXT] prints them best score first; tests cover each reason; re-running a day writes the same rows (idempotent).
+
+**Notes and traps:** Diagnosing the missing NFL on 11-30 meant reading code, because exclusion reasons are recomputed, not stored (v0-notes). eligibility.eligible and rank.select already know each reason - return them rather than re-deriving. Keep it to the day's window (hundreds of stories), not every story. The iOS app's 'why this story' view (EAR-B30) reads the same rows. Needs a migration.
+
+## EAR-38: Let NFL, NBA and NHL stories pass the single-source rule with a second independent outlet
+
+Board: https://www.notion.so/429074d920fe81b8a346f7fa033958e1 · Estimate S · Seq 58
+
+**Done when:** config/sources.yaml has at least one more independent US major-league sports outlet (class outlet, feed resolves with entries from the last 48h, verified like EAR-08) that covers NFL game results; python -m earbrief.sources sync adds it; a cluster + eligibility test with ESPN NFL and the new outlet covering one game gives independent_source_count = 2 and eligible; on the first Monday after deploy the episode's candidate pool (EAR-39's log) has at least one eligible NFL game story.
+
+**Notes and traps:** From EAR-17 day 1 (docs/v0-notes.md): ESPN NFL at 0.80 is the only NFL outlet, so a game story only ESPN carries can never run; only the Ravens' primary feed passes alone. Same gap for the Capitals and Wizards (see the comments in sources.yaml). Prefer a second outlet over raising ESPN to 0.85 - corroboration is the point of the rule. Already ruled out in sources.yaml: CBS Sports (mostly betting), WTOP team feeds (stale), NBC Sports Washington and Monumental (empty). Propose the trust score; Peter confirms it in the PR. If a prod snapshot is handy, confirm the 11-30 hypothesis first.
+
+## EAR-40: Sign audio and chapter URLs so an episode cannot be fetched by guessing its id
+
+Board: https://www.notion.so/429074d920fe8146b632d75c5368b110 · Estimate S · Seq 60
+
+**Done when:** /audio/<id>.mp3 and /chapters/<id>.json answer 404 without a valid s= signature (HMAC of listener id and episode id under a new MEDIA_SIGNING_KEY) and serve exactly as before with one; feed enclosures, podcast:chapters, /listen and /feedback emit signed URLs; rotating the feed token does not change them; the demo sample under /static is unaffected; listen logging is unchanged; covered in tests/test_audio_range.py and tests/test_web.py.
+
+**Notes and traps:** Design sections 8 and 12 call for this. Today both endpoints only check that the episode is published, and ids are sequential, so another listener's episodes (EAR-B11) - and with them their interests - are one guess away. Matters much more once the product is public. Trap: a changed enclosure URL can make some apps re-download an episode; the guid stays the same, so most treat it as the same item. Peter adds /earbrief/MEDIA_SIGNING_KEY to SSM as apps-admin.
+
+## EAR-41: Push an alert when a source is auto-disabled
+
+Board: https://www.notion.so/429074d920fe81cfb548c33f61765463 · Estimate XS · Seq 61
+
+**Done when:** When ingest disables a source after 5 consecutive failures, one ntfy notification goes out naming the source and its last error; an ordinary failure sends nothing; a test with a recording alert sink covers both; the stand-in comment in ingest.py (around line 444) is gone.
+
+**Notes and traps:** The comment says the log line is the notification 'until push alerting lands'. EAR-18 added ntfy alerts but this was never wired to them, so a dead feed silently thins every episode. A failed alert must not fail ingest: catch AlertError and log it.
+
+## EAR-42: Score follow-ups to stories you rated up (follow_up_bonus)
+
+Board: https://www.notion.so/429074d920fe81dba99cc673187fde29 · Estimate S · Seq 62
+
+**Done when:** config/ranking.yaml has follow_up: 0.10; rank adds it to a story whose parent_story_id story aired as a segment the listener thumbed up (0 when the parent had no thumb or a thumbs-down); the no-profile renormalization includes the new term; tests/test_rank.py covers all three cases; DESIGN.md section 7 says what the term now means.
+
+**Notes and traps:** Section 7's term was 'a parent story I completed before'. Completions are invisible in podcast apps (EAR-25), so thumbs stand in for now; the app's own player (EAR-B28) can add completions later. ranking.yaml currently says the term waits for listening data that will never come. Watch follow-up fatigue (design open question 5) - the 7-day re-air rule still applies.
+
+## EAR-43: Rework the open, transitions and lead segment from the first listening notes
+
+Board: https://www.notion.so/429074d920fe813ab5d7e9838fc9a001 · Estimate M · Seq 63
+
+**Done when:** The open names the date and the sections coming, then hands off clearly to the first story; every story segment starts with its section label ('In sports:', 'In tech:') before the topic; the lead segment says why the story matters, not only what happened; prompts/voice.md and the script prompt require all three; script-regression replies are re-recorded locally and CI is green; a live python -m earbrief.script run shows all three in its text.
+
+**Notes and traps:** Source: docs/v0-notes.md, EAR-17 morning 1 (11-30): unclear intro with no audible handoff, awkward transitions, an F1 lead with nothing to say. Fold in mornings 2 and 3 if EAR-17 has them by the time this starts. Section labels come from a fixed map of the story's topic, not the model's choice, and grounding must not reject them. The lead slot is rank's call: consider putting the highest-importance multi-source story first rather than the top score. The public sample episode (EAR-61) is re-recorded after this.
+
+## EAR-44: Tune the clustering threshold on the first weeks of real data
+
+Board: https://www.notion.so/429074d920fe819aa968fd8041117b0f · Estimate S · Seq 64
+
+**Done when:** eval/ has a labelled sample of at least 150 production item pairs spread across cosine similarity 0.70-0.92 (same event or not), with precision and recall at each candidate threshold; DEFAULT_THRESHOLD in cluster.py is set to the chosen value, with the numbers in the README; re-clustering the sample days moves independent_source_count the way the labels predict.
+
+**Notes and traps:** 0.82 is the design's guess (open question 2) and has never been tuned; 22-29 Nov gave 3,899 items in 1,657 stories. Under-merging splits one event into several single-source stories that the single-source rule then drops - part of why sports and niche topics struggle. Production access is view-only: work from a snapshot.
+
+## EAR-45: Bring DESIGN.md and the demo page in line with what was built
+
+Board: https://www.notion.so/429074d920fe814d958dc2ff4a2cffab · Estimate S · Seq 65
+
+**Done when:** DESIGN.md sections 5 and 14 describe the shared AWS box, RDS, S3 and ntfy instead of Railway, Supabase and R2; sections 8-10 and 15 describe the thumbs-first loop and exit criteria that can actually be measured; answered open questions (1, 3) are marked; the demo page's step 8 ('Listening is the signal') describes thumbs and episode-level fetches; the status line reads v0.3 with the date.
+
+**Notes and traps:** The README case study is already right; DESIGN.md and the public page still say range requests show what was played, which EAR-25 disproved, and the README points readers to DESIGN.md. The v1 exit criterion ('completion rate is measurable') cannot be met in podcast apps - rewrite it. The public page is rebuilt in EAR-61, but it is live and part of the portfolio now. EAR-46 adds the public-product section; keep this story to fixing what exists.
+
+## EAR-46: Write the public-product design: accounts, topic catalog, onboarding, limits and API
+
+Board: https://www.notion.so/429074d920fe8187b651fd6db71af5d6 · Estimate M · Seq 66
+
+**Done when:** DESIGN.md has a new 'Public product' section covering: who it is for; free with a waitlist and a cap on active listeners; email magic-link sign-in (Sign in with Apple arrives with the app); the users-to-listeners data model; the topic catalog and the rule that a topic needs 2+ independent outlets; the onboarding steps; first episode right after sign-up; per-listener and global spend caps; fitting every listener before 06:00; account deletion; email-in scoping; what stays Peter-only. Section 2's non-goals (multi-tenant, login system, mobile app) are revised to match. Merged.
+
+**Notes and traps:** Decisions (2026-11-30): public product; web first, iOS shortly after; mainly a portfolio piece - so free, waitlisted and capped rather than paid. Estimated marginal cost ~12-15 cents per listener per day, mostly TTS (EAR-47 measures it). Put account, topic, rating and onboarding logic in service modules rather than route handlers, so the iOS JSON API (EAR-B26) reuses them. Keep server-rendered Jinja + HTMX for the web; no SPA. Delivery stays 05:00 ET for everyone at launch (time zones are EAR-B32).
+
+## EAR-48: Compile each allowlisted source's terms of use for its feed
+
+Board: https://www.notion.so/429074d920fe8163933fdefb111553a8 · Estimate S · Seq 68
+
+**Done when:** docs/source-terms.md has one row per source in config/sources.yaml: a link to its terms, what they say about feeds (personal use only / commercial use allowed / no terms found / public domain), a short quote (under 15 words), and a recommendation (keep, replace, or ask permission), with likely replacements named for anything marked replace.
+
+**Notes and traps:** Summarizing for yourself is the easy case; summarizing for the public is a different use. NPR's and WNYC's terms have long limited their RSS to personal, noncommercial use, and WAMU is an NPR member station. US federal releases (BLS, SEC, Federal Reserve Board, NWS) are generally public domain. Company blogs and official league or club feeds vary. This is research, not legal advice - Peter decides in EAR-49.
+
+## EAR-50: Keep forwarded newsletters out of other listeners' episodes
+
+Board: https://www.notion.so/429074d920fe810cb35df0b7509c9db0 · Estimate S · Seq 70
+
+**Done when:** An item that arrived by email-in is a candidate only for the listener whose address forwarded it; for every other listener, email items neither appear nor count toward independent_source_count or max_trust; a two-listener test shows the primary can air a newsletter-backed story and the second listener cannot see it.
+
+**Notes and traps:** Today the email source feeds the shared story pool, so Peter's paid newsletters could air in someone else's episode - redistributing paid content. Stories are shared across listeners, so filtering at selection is not enough on its own: a story corroborated only by a newsletter must not count that newsletter for anyone else. Simplest: tag raw_items from email with listener_id and compute per-listener source counts in rank's candidate load.
+
+## EAR-51: Build the topic catalog: topics each covered by at least two independent outlets
+
+Board: https://www.notion.so/429074d920fe81b3860cdf30c3c54f06 · Estimate L · Seq 71
+
+**Done when:** config/topics.yaml lists 15-25 topics (name, a one-line description used as the seed statement, and its sources), each covered by at least 2 independent enabled outlets whose feeds resolve with recent entries, or marked beta with one primary source; the sync command loads them; a test fails if a non-beta topic has fewer than 2 outlets; region-specific topics (DC local news, DC traffic and weather) are marked as such; new sources pass EAR-48's terms check.
+
+**Notes and traps:** Today's 32 sources cover about 10 topics, tuned to Peter (Ravens, Orioles, WTOP/WAMU, DC traffic, AWS/GitHub/Cloudflare blogs). A user can only hear what the catalog covers, so this is what 'customize your topics' really means. CORRECTED 2026-12-01: a topic whose only outlets are below trust 0.85 can never pass the single-source rule (see EAR-38), but a single primary source at 0.85 or higher can carry a story with attribution (design section 3, rule 3); such topics are `beta` (DESIGN §18.4, EAR-46). Candidates must be publishers' own feeds, never aggregators. Propose trust scores for each new source; Peter approves them in EAR-52. Candidates: world, US politics, business and markets, tech, AI, science, health, climate, each major US league, soccer, F1, tennis, entertainment.
+
+## EAR-54: Add accounts with email magic-link sign-in and a session cookie
+
+Board: https://www.notion.so/429074d920fe81fa9920e8377d6a13cc · Estimate L · Seq 74
+
+**Done when:** A migration adds users (email, status waitlisted/invited/active/deleted, listener_id, created_at); POST /signin emails a single-use link valid for 15 minutes; following it sets an HttpOnly, Secure, SameSite=Lax session cookie; /signout ends it; web pages read the user from the session, while the feed and audio keep their token and signature; sign-in is rate-limited per email and per IP; tests run against a fake mailer.
+
+**Notes and traps:** Today every page is guarded by a token in the URL; with accounts only the feed keeps one (podcast apps need it). Store hashes of link tokens and sessions, never the raw values, and never log them. Peter's primary listener becomes a user too. Sign in with Apple joins with the iOS app (EAR-B26). Live sending needs SES (EAR-53), checked at launch (EAR-67).
+
+## EAR-55: Add the waitlist and invites, capped by active listeners
+
+Board: https://www.notion.so/429074d920fe81ad802ac1f6b22edac7 · Estimate M · Seq 75
+
+**Done when:** Anyone can join the waitlist from the public site with an email and, optionally, the topics they want; /admin lists the waitlist and invites the next N, emailing each a sign-up link; invites stop once active listeners reach MAX_ACTIVE_LISTENERS; an invite unused for 14 days lapses and frees its slot; tests cover the cap and the lapse.
+
+**Notes and traps:** Free and capped keeps cost bounded while it is a portfolio piece; EAR-47's numbers set the cap. The topics people ask for on the waitlist are demand data for the catalog - show them as counts on /admin. Basic abuse controls: rate limit by IP, reject disposable-email domains if it becomes a problem.
+
+## EAR-56: Add a global daily spend cap and fit every listener's episode before 06:00
+
+Board: https://www.notion.so/429074d920fe8161b6b6e5a42c33ec12 · Estimate M · Seq 76
+
+**Done when:** GLOBAL_DAILY_SPEND_CENTS stops new listener episodes once reached, primary first, with one ntfy alert; listener episodes run with bounded concurrency (LISTENER_CONCURRENCY) after the shared stages; a fake-provider run with MAX_ACTIVE_LISTENERS listeners finishes inside the time EAR-47's numbers allow before 06:00; pipeline_runs still has one row per listener; memory stays within the box's budget while ffmpeg runs concurrently.
+
+**Notes and traps:** Today listeners run one after another from 05:00 and the missed-publish alarm is at 06:00. Each listener already has its own spend cap; there is no cap across them. The box is a 2 GB t4g.small shared with other apps, and the provider's TTS rate limits may bind before CPU does - measure both.
+
+## EAR-57: Build the web app's shared layout and design system
+
+Board: https://www.notion.so/429074d920fe81679154cd59b2ec3225 · Estimate M · Seq 77
+
+**Done when:** One base template and one stylesheet (served from /static) give every page the same header, type scale, colors in light and dark, form controls, buttons and status messages; the existing feedback, player, setup, admin and metrics pages use it with no inline <style>; every page reads well at 375 px wide and has no serious axe accessibility issues; screenshots of each page at desktop and phone width are in the PR.
+
+**Notes and traps:** Today each template carries its own inline CSS, with default browser buttons and file inputs, and the setup page shows developer terms like 'Beta(3, 1)'. Keep server-rendered Jinja (+ HTMX where it helps); no SPA. Use the frontend-design skill for direction; the demo page's palette is a reasonable start. Plain-language copy for listeners; keep developer detail on admin pages only.
+
+## EAR-58: Build onboarding: pick topics, refine in your own words, subscribe
+
+Board: https://www.notion.so/429074d920fe81b58164d666836dd1d0 · Estimate L · Seq 78
+
+**Done when:** After first sign-in a user (1) picks topics from the catalog, (2) optionally types what they want and don't want, (3) optionally uploads an OPML file, then (4) lands on a subscribe page with their private feed URL, a copy button and one-tap buttons for Apple Podcasts, Overcast and Pocket Casts; their profile and exploration priors are seeded from the chosen topics' descriptions plus their text; region-specific topics are opt-in; an end-to-end browser test (Playwright) covers the whole flow.
+
+**Notes and traps:** /setup today sits behind the admin token, so only Peter can answer it. Reuse preferences.setup_text, the profile seed (EAR-29) and OPML import (EAR-B9) rather than writing new paths. Check each podcast app's subscribe link on a real device before relying on it. Copy should explain in one line that the feed URL is private.
+
+## EAR-59: Make a new listener's first episode right after onboarding
+
+Board: https://www.notion.so/429074d920fe81329ed6c28329f4f399 · Estimate M · Seq 79
+
+**Done when:** Finishing onboarding queues a one-off episode for that listener built from the day's shared stories (no new ingest); a jobs table and a once-a-minute timer run queued jobs one at a time; the subscribe page shows progress and the episode is in the user's feed within about 5 minutes; one per account; spend caps apply; tests cover queueing, the one-per-account rule and a failed job.
+
+**Notes and traps:** run_pipeline(shared=False) already runs one listener against existing stories. The worker is not long-running (systemd timers start it with docker compose run), so the web app cannot start it directly - hence the queue table and a timer. Before 05:00 the day's stories don't exist yet: use yesterday's. The new timer is an apps-infra change Peter applies as apps-admin.
+
+## EAR-60: Add the account pages: today's episode, topics, rules, feed link, delete account
+
+Board: https://www.notion.so/429074d920fe81038ac7e0358cba4120 · Estimate L · Seq 80
+
+**Done when:** Signed-in pages show today's episode (the /listen player with thumbs); let the user add or remove topics, add rules in their own words and switch rules on or off; show and rotate their feed link; and delete their account, which removes their listener, episodes, ratings, preferences, profile and audio (box and S3) and signs them out; a test shows no rows remain for a deleted listener.
+
+**Notes and traps:** The feedback and player pages move from token URLs to the session; keep the old token links working for a transition period so existing show-notes links (EAR-37) don't break. Account deletion is also an App Store requirement for the iOS app. The containers have no AWS credentials, so S3 deletion goes through the host's audio-sync timer (apps-infra change Peter applies).
+
+## EAR-61: Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page
+
+Board: https://www.notion.so/429074d920fe819c90c7ed0563b57d15 · Estimate M · Seq 81
+
+**Done when:** / pitches Earbrief to a listener: what it is, a sample player, and how it differs (allowlisted outlets only, every name and number checked against its source, links to the sources), with a waitlist form and a sign-in link; the architecture and pipeline write-up moves to /how-it-works, accurate and linked prominently; a new sample episode made after EAR-43 replaces the current one; Open Graph tags and an image so shared links preview well; Lighthouse 90+ for performance and accessibility on mobile; screenshots in the PR.
+
+**Notes and traps:** Today's page is an engineering write-up with no call to action, its footer calls it a one-listener project, and the sample has 2 F1 stories of 6 including 'Five drivers most likely to win Qatar Grand Prix'. Interviewers still want the architecture - keep /how-it-works one click away. Pick the sample by hand: varied topics, no listicles, no two stories from one source. It stays checked in (sample.py) so no listener data reaches the public page. Lean the pitch on trust - the market is crowded with 'topics in, AI podcast out' apps.
+
+## EAR-62: Draft the privacy policy and terms, and say in every episode that it is AI-generated
+
+Board: https://www.notion.so/429074d920fe8147b286d82ce381f92b · Estimate S · Seq 82
+
+**Done when:** /privacy and /terms exist, linked from every page footer and the sign-up form, covering what is stored (email, topics, typed preferences, ratings, keyed hashes of IP and user agent), which providers it goes to (OpenAI, AWS), how long it is kept and how to delete it; the episode open includes a short line saying it is an AI-generated briefing; Peter reviews the text in EAR-63.
+
+**Notes and traps:** Drafts only - not legal advice. Keep them short and specific to what the code actually does; check each claim against the schema. The AI disclosure is honest and cheap, and listeners hearing a synthetic voice deserve to know.
+
+## EAR-65: Clean up old audio on the box and in S3
+
+Board: https://www.notion.so/429074d920fe814fa823e1b5e8d784a6 · Estimate XS · Seq 85
+
+**Done when:** The daily run removes episode files beyond each listener's latest 50 (the feed limit) and segment audio older than 7 days from /opt/earbrief/audio; an S3 lifecycle rule expires the same in the bucket; a test covers which files are selected.
+
+**Notes and traps:** About 6 MB per episode per listener and nothing prunes today; with many listeners the box's disk fills. The S3 rule is an apps-infra change Peter applies. Never delete a file a published episode within the feed limit still points to.
+
+## EAR-66: Add an admin view of listeners: status, cost, ratings and last episode
+
+Board: https://www.notion.so/429074d920fe81a6aae0e9d73e911e05 · Estimate S · Seq 86
+
+**Done when:** /admin/listeners (admin only) lists every listener with status, sign-up date, topics, last published episode, cost over 7 and 30 days, rating rate and failed runs, sortable by cost; tests cover access control.
+
+**Notes and traps:** Lets Peter spot one listener costing far more than the rest, or a listener whose episodes keep failing. Reads pipeline_runs and segment_ratings; no new tracking.
+
+## EAR-B32: Deliver each listener's episode by 06:00 in their own time zone
+
+Board: https://www.notion.so/429074d920fe8131a051fdf7aa3649c4 · Estimate M · Seq 94
+
+**Done when:** Each listener has a time zone (asked at onboarding, defaulting from the browser); the scheduler runs listener episodes in time-zone batches so each is published by 06:00 local; the missed-publish check is per listener; episode_date is the listener's local date; tests cover a listener in Los Angeles and one in London.
+
+**Notes and traps:** At launch everything runs at 05:00 ET, so anyone west gets the episode at 2am and anyone in Europe at 10-11am. Shared stories (ingest/normalize/cluster) may need to run more than once a day to stay fresh for later time zones - watch normalize cost.
+
+## EAR-B26: Add the JSON API the iOS app uses, with Sign in with Apple
+
+Board: https://www.notion.so/429074d920fe8195ac0fcbc1093f619d · Estimate L · Seq 88
+
+**Done when:** /api/v1 has endpoints for session (Sign in with Apple identity token or magic link in, bearer token out), me, topics (list and set), rules (list, add, toggle), episodes (list; detail with segments, chapters, sources and signed audio URL), ratings, listening events, and account deletion; an OpenAPI schema is published; every endpoint calls the same service functions as the web pages; tests cover auth and each endpoint.
+
+**Notes and traps:** Sign in with Apple accounts and email accounts must merge when the email matches (Apple may give a private relay address - handle that). Verify Apple identity tokens against Apple's published keys. budgetr already does Sign in with Apple on a Go backend; reuse the approach, not the code.
+
+## EAR-B27: Scaffold the SwiftUI app: sign-in, onboarding and topics
+
+Board: https://www.notion.so/429074d920fe811dbe41e1b9887522c1 · Estimate L · Seq 89
+
+**Done when:** An iOS app (decide the repo: ~/Repos/earbrief-ios or ios/ in this repo) signs in with Apple or email, runs the same onboarding as the web (topics, own words, subscribe-or-listen-here), and lets the user edit topics and rules; it builds in CI; unit tests cover the API client; it runs on Peter's phone via TestFlight.
+
+**Notes and traps:** Peter has shipped MyMuncheez (SwiftUI) and built Sign in with Apple in budgetr. Keep the app thin: all logic stays server-side behind EAR-B26.
+
+## EAR-B28: Build the in-app player with per-segment listening events and inline thumbs
+
+Board: https://www.notion.so/429074d920fe8142ad79dd68ae098342 · Estimate L · Seq 90
+
+**Done when:** The app plays the day's episode with chapters, background audio, lock-screen and CarPlay-friendly controls and offline download; it posts start, complete, skip and stop position per segment (batched, sent when online); thumbs sit on the now-playing screen; events land in a new app_listen_events table; API tests cover ingestion and de-duplication.
+
+**Notes and traps:** This is the main reason to build an app at all: EAR-25 showed podcast apps download the whole file, so per-segment listening is invisible on the server. Earbrief's own player brings back the original learning-loop design (section 8) and unblocks EAR-B2. Keep RSS for people who prefer their podcast app.
+
+## EAR-B29: Learn from the app's listening events in the profile update and the bandit
+
+Board: https://www.notion.so/429074d920fe81198dbdd67323c232b8 · Estimate M · Seq 91
+
+**Done when:** For listeners who use the app, the nightly profile update counts completes as positive and skips as negative alongside thumbs (section 9's original weights), exploration arms get completion as a reward, and follow_up_bonus can use completions; /admin/metrics shows completion and skip rate by position for app listeners; tests cover mixing app events with thumbs.
+
+**Notes and traps:** Brings goal G2 (segment completion rate) back into reach. Explicit thumbs still win over implicit signals when both exist for a segment.
+
+## EAR-B30: Show each segment's sources and why it was picked, in the app
+
+Board: https://www.notion.so/429074d920fe81d29e21dc025c8bc398 · Estimate M · Seq 92
+
+**Done when:** Tapping a segment shows its outlets with links, how many independent sources backed it, whether it was an exploration pick, and the main reasons it scored well (topic match, importance, recency, corroboration) in plain words; the same view exists on the web episode page; data comes from EAR-39's rows.
+
+**Notes and traps:** This is Earbrief's difference in a crowded market: you can check where every story came from and why it was chosen. Plain language, no raw scores.
+
+## EAR-62a: Keep client IPs and feed tokens out of the app's access log
+
+Board: https://www.notion.so/42a074d920fe812e83b3da50c0957f06 · Estimate XS · Seq 56.5 (added 2026-12-01)
+
+**Done when:** uvicorn's access log on the box shows the client address as '-' and the values of t= and s= as REDACTED (matched by decoded parameter name); a test drives requests with a feed token, an admin token and a media signature through the app's log setup and finds none of the three values or the client IP in the output; scripts/test.sh passes.
+
+**Notes and traps:** The fix already exists in the 'EAR-62 blocked' stash (f3dfa49); take only that part, ahead of the legal pages. The Caddy side is an apps-infra change Peter applies from docs/checklists/apps-infra/EAR-62.md.
+
+## EAR-39b: Remove the test that cannot fail from EAR-39's candidate log tests
+
+Board: https://www.notion.so/42a074d920fe8121879ff31923ffb2a2 · Estimate XS · Seq 59.5 (added 2026-12-01)
+
+**Done when:** tests/test_candidates.py no longer has test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap; test_a_capped_source_pick_displaced_by_exploration_is_not_selected_not_source_cap still covers the case; scripts/test.sh passes.
+
+**Notes and traps:** Peter approved deleting it on 2026-12-01.

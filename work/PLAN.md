@@ -1,0 +1,134 @@
+# Plan: milestone public
+
+Every Launch Control story an agent can do, from the hardening fixes through the public web launch
+to the iOS app, in one run. Planned 2026-11-30. The story text (done-when, notes and traps) is in
+`work/stories.md`, snapshotted from the board the same day; the board wins if they differ.
+
+**Decisions already made (2026-11-30); do not reopen them:**
+
+- Earbrief becomes a public product: web first, the iOS app shortly after.
+- It stays mainly a portfolio piece, so it is **free, behind a waitlist, and capped** on active
+  listeners rather than paid.
+- Sign-in on the web is an emailed magic link; Sign in with Apple arrives with the app.
+- Delivery stays 05:00 ET for every listener until EAR-B32.
+- Server-rendered Jinja with HTMX where it helps; no SPA.
+
+**Resuming after the first run (Peter's answers, 2026-12-01).** Every answer is in
+`work/BLOCKED.md`; do not reopen one. Order for the next run:
+
+1. **EAR-62a** first: the access-log redaction only, split out of the EAR-62 stash (production
+   logs hold raw client IPs and feed tokens today). Read that part of the change with
+   `git stash show -p f3dfa49` (or `git show f3dfa49:<path>`), brief the implementer to re-apply
+   only it, then test, review and commit. Leave the stash itself for step 6.
+2. **EAR-39b**: delete the test that cannot fail (Needs Peter entry, EAR-39).
+3. **EAR-45**: `git stash apply` the "EAR-45 blocked" stash, add decision 0002's §7 wording, then
+   tester and reviewer. Agents may run the suite on a DESIGN.md change.
+4. **EAR-46** after EAR-45 is committed: apply its stash, resolve the §2/§5.1 overlap keeping
+   both changes, make the review's four edits and three notes, then review.
+5. **EAR-48**: apply its stash, make the three doc fixes, then review.
+6. **EAR-62**: apply its stash after EAR-62a (drop what 62a already committed), `ruff format`,
+   split the one assertion, then test and review.
+7. Then Phase B in table order, and Phase C.
+
+**Doc-only fixes.** When a reviewer's remaining findings are documentation text only (as on
+EAR-45, EAR-46 and EAR-48), the orchestrator may make those text fixes itself instead of spending a
+fix round, then run the reviewer again; such a task gets three review rounds. Code, templates and
+tests are still the implementer's.
+
+**Reports must show the suite ran.** An implementer or tester report without the last line of its
+final `scripts/test.sh` run (`== all checks passed`, or the step that failed) is not DONE or PASS;
+send it back. In the first run one implementer reported a passing suite it had not run.
+
+**Done when:**
+
+- Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
+- Every commit is on `loop/public`, pushed, with CI green on the draft PR.
+- `docs/checklists/after-merge.md` lists everything only Peter can do or check, by story.
+- Each finished story is In Review on Launch Control (or its update is in `work/BOARD.md`).
+
+Status is one of `todo`, `in progress`, `done`, `blocked`.
+
+## Phase A: fixes from the plan review
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-37 | Link the feedback page and web player from every episode's show notes | | done |
+| EAR-39 | Record why each candidate story was left out of an episode | | done |
+| EAR-38 | Let NFL, NBA and NHL stories pass the single-source rule with a second independent outlet | EAR-39 | done |
+| EAR-40 | Sign audio and chapter URLs so an episode cannot be fetched by guessing its id | EAR-37 | done |
+| EAR-41 | Push an alert when a source is auto-disabled | | done |
+| EAR-42 | Score follow-ups to stories you rated up (follow_up_bonus) | | done |
+| EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | done |
+| EAR-62a | Keep client IPs and feed tokens out of the app's access log (split from EAR-62's stash) | | done |
+| EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | done |
+| EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
+| EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
+
+## Phase B: the public web launch
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-46 | Write the public-product design: accounts, topic catalog, onboarding, limits and API | EAR-45 | done |
+| EAR-48 | Compile each allowlisted source's terms of use for its feed | | done |
+| EAR-50 | Keep forwarded newsletters out of other listeners' episodes | | done |
+| EAR-50b | Take a non-owner's story recency and vector from the items they can see (split from EAR-50's review) | EAR-50 | done |
+| EAR-51 | Build the topic catalog: topics each covered by at least two independent outlets | EAR-48 | done |
+| EAR-54 | Add accounts with email magic-link sign-in and a session cookie | EAR-46 | todo |
+| EAR-55 | Add the waitlist and invites, capped by active listeners | EAR-54 | todo |
+| EAR-56 | Add a global daily spend cap and fit every listener's episode before 06:00 | EAR-46 | todo |
+| EAR-57 | Build the web app's shared layout and design system | EAR-46 | todo |
+| EAR-58 | Build onboarding: pick topics, refine in your own words, subscribe | EAR-51, EAR-54, EAR-57 | todo |
+| EAR-59 | Make a new listener's first episode right after onboarding | EAR-56, EAR-58 | todo |
+| EAR-60 | Add the account pages: today's episode, topics, rules, feed link, delete account | EAR-54, EAR-57 | todo |
+| EAR-61 | Rebuild the public site: product page, new sample episode, and a separate 'how it's built' page | EAR-43, EAR-55, EAR-57 | todo |
+| EAR-62 | Draft the privacy policy and terms, and say in every episode that it is AI-generated | EAR-43, EAR-62a | done |
+| EAR-65 | Clean up old audio on the box and in S3 | | done |
+| EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | todo |
+
+## Phase C: after the web launch work
+
+Start Phase C only when every Phase B task is `done` or `blocked`.
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B32 | Deliver each listener's episode by 06:00 in their own time zone | EAR-56 | todo |
+| EAR-B26 | Add the JSON API the iOS app uses, with Sign in with Apple | EAR-54, EAR-60 | todo |
+| EAR-B27 | Scaffold the SwiftUI app: sign-in, onboarding and topics | EAR-B26 | todo |
+| EAR-B28 | Build the in-app player with per-segment listening events and inline thumbs | EAR-B27 | todo |
+| EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28 | todo |
+| EAR-B30 | Show each segment's sources and why it was picked, in the app | EAR-B26, EAR-39 | todo |
+
+## Notes
+
+- **Not in this run.** Peter's stories (EAR-17, 49, 52, 53, 63, 64, 67, B31) and stories that need
+  weeks of production data (EAR-47, B2, B13). Where the board makes an agent story wait on one of
+  them, this plan does not: EAR-51 builds on EAR-48's table before Peter decides (EAR-49), and EAR-56
+  builds with conservative, configurable defaults instead of EAR-47's measurements
+  (`MAX_ACTIVE_LISTENERS` 10, `LISTENER_CONCURRENCY` 2, unless EAR-46 decides otherwise). Put the
+  measurement that should replace each default in `after-merge.md` under "Later".
+- **After-merge checks.** Done-when items that need production, a real device, real email or a
+  real Monday (EAR-37's Apple Podcasts check, EAR-38's first Monday, EAR-40's SSM key, EAR-61's new
+  sample recording) go in `docs/checklists/after-merge.md`; the task is done when everything the
+  suite can prove passes.
+- **EAR-43** reads Peter's listening notes from his branch: `git show
+  ear-17-three-morning-listen:docs/v0-notes.md` (the worktrees share the repository). Mornings 2
+  and 3 may land there during the run; read it when the task starts. It changes prompts, so it
+  re-records replies (`scripts/record-replies.sh`). EAR-62's AI disclosure does the same.
+- **EAR-44** needs a production snapshot. If `var/snapshots/` in this worktree has none, block it
+  with a "Needs Peter" entry asking for one; do not try to reach production.
+- **EAR-46** is yours to write, from the decisions above and the stories' notes. Flag anything
+  beyond them under "Needs Peter" and take the conservative choice meanwhile. One constraint to
+  design around: the containers get no AWS credentials (`CLAUDE.md`), so email goes out through SES
+  SMTP credentials from SSM and the standard library's `smtplib`, behind a mailer interface with a
+  fake for tests. No new dependency.
+- **EAR-48** is research: fetch each source's terms with WebFetch and quote under 15 words. It is
+  not legal advice and says so; Peter decides in EAR-49.
+- **EAR-51** verifies new feeds from this machine and proposes trust scores; flag every proposed
+  score in the commit and under "Needs Peter" for EAR-52.
+- **EAR-61** builds the page around a sample slot; recording a new sample episode is Peter's step
+  in `after-merge.md` (it needs a real morning run).
+- **Phase C, iOS.** EAR-B27 creates `ios/` in this repo with XcodeGen and `scripts/ios-test.sh`
+  (simulator build and unit tests). If Xcode or XcodeGen is missing, block the iOS tasks. Signing,
+  TestFlight and anything needing Peter's Apple account go in `after-merge.md`.
+- **Order inside a phase.** Table order, within dependencies. Specs before briefs. One task at a
+  time.

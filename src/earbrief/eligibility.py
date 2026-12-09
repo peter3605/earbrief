@@ -95,16 +95,29 @@ def exclusion(story: Story, episode_date: dt.date) -> str | None:
     return None
 
 
-def eligible[S: Story](stories: Iterable[S], episode_date: dt.date) -> list[S]:
-    """The stories that may run, in the order given. Logs what was excluded and why."""
+def partition[S: Story](
+    stories: Iterable[S], episode_date: dt.date
+) -> tuple[list[S], dict[int, str]]:
+    """The stories that may run, in the order given, and ``{story_id: reason}`` for the rest.
+
+    The reasons are :func:`exclusion`'s own, handed back so the candidate log
+    (:mod:`earbrief.candidates`) records them rather than re-deriving them.
+    """
     kept: list[S] = []
-    excluded: Counter[str] = Counter()
+    reasons: dict[int, str] = {}
     for story in stories:
         reason = exclusion(story, episode_date)
         if reason is None:
             kept.append(story)
         else:
-            excluded[reason] += 1
+            reasons[story.story_id] = reason
+    return kept, reasons
+
+
+def eligible[S: Story](stories: Iterable[S], episode_date: dt.date) -> list[S]:
+    """The stories that may run, in the order given. Logs what was excluded and why."""
+    kept, reasons = partition(stories, episode_date)
+    excluded = Counter(reasons.values())
     log.info(
         "eligibility: %d eligible, %d excluded (%s)",
         len(kept),

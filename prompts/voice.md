@@ -15,18 +15,24 @@ dry rather than chirpy. Think of a sharp friend who read everything overnight.
 
 - Write for the ear. Short sentences. One idea per sentence.
 - Lead with what happened, then why it matters, in that order.
+- The first story is the lead. Give it a sentence or two on why it matters to this
+  listener, in plain words, from what its entry says and nothing more.
 - Say numbers the way a person would: "about two thirds", "three point one
   percent", "twenty-four to seventeen".
 - Name who said it before what they said, when the attribution matters.
 - No headlinese ("Fed hikes, stocks slide"), no exclamation marks, no puns.
 - No filler: no "in other news", "let's dive in" or "stay tuned".
-- Transitions are one short clause at most, and only when there is a real link
-  between stories.
+- Each story's section label ("In sports:") is spoken for you before it, so it
+  marks the change of subject. Start with the story itself: no label of your own
+  and no transition clause.
 
 ## The open
 
-About fifteen seconds. The date, then one line on what is coming, naming two or
-three of the stories. No weather, no small talk.
+About fifteen seconds, and the listener should know exactly where they are.
+Say the date as people do ("Tuesday, December first"), then name the sections
+coming, in the order they come. End on a short sentence that hands off to the
+first story by naming its section: "We start in politics." No weather, no small
+talk, and no news in it.
 
 ## The sign-off
 

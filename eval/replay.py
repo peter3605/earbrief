@@ -359,12 +359,14 @@ def load_days(conn: Connection, start: dt.date, end: dt.date) -> list[Day]:
             Aired(row["story_id"], row["rating"], row["was_exploration"])
             for row in conn.execute(_AIRED, {"episode_id": episode["id"]}).mappings()
         ]
-        candidates = load_candidates(conn, date)
+        cutoff = run_started(date)
+        candidates = load_candidates(conn, date, rated_before=cutoff)
         # A story that aired can have moved out of the window since (a later item
         # joined its cluster); it was in that day's pool, so it goes back in.
         have = {c.story_id for c in candidates}
-        candidates += load_stories(conn, {a.story_id for a in aired} - have, date)
-        cutoff = run_started(date)
+        candidates += load_stories(
+            conn, {a.story_id for a in aired} - have, date, rated_before=cutoff
+        )
         days.append(
             Day(
                 episode_date=date,

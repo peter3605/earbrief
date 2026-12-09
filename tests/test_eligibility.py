@@ -14,11 +14,13 @@ import pytest
 from sqlalchemy import Connection, text
 
 from conftest import NewSource
+from earbrief.cluster import cluster
 from earbrief.eligibility import Story as EligibilityStory
-from earbrief.eligibility import eligible, exclusion, is_parent_story_update
+from earbrief.eligibility import eligible, exclusion, is_parent_story_update, partition
 from earbrief.ingest import load_fetchable_sources
 from earbrief.llm import FakeLLMClient, LLMRequest
-from earbrief.script import RULES, NotEnoughStoriesError, prompt_payload
+from earbrief.script import RULES, NotEnoughStoriesError, load_candidates, prompt_payload
+from earbrief.sources import load_sources, sync_sources
 from test_script import DAY, NOON, Items, answer, run, segments
 
 pytestmark = pytest.mark.anyio
@@ -267,7 +269,8 @@ async def test_the_prompt_flags_a_single_source_story_and_says_what_to_do(
     await run(conn, FakeLLMClient([capture]))
 
     flags = [s["needs_attribution"] for s in seen[0]["stories"]]
-    assert flags == [True, False]
+    # The corroborated story leads (EAR-43); the single-source one follows it.
+    assert flags == [False, True]
     assert single in aired(conn)
     assert "needs_attribution" in RULES
 
@@ -331,3 +334,110 @@ async def test_a_follow_up_with_nothing_new_is_not_repeated_the_next_day(
 
     with pytest.raises(NotEnoughStoriesError):
         await run(conn, FakeLLMClient([]), date=NEXT_DAY)
+
+
+# ── Sports corroboration from the real allowlist (EAR-38) ──────────────────
+
+
+def _allowlist_ids(conn: Connection, *names: str) -> list[int]:
+    """Sync the checked-in allowlist and return the source ids for ``names``."""
+    sync_sources(conn, load_sources())
+    return [
+        conn.execute(text("SELECT id FROM sources WHERE name = :n"), {"n": name}).scalar_one()
+        for name in names
+    ]
+
+
+def test_espn_alone_on_an_nfl_game_is_single_source_and_excluded(conn: Connection) -> None:
+    (espn,) = _allowlist_ids(conn, "ESPN NFL")
+    Items(conn, espn).add("Panthers beat Buccaneers 38-20", axis=11)
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert kept == []
+    assert list(reasons.values()) == ["single_source"]
+
+
+@pytest.mark.parametrize("second", ["New York Post NFL", "Pro Football Talk"])
+def test_espn_and_a_second_outlet_on_one_nfl_game_make_one_eligible_story(
+    conn: Connection, second: str
+) -> None:
+    espn, other = _allowlist_ids(conn, "ESPN NFL", second)
+    Items(conn, espn).add("Panthers beat Buccaneers 38-20", axis=11)
+    Items(conn, other).add("Panthers crush Bucs on Monday night", axis=11)
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert reasons == {}
+    assert len(kept) == 1
+    assert kept[0].independent_source_count == 2
+
+
+# ── Tester additions (EAR-38): no laundering across the new sports outlets ──
+
+
+def test_a_post_item_crediting_ap_still_corroborates_espn(conn: Connection) -> None:
+    """The yaml's claim: a Post-run AP recap counts as AP, an outlet other than ESPN."""
+    espn, post = _allowlist_ids(conn, "ESPN NFL", "New York Post NFL")
+    Items(conn, espn).add("Panthers beat Buccaneers 38-20", axis=11)
+    Items(conn, post).add("Panthers beat Buccaneers 38-20", axis=11, cites_source="AP")
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert reasons == {}
+    assert [s.independent_source_count for s in kept] == [2]
+
+
+def test_a_post_item_crediting_espn_does_not_corroborate_espn(conn: Connection) -> None:
+    """No laundering (design §3.5): the Post re-running ESPN's report is still only ESPN."""
+    espn, post = _allowlist_ids(conn, "ESPN NFL", "New York Post NFL")
+    Items(conn, espn).add("Panthers beat Buccaneers 38-20", axis=11)
+    Items(conn, post).add("Panthers beat Buccaneers 38-20", axis=11, cites_source="ESPN")
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert kept == []
+    assert list(reasons.values()) == ["single_source"]
+
+
+def test_two_post_items_crediting_one_report_count_once(conn: Connection) -> None:
+    nfl, pft = _allowlist_ids(conn, "New York Post NFL", "Pro Football Talk")
+    Items(conn, nfl).add("Panthers beat Buccaneers 38-20", axis=11, cites_source="AP")
+    Items(conn, pft).add("Panthers beat Buccaneers 38-20", axis=11, cites_source="AP")
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert kept == []
+    assert list(reasons.values()) == ["single_source"]
+
+
+def test_one_publisher_across_two_of_its_feeds_is_one_outlet(conn: Connection) -> None:
+    """The Post is one publisher; its NFL and NBA feeds carrying one story are not two outlets."""
+    nfl, nba = _allowlist_ids(conn, "New York Post NFL", "New York Post NBA")
+    Items(conn, nfl).add("Post column on the weekend in sports", axis=11)
+    Items(conn, nba).add("Post column on the weekend in sports", axis=11)
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert kept == []
+    assert list(reasons.values()) == ["single_source"]
+
+
+def test_a_post_item_crediting_pro_football_talk_does_not_corroborate_it(conn: Connection) -> None:
+    """A credit naming a feed resolves to that feed's publisher, so a re-run is one outlet."""
+    pft, post = _allowlist_ids(conn, "Pro Football Talk", "New York Post NFL")
+    Items(conn, pft).add("Panthers beat Buccaneers 38-20", axis=11)
+    credit = "Pro Football Talk"
+    Items(conn, post).add("Panthers beat Buccaneers 38-20", axis=11, cites_source=credit)
+    cluster(conn, episode_date=DAY)
+
+    kept, reasons = partition(load_candidates(conn, DAY), DAY)
+
+    assert kept == []
+    assert list(reasons.values()) == ["single_source"]

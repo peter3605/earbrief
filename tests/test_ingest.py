@@ -557,3 +557,286 @@ async def test_bodies_are_stored_as_the_feed_gave_them(
     assert row["author"] == "Kate Connolly"
     assert row["published_at"] == datetime(2026, 9, 20, 16, 5, tzinfo=UTC)
     assert len(row["content_hash"]) == 64
+
+
+# ── The disable alert (EAR-41) ──────────────────────────────────────────────
+
+TOPIC = "secret-topic-name"
+NTFY_URL = f"https://ntfy.sh/{TOPIC}"
+SECOND = "https://example.org/second.xml"
+
+
+class Sink:
+    """Feeds plus an ntfy sink on one client, as in production (one shared client)."""
+
+    def __init__(self, feeds: RecordedFeeds, status: int = 200, raises: Exception | None = None):
+        self.feeds = feeds
+        self.status = status
+        self.raises = raises
+        self.posts: list[httpx.Request] = []
+
+    def client(self) -> httpx.AsyncClient:
+        def handle(request: httpx.Request) -> httpx.Response:
+            if str(request.url) == NTFY_URL:
+                self.posts.append(request)
+                if self.raises is not None:
+                    raise self.raises
+                return httpx.Response(self.status)
+            return self.feeds._handle(request)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+    @property
+    def bodies(self) -> list[str]:
+        return [post.content.decode() for post in self.posts]
+
+
+@pytest.fixture
+def topic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NTFY_TOPIC", TOPIC)
+    monkeypatch.delenv("NTFY_SERVER", raising=False)
+
+
+async def test_the_fifth_failure_sends_one_alert_naming_source_and_error(
+    conn: Connection, new_source: NewSource, topic: None
+) -> None:
+    source_id = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    sink = Sink(RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("never answered")}))
+
+    report = await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert [o.source_id for o in report.disabled] == [source_id]
+    assert len(sink.posts) == 1
+    body = sink.bodies[0]
+    assert "Dead wire" in body
+    assert report.disabled[0].error and report.disabled[0].error in body
+    assert "disabled" in sink.posts[0].headers["Title"]
+    assert TOPIC not in body
+    assert TOPIC not in sink.posts[0].headers["Title"]
+
+
+async def test_ordinary_failures_and_successes_send_nothing(
+    conn: Connection, new_source: NewSource, topic: None
+) -> None:
+    new_source("Dead wire", url=PREMIER_LEAGUE)
+    sink = Sink(RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("never answered")}))
+    for _ in range(4):
+        await ingest(conn, sink.client(), retry=NO_RETRY)
+    assert sink.posts == []
+
+    conn.execute(text("UPDATE sources SET enabled = false"))
+    new_source("Guardian", url=GUARDIAN)
+    ok = Sink(RecordedFeeds({GUARDIAN: feed("guardian_world.xml")}))
+    await ingest(conn, ok.client(), retry=NO_RETRY)
+    assert ok.posts == []
+
+
+async def test_each_disabled_source_gets_its_own_alert_and_healthy_ones_none(
+    conn: Connection, new_source: NewSource, topic: None
+) -> None:
+    new_source("Dead one", url=PREMIER_LEAGUE, fail_count=4)
+    new_source("Dead two", url=SECOND, fail_count=4)
+    new_source("Guardian", url=GUARDIAN)
+    sink = Sink(
+        RecordedFeeds(
+            {
+                PREMIER_LEAGUE: httpx.ConnectTimeout("a"),
+                SECOND: 503,
+                GUARDIAN: feed("guardian_world.xml"),
+            }
+        )
+    )
+
+    await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert len(sink.posts) == 2
+    joined = " ".join(sink.bodies)
+    assert "Dead one" in joined and "Dead two" in joined
+    assert "Guardian" not in joined
+
+
+async def test_the_run_after_a_disable_sends_nothing(
+    conn: Connection, new_source: NewSource, topic: None
+) -> None:
+    new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    sink = Sink(RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("never answered")}))
+    await ingest(conn, sink.client(), retry=NO_RETRY)
+    assert len(sink.posts) == 1
+
+    await ingest(conn, sink.client(), retry=NO_RETRY)
+    assert len(sink.posts) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "raises"),
+    [(500, None), (200, httpx.ConnectError("boom"))],
+    ids=["status-500", "transport-raises"],
+)
+async def test_a_failed_alert_is_logged_and_ingest_carries_on(
+    conn: Connection,
+    new_source: NewSource,
+    topic: None,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    raises: Exception | None,
+) -> None:
+    source_id = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    sink = Sink(RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("x")}), status, raises)
+
+    with caplog.at_level("ERROR"):
+        report = await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert len(sink.posts) == 1
+    assert [o.source_id for o in report.disabled] == [source_id]
+    assert source_row(conn, source_id)["enabled"] is False
+    assert "alert not delivered" in caplog.text
+    assert TOPIC not in caplog.text
+
+
+async def test_without_a_topic_no_request_is_made(
+    conn: Connection, new_source: NewSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NTFY_TOPIC", raising=False)
+    source_id = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    sink = Sink(RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("x")}))
+
+    report = await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert sink.posts == []
+    assert [o.source_id for o in report.disabled] == [source_id]
+    assert source_row(conn, source_id)["enabled"] is False
+
+
+# ── The disable alert: tester's additions (EAR-41) ──────────────────────────
+
+
+async def test_a_304_sends_no_alert(conn: Connection, new_source: NewSource, topic: None) -> None:
+    new_source("Guardian", url=GUARDIAN)
+    sink = Sink(RecordedFeeds({GUARDIAN: feed("guardian_world.xml")}, etag='"v1"'))
+
+    await ingest(conn, sink.client(), retry=NO_RETRY)
+    report = await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert [o.status for o in report.outcomes] == [SourceStatus.NOT_MODIFIED]
+    assert sink.posts == []
+
+
+async def test_alerts_go_out_only_after_every_source_row_is_written(
+    conn: Connection, new_source: NewSource, topic: None
+) -> None:
+    """The brief: bookkeeping for every source first, then the alerts."""
+    one = new_source("Dead one", url=PREMIER_LEAGUE, fail_count=4)
+    two = new_source("Dead two", url=SECOND, fail_count=4)
+    guardian = new_source("Guardian", url=GUARDIAN)
+    feeds = RecordedFeeds(
+        {
+            PREMIER_LEAGUE: httpx.ConnectTimeout("a"),
+            SECOND: 503,
+            GUARDIAN: feed("guardian_world.xml"),
+        }
+    )
+    seen_at_alert: list[tuple[bool, bool, int]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == NTFY_URL:
+            seen_at_alert.append(
+                (
+                    source_row(conn, one)["enabled"],
+                    source_row(conn, two)["enabled"],
+                    raw_item_count(conn, guardian),
+                )
+            )
+            return httpx.Response(200)
+        return feeds._handle(request)
+
+    await ingest(conn, httpx.AsyncClient(transport=httpx.MockTransport(handle)), retry=NO_RETRY)
+
+    assert len(seen_at_alert) == 2
+    for enabled_one, enabled_two, guardian_items in seen_at_alert:
+        assert enabled_one is False and enabled_two is False
+        assert guardian_items > 0
+
+
+async def test_without_a_topic_the_report_matches_a_run_that_alerted(
+    conn: Connection,
+    new_source: NewSource,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    dead = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    new_source("Guardian", url=GUARDIAN)
+    routes = {PREMIER_LEAGUE: httpx.ConnectTimeout("x"), GUARDIAN: feed("guardian_world.xml")}
+
+    monkeypatch.setenv("NTFY_TOPIC", TOPIC)
+    alerted = Sink(RecordedFeeds(routes))
+    with_topic = await ingest(conn, alerted.client(), retry=NO_RETRY)
+    assert len(alerted.posts) == 1
+
+    # Same starting state again, now with no topic.
+    conn.execute(
+        text("UPDATE sources SET enabled = true, fail_count = 4 WHERE id = :id"), {"id": dead}
+    )
+    conn.execute(text("DELETE FROM raw_items"))
+    conn.execute(text("UPDATE sources SET etag = NULL, last_modified = NULL"))
+    monkeypatch.delenv("NTFY_TOPIC")
+    quiet = Sink(RecordedFeeds(routes))
+    with caplog.at_level("WARNING"):
+        without_topic = await ingest(conn, quiet.client(), retry=NO_RETRY)
+
+    assert quiet.posts == []
+    assert without_topic == with_topic
+    assert caplog.text.count("NTFY_TOPIC is not set") == 1
+
+
+async def test_an_unexpected_alert_exception_never_leaves_ingest(
+    conn: Connection,
+    new_source: NewSource,
+    topic: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Not an httpx error, so notify does not turn it into AlertError (EI-11)."""
+    source_id = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    sink = Sink(
+        RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("x")}),
+        raises=RuntimeError(f"exploded posting to {NTFY_URL}"),
+    )
+
+    with caplog.at_level("ERROR"):
+        report = await ingest(conn, sink.client(), retry=NO_RETRY)
+
+    assert [o.source_id for o in report.disabled] == [source_id]
+    assert source_row(conn, source_id)["enabled"] is False
+    assert "alert not delivered" in caplog.text
+    assert TOPIC not in caplog.text
+
+
+async def test_the_alert_carries_no_server_or_topic_and_the_disable_warning_stays(
+    conn: Connection,
+    new_source: NewSource,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = "https://ntfy.private.example"
+    monkeypatch.setenv("NTFY_TOPIC", TOPIC)
+    monkeypatch.setenv("NTFY_SERVER", server)
+    source_id = new_source("Dead wire", url=PREMIER_LEAGUE, fail_count=4)
+    feeds = RecordedFeeds({PREMIER_LEAGUE: httpx.ConnectTimeout("never answered")})
+    posts: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == f"{server}/{TOPIC}":
+            posts.append(request)
+            return httpx.Response(200)
+        return feeds._handle(request)
+
+    with caplog.at_level("WARNING"):
+        await ingest(conn, httpx.AsyncClient(transport=httpx.MockTransport(handle)), retry=NO_RETRY)
+
+    assert len(posts) == 1
+    body = posts[0].content.decode()
+    for secret in (TOPIC, server, "ntfy.private"):
+        assert secret not in body
+        assert secret not in posts[0].headers["Title"]
+        assert secret not in caplog.text
+    assert str(source_id) in body and "Dead wire" in body
+    assert f"source {source_id} (Dead wire) disabled after 5 consecutive failures" in caplog.text

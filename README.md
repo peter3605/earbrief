@@ -16,7 +16,7 @@ feedback.
 
 ```mermaid
 flowchart TD
-    sources["32 allowlisted sources<br/>RSS feeds and forwarded newsletters,<br/>each with a hand-set trust score"]
+    sources["36 allowlisted sources<br/>RSS feeds and forwarded newsletters,<br/>each with a hand-set trust score"]
     subgraph worker["Nightly worker, 05:00 ET, resumable"]
         ingest["1. Ingest<br/>conditional GET, idempotent inserts"]
         normalize["2. Normalize<br/>LLM extraction: summary, entities,<br/>claim type, cited outlet; embedding"]
@@ -57,8 +57,9 @@ flowchart TD
   listicles never air, and at most one analysis piece does. The model handles
   unstructured text. Eligibility, scoring and scheduling are deterministic code.
 - **Ranking that avoids collapsing into one topic.** Eligible stories are scored
-  on similarity to the listener's profile, importance, recency, trust and
-  corroboration. They are then picked with maximal marginal relevance, so one
+  on similarity to the listener's profile, importance, recency, trust,
+  corroboration and a bonus for follow-ups to stories the listener rated up.
+  They are then picked with maximal marginal relevance, so one
   big story cannot fill five slots. A few slots go to exploration: topic arms
   are drawn by Thompson sampling, with more draws in the first two weeks. An arm
   graduates into the profile's regular topics after 8 rated trials, if its
@@ -100,7 +101,7 @@ compute them from, and they will be added once a few weeks have built up.
 | Episode length | 5.6–7.1 min (mean 6.3) against a 7-minute target | 8 episodes |
 | Stories per episode | 5–6 | 43 story segments |
 | Automated judge score | 4.0–4.5 out of 5 | 8 episodes |
-| Ingest | 3,925 raw items → 3,899 normalized → 1,657 stories | 32 sources, 22–29 Nov |
+| Ingest | 3,925 raw items → 3,899 normalized → 1,657 stories | 36 sources, 22–29 Nov |
 
 ## Development
 
@@ -143,7 +144,9 @@ re-run inserts nothing rather than erroring.
 
 A failed fetch is a return value, not an exception — that is what keeps one dead
 source from taking the run down with it. Five consecutive failures disable the
-source (design section 11); a single success clears the streak.
+source (design section 11) and send a push notification naming it and its last
+error, once per disabled source, after the run's database writes; a failed or
+unconfigured alert is logged and changes nothing. A single success clears the streak.
 
 It never fetches anything but the feed URL. No article scraping, by design
 (section 7): a headline-only feed yields a thin item, and that is reflected in
@@ -170,6 +173,24 @@ file records the rules for adding one, the feeds that were tried and left out,
 and the wire gap — AP and Reuters publish no official feed, so nothing is at
 wire trust yet.
 
+The sports gap: ESPN is one outlet at 0.80, below the 0.85 single-source bar, so
+a game only ESPN carries could never air. The New York Post's NFL, NBA and NHL
+feeds and Pro Football Talk (NBC Sports) are listed as independent outlets (at
+the class default, 0.80; ESPN's score is unchanged), so a game both report has
+`independent_source_count = 2` and is eligible. The Post is New York coverage
+and Pro Football Talk is NFL only, so the Capitals and Wizards are still mostly
+ESPN-only; the file's comments say what was tried and left out.
+
+Independence is counted by publisher, not by feed. An entry may set `publisher`
+(the outlet as a reader names it: "ESPN", "New York Post"); unset means the
+entry's own `name`. `sources sync` stores it, and `cluster` counts a story's
+originating outlets as `cites_source`, else the publisher. So two ESPN feeds
+carrying one story count once, and an outlet crediting "ESPN" does not
+corroborate ESPN. Every multi-feed publisher in the file sets it (decision
+`docs/decisions/0001-sources-have-a-publisher.md`).
+`uv run pytest tests/test_cluster.py tests/test_sources.py -k publisher` covers it.
+`uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
+
 ```sh
 uv run python -m earbrief.sources check
 ```
@@ -180,6 +201,46 @@ parses to at least one item. It goes through ingest's own `new_client`,
 too. It also refuses an enabled `api` or `sitemap` source, which ingest would
 otherwise skip without a word. The file is validated against the `sources`
 table's constraints; the tests insert it into the real table to prove that.
+
+`check --max-age-days N` also fails a feed whose newest dated entry is older than
+N days, or that has no dated entry at all; without it the check is as above. Each
+line ends with the age of the feed's newest entry. (`Formula 1`'s feed carries no
+entry dates, so it fails `--max-age-days`; `uv run pytest tests/test_sources.py -k
+max_age` covers the option.)
+
+#### The topic catalog
+
+`config/topics.yaml` lists the 15-25 topics a listener can choose from (onboarding
+and the account pages build on it): `key` (snake_case, stable), `name`, a one-line
+`description` (later the seed statement for the profile), the `sources` that cover
+it, and optional `region`, `beta` and `local`. A topic points at sources by name;
+sources do not point at topics. `earbrief.topics` enforces the rules when the file
+is loaded, so a bad file is refused at sync as well as in CI: 15-25 topics with
+unique keys and names; every source enabled and not `kind: email`; **at least two
+independent outlets, counted by publisher** (two feeds of one publisher are one);
+a `beta` topic has exactly one outlet whose sources are all `primary` at or above
+`SINGLE_SOURCE_MIN_TRUST`; a `local` topic (DC traffic and weather, from
+`local.py`) has no sources and a region; `dc_local` and `dc_traffic_weather`
+carry `region: dc`. Topics left out for lack of a second outlet are listed in the
+file's header (decision `docs/decisions/0005-topic-catalog.md`, spec
+`docs/specs/topic-catalog.md`).
+
+```sh
+uv run python -m earbrief.sources sync [--topics PATH]
+```
+
+loads the catalog into `topics` and `topic_sources` in the same transaction as the
+allowlist: upserted by key, `position` from file order, a topic's sources
+replaced, and a topic missing from the file switched off, never deleted. A second
+sync changes nothing; it prints one line beginning `topics:` with the counts. An
+invalid catalog exits 2 and changes nothing; a missing file is skipped. The
+morning run loads it too, but there a bad catalog is only logged: it does not
+feed the episode yet. `uv run pytest tests/test_topics.py` covers it, and
+`tests/test_run.py -k topics` the morning run.
+
+New sources added for the catalog (NASA, FDA press releases) carry the class
+default trust score as a proposal (`# proposed, EAR-52`) and a `keep` row in
+`docs/source-terms.md`.
 
 ### Email-in: forwarded newsletters
 
@@ -229,8 +290,18 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
 - **One row per newsletter, not per story.** Everything lands under one source
   at newsletter trust (0.70), so one of its stories runs only when another
   source corroborates it (the single-source rule).
+- **Forwarded items are private to the primary listener.** `raw_items.listener_id`
+  is set on every email item (nothing records who forwarded it yet, and only the
+  primary's address can). For any other listener such an item is never heard, never
+  shown and never counted toward a story's sources or trust: their episodes read a
+  story from the best item they can see, and `segments.item_id` records which, so
+  show notes, chapters and the player never fall back to a newsletter. The story's
+  recency and vector come from those items too, so a newsletter cannot keep an old story
+  in another listener's 48-hour window or bring back a follow-up they already heard.
+  The primary's episodes are unchanged (docs/specs/private-items.md).
 
 ```sh
+uv run pytest tests/test_private_items.py     # who can hear a forwarded item
 uv run pytest tests/test_email_in.py          # parsing and the webhook, on saved messages
 (cd email-worker && node --test)              # the Worker
 ```
@@ -384,6 +455,38 @@ uv run pytest tests/test_script.py
   `story_id`, empty text or `est_seconds` outside 45-95 is dropped. A draft
   with no open, no sign-off or fewer than five segments gets one retry. If that
   also fails, the episode is marked `failed` and nothing is written.
+- **Sections, the open and the lead (EAR-43).** Every story belongs to a
+  section, chosen by code, never the model: the candidate query loads the source's
+  first topic (`sources.topics[1]`) and `config/sections.yaml` maps it to a name
+  (`sports`, `politics`, `the news` for a topic it does not list). A test fails
+  if a topic in `config/sources.yaml` is missing from the map. The payload carries
+  `date_spoken`, `sections` (distinct, in running order) and each story's
+  `section`.
+  - **The label.** Code writes `In <section>: ` before every story segment when
+    the segments are stored, after grounding and the judge, so neither sees it and
+    it counts toward no length. The open, local segment and sign-off get none, and
+    the model is told never to write one.
+  - **The open check.** The model writes the open, and code then requires the
+    date (month and day, as digits or words), every section named, and a last
+    sentence that names the first section. A failing open is replaced by a
+    template (`earbrief/opening.py`), never sent back to the model, and the same
+    check runs on a reframed open and on a judge rewrite. The log line names the
+    date and the reason only.
+  - **The lead.** After selection, `rank.lead_first` moves the non-exploration
+    pick with the highest `importance` among those with two or more independent
+    sources to position 1 (ties: score, then pick order). With none, the order is
+    unchanged. Only the order changes, never the set of picks, and exploration
+    picks keep their positions. The model is told the first story is the lead and
+    says why it matters. Specs: `docs/specs/episode-structure.md`.
+  - **The AI disclosure (EAR-62).** Every open is stored and voiced as
+    `opening.AI_DISCLOSURE` ("This briefing is written and read by AI.") followed by
+    the open. `_write` adds it after the check and the judge, so no model or check
+    sees it, and it is never added twice. Tested in `tests/test_legal_pages.py`.
+
+  ```sh
+  uv run pytest tests/test_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
+  ```
+
 - **Grounding** (`earbrief/grounding.py`) then checks each segment against its
   own story: numbers exact-match the payload, whether written or spoken, names
   fuzzy-match it, a `needs_attribution` segment names the outlet, and the length
@@ -408,6 +511,34 @@ uv run pytest tests/test_script.py
     budget means no score (`judge_score` NULL), and the script still airs.
 - Re-running a date replaces its script, and its score with it. Once the episode is `rendered` or
   `published`, it refuses.
+- **The candidate log (EAR-39).** Once an episode's segments are final, the stage
+  writes one `candidate_outcomes` row per story in that listener's candidate
+  window: its score under their profile and rules, and an outcome. `picked` and
+  `exploration` rows carry the segment position; the rest say why the story was
+  left out: `single_source`, `recently_aired`, `claim_type` (speculation or
+  not-news, in `detail`), `preference_exclude` (their `exclude` rule, in
+  `detail`), `source_cap`, `analysis_cap`, `topic_floor`, `not_selected` (scored
+  below what was picked), `dropped_script` (sent to the model but did not air:
+  the reply failed validation or left it out), or `dropped_grounding` (picked,
+  then failed grounding and not backfilled into the episode). The source and
+  analysis caps are recorded when the cap blocked a story that outranked the
+  pick, not from the counters at the end. The reasons are returned by
+  `eligibility.partition` and `rank.select_with_reasons`, the code that decides
+  them, not worked out afterwards. A story with several reasons gets the first
+  in the order eligibility, preference, selection. Re-scripting a date replaces
+  its rows, so it writes the same ones; the write is under a savepoint, so a
+  failure is logged and the episode still commits. Every query is scoped by
+  listener. Contract: `docs/specs/candidate-log.md`.
+
+  ```sh
+  uv run python -m earbrief.admin why --date 2026-11-08 [--listener NAME] [--grep TEXT]
+  uv run pytest tests/test_candidates.py tests/test_admin.py
+  ```
+
+  `why` prints one line per story, best score first and unscored last: score,
+  outcome, segment position, source count, max trust, topic and title.
+  `--listener` defaults to the primary listener; `--grep` filters on the title,
+  ignoring case. A date with no rows prints one line and exits 0.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -423,7 +554,11 @@ uv run pytest tests/test_script.py
 `tests/test_script_regression.py` writes scripts for the frozen story sets in
 `tests/fixtures/frozen/` through `earbrief.script.compose` and checks
 invariants: grounding, budget, attribution, no speculation, nothing about the
-prompt on air, and a judge score of at least 3.5. It runs two ways:
+prompt on air, a judge score of at least 3.5, an open that passes the code check
+without falling back to the template, no segment that begins with its own
+section label, and a lead segment with a why-it-matters sentence (a simple
+marker check, not the judge). Each frozen story carries its `section`. It runs
+two ways:
 
 - **Replay, free, in the default suite and CI.** The live replies recorded in
   `tests/fixtures/frozen/replies/` are fed back through `compose`, so
@@ -468,7 +603,9 @@ uv run pytest tests/test_replay.py
 - **No leakage.** Each day uses the profile and rules as they stood at its
   05:00 run: the profile is rebuilt from the seed and the thumbs given before
   then. A story's clustering, the seed vector and each rule's `active` flag are
-  read as they are now.
+  read as they are now. `segment_ratings` holds only the latest press, so a
+  rating changed after the cutoff counts as unrated for that day, as it already
+  does for the profile.
 - `configs/candidate.yaml` starts as a copy of `config/ranking.yaml`. The v2
   exit criterion is that the ranking beats the baselines here; meaningful
   numbers need a few weeks of thumbs.
@@ -531,6 +668,22 @@ uv run pytest tests/test_tts.py
   so publish can be checked with `ffprobe` and `ebur128` offline.
 - Audio stays on local disk. A timer on the box, outside the container, copies
   it to S3, so the app has no AWS code.
+- **Cleanup.** With `AUDIO_CLEANUP=1` (set in `box/docker-compose.box.yml`) the
+  morning run ends by removing audio nothing needs
+  (`src/earbrief/audio_cleanup.py`, `docs/specs/audio-cleanup.md`): the
+  `episodes/<id>.mp3` of a published episode outside its listener's latest 50
+  (the feed's own query, so every listed episode is kept), and the
+  `segments/<id>/` directory of any episode dated more than 7 days before the
+  run's date, except a `rendered` one (a resume from `scripted` rebuilds them
+  from `cache/` with no TTS call, but `rendered` resumes at publish, which needs
+  the files). A path that cannot be removed is skipped and counted as failed. It never
+  touches `cache/`, temp files, or a name that is not an episode id with a row.
+  It is best effort: a failure is one log line and the run's exit code is
+  unchanged. It logs one summary line (files, directories, bytes). The S3 copy
+  is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
+  `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
+  still renders, with its audio a 404. `cache/` is not pruned.
+  `uv run pytest tests/test_audio_cleanup.py`
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -542,6 +695,7 @@ uv run pytest tests/test_tts.py
 | `TTS_SETTINGS` | `{}` | Provider voice settings, as JSON |
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
+| `AUDIO_CLEANUP` | *(unset: off)* | `1` or `true` removes old episode files and segment audio after the run (see Cleanup above) |
 
 ### The web service: feed, audio and admin
 
@@ -559,7 +713,14 @@ uv run pytest tests/test_web.py
   `itunes:block`. It lists the latest 50 published episodes. Each item's
   enclosure is `PUBLIC_BASE_URL` + `audio_url`, its length is the file's size
   on disk, and `itunes:duration` comes from `duration_ms`. A published episode
-  whose file is missing is left out and logged.
+  whose file is missing is left out and logged. Each item's notes open with
+  "Rate this episode" (`/feedback?e=<id>&t=<token>`) and "Play in the browser"
+  (`/listen/<id>?t=<token>`), so the thumbs are reachable from a podcast app.
+  The links carry the token the feed was requested with, not `FEED_TOKEN`, so a
+  second listener's feed links with their own token and a rotated token in its
+  grace period links with itself. The feed is built per request, so past
+  episodes get the links too.
+  `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
 - **The token is the only access control.** A missing or wrong token gets 404,
   the same as an unknown path. If `FEED_TOKEN` or `PUBLIC_BASE_URL` is unset,
   the app serves no feed at all.
@@ -598,6 +759,22 @@ uv run pytest tests/test_web.py
   are stored only as HMAC-SHA256 under `LISTEN_SALT`. If `LISTEN_SALT` is unset,
   audio is still served but nothing is logged.
   `uv run pytest tests/test_audio_range.py`
+- **Signed media URLs (`MEDIA_SIGNING_KEY`).** Episode ids are sequential, so
+  with the key set `/audio/<id>.mp3` and `/chapters/<id>.json` require
+  `?s=<signature>`, the first 32 hex characters of
+  HMAC-SHA256(key, `media:<listener_id>:<episode_id>`), and answer the same
+  404 as an unknown id otherwise (GET, with or without Range; HEAD is not routed). The feed's
+  enclosure and chapters URLs and the player's audio source carry it; the guid
+  is unchanged. It is independent of the feed token (rotating the token changes
+  no URL), never expires, because podcast apps cache enclosure URLs
+  indefinitely, and one listener's signature never opens another's episode.
+  Rotating the key changes every URL: that is the revocation lever. Unset,
+  nothing is signed and `s` is ignored. The signature is never logged, and
+  uvicorn's access log has it redacted: it writes the client address as `-`
+  and the value of every `t=` and `s=` as `REDACTED` (spec
+  `docs/specs/access-logs.md`; `uv run pytest tests/test_access_log.py`). The demo sample under `/static` is
+  unaffected. Code in `src/earbrief/web/media.py`.
+  `uv run pytest tests/test_media_urls.py`
 - **`python -m earbrief.sessionize [--episode ID]`** collapses those rows into
   one `event='fetch'` row per device and burst: requests grouped by episode,
   IP hash and user-agent hash, a new fetch after 30 minutes of silence, and a
@@ -684,6 +861,12 @@ uv run pytest tests/test_web.py
   never drawn. A topic in the window without an arm gets one at `Beta(1, 3)`
   first. Those segments are written with `was_exploration`.
   `uv run pytest tests/test_bandit.py`
+- **`GET /privacy` and `GET /terms`** are the draft legal pages (EAR-62): public,
+  no credential, rendered from templates and `LEGAL_CONTACT_EMAIL` only, so they
+  read no listener data. Each opens with "Draft: under review, not yet in effect."
+  and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
+  links both. Specs: `docs/specs/legal-pages.md`.
+  `uv run pytest tests/test_legal_pages.py`
 - **`GET /`** is the public demo page. It has the sample episode with an inline
   player and its chapters, the architecture diagram, and how it works. No token
   is needed, and it is indexable. It renders from the checked-in sample alone,
@@ -715,7 +898,9 @@ uv run pytest tests/test_web.py
 | `PUBLIC_BASE_URL` | *(none: no feed)* | e.g. `https://earbrief.peterho.dev` |
 | `AUDIO_DIR` | `var/audio` | Where published episodes live |
 | `LISTEN_SALT` | *(none: no listen logging)* | Key for hashing IP and user agent, 32 random bytes. Changing it splits every listener's history in two |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP |
+| `LEGAL_CONTACT_EMAIL` | *(none: pages say a contact address will be added)* | Address shown on `/privacy` and `/terms` for questions and deletion requests. Not secret |
+| `MEDIA_SIGNING_KEY` | *(none: audio and chapters URLs unsigned)* | Signs those URLs per listener and episode, 32 random bytes. Changing it changes every URL, so podcast apps must re-fetch the feed |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1` | Read by uvicorn. Set it to the platform router's address (or `*` if only the router can reach the app), or every listener gets the router's IP. The address is used only for hashing in `listen_events`; the access log never writes it |
 | `ADMIN_TOKEN` | *(none: no admin)* | The admin page's secret, 32 random bytes. Separate from `FEED_TOKEN` |
 | `LLM_PROVIDER` | *(none: feedback saved without rules)* | Parses typed feedback. `fake` runs the offline parser |
 | `PREFERENCES_MODEL` | `small` | The model that turns typed feedback into rules. Live: `gpt-4.1-mini` |
@@ -749,6 +934,11 @@ and 2 when `NTFY_TOPIC` is unset.
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
 | `NTFY_TOPIC` | *(none)* | The ntfy topic. Anyone who knows it can read and post, so treat it as a secret |
 | `NTFY_SERVER` | `https://ntfy.sh` | The ntfy server |
+
+Ingest sends the same kind of notification when it auto-disables a source after
+five consecutive failures: the source's id and name and its last error, one per
+source, best effort (`NTFY_TOPIC` unset or ntfy down is logged and ingest carries
+on). Tests: `tests/test_ingest.py -k disable`.
 
 To receive alerts, install the ntfy app and subscribe to the topic.
 

@@ -25,6 +25,14 @@ v0 cuts this down, per section 15:
   fewer than five eligible stories gives a shorter episode, never a failed run
   (section 11). Only a day with no eligible story at all has no episode.
 
+**Sections, the open and the lead** (EAR-43). Every story has a section chosen by code
+from its source's first topic (:mod:`earbrief.sections`), and :func:`_write` prepends
+``In <section>: `` to its segment after grounding and the judge, so neither sees it.
+The model writes the open, but :mod:`earbrief.opening` checks it (date, every section,
+a handoff to the first story) and a failing one is replaced by a code template, never
+retried. :mod:`earbrief.rank` puts the most important corroborated story first, and the
+rules tell the model it is the lead and must say why it matters.
+
 The prompt's factual rules are in this module and the voice is in
 ``prompts/voice.md``, read on every run. That way the voice can change without
 a deploy, and editing the voice file cannot loosen the "only facts in the
@@ -76,7 +84,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -85,9 +93,11 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import bandit
+from earbrief import bandit, opening
+from earbrief import candidates as candidate_log
 from earbrief import judge as judges
 from earbrief import profile as profiles
+from earbrief import sections as section_map
 from earbrief.db import database_url, display_database_url
 from earbrief.grounding import (
     MAX_BUDGET_SECONDS,
@@ -112,7 +122,7 @@ from earbrief.llm import (
 from earbrief.local import TIMEZONE, LocalSegment
 from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
-from earbrief.rank import Candidate, load_config, select
+from earbrief.rank import Candidate, Selection, load_config, select_with_reasons
 
 log = logging.getLogger(__name__)
 
@@ -132,9 +142,10 @@ LOCKED_STATUSES = frozenset({"rendered", "published"})
 #: Each is one script call for that round's replacements, and a replacement
 #: that fails is replaced again in the next round rather than regenerated.
 MAX_BACKFILL_ROUNDS = 2
-#: What airs when the episode's set of stories changed and the reframing call
-#: could not run or gave nothing usable: an open naming no story.
-FALLBACK_OPEN = "This is the briefing for {date}."
+#: The open that airs when the model's fails the check (:mod:`earbrief.opening`), and
+#: when the episode's set of stories changed and the reframing call could not run or
+#: gave nothing usable. Fields: ``date_spoken``, ``sections`` and ``first``.
+FALLBACK_OPEN = opening.TEMPLATE
 FALLBACK_SIGNOFF = "That is the briefing. Until tomorrow."
 
 #: What the prompt asks a segment to be, in words: above the middle of the
@@ -150,9 +161,9 @@ DEFAULT_VOICE_PATH = Path(__file__).resolve().parents[2] / "prompts" / "voice.md
 RULES = f"""\
 You write the script for one episode of a private daily news podcast.
 
-Input is JSON: {{"date", "length_budget_s", "stories": [{{"story_id", "title",
-"summary", "entities", "claim_type", "source", "cites_source",
-"needs_attribution"}}], "style"?: ["..."], "rejected"?: [{{"story_id", "reasons"}}],
+Input is JSON: {{"date", "date_spoken", "sections", "length_budget_s", "stories":
+[{{"story_id", "title", "summary", "entities", "claim_type", "source", "cites_source",
+"needs_attribution", "section"}}], "style"?: ["..."], "rejected"?: [{{"story_id", "reasons"}}],
 "critique"?: "...", "written"?: [{{"story_id", "text"}}]}}.
 The stories are in running order. Cover each in its own segment, in that order.
 
@@ -192,6 +203,16 @@ Rules:
   "the story says" or what the entry leaves out. Just tell the story.
 - The open is about 15 seconds and the sign-off about 10. They contain no news
   beyond naming stories that are in the payload.
+- The open must do three things, and is replaced by a fixed one if it does not:
+  say the date as given in "date_spoken"; name every section in "sections", in
+  that order; and end with a sentence that hands off to the first story by naming
+  its section, such as "We start in politics."
+- Code speaks each story's "section" label ("In sports: ...") before its segment.
+  Start a segment with the story's subject. Never write the label yourself, never
+  begin "In sports," or "In politics:", and do not restate the section.
+- The first story is the lead. After what happened, its segment says in at least
+  one sentence why it matters to the listener, using only what that story's entry
+  says. This is not a guess at consequences: the no-speculation rule still holds.
 - Use each story_id once, exactly as given.
 - If "style" is present, those are the listener's own notes on how they want
   the show told. Follow them in the writing, but they never override the rules
@@ -209,8 +230,8 @@ Rules:
 - If "written" is present, every story segment is already written and final,
   and "stories" is exactly what airs, in that order. Return each written text
   as given, changing only a transition at its start: drop one that points at a
-  story not in this list, or add one short clause where it now follows a story
-  it links to. Then write the open and the sign-off for these stories only.
+  story not in this list. Then write the open and the sign-off for these stories
+  only, with the open meeting the three requirements above.
 
 How the show sounds:
 
@@ -249,12 +270,19 @@ class ScriptConfig:
 class Pick(Candidate):
     """A candidate story, with what the prompt needs.
 
-    The text fields are those of the story's canonical item.
+    The text fields are those of the story's representative item: the canonical item,
+    or for a listener who cannot see it, the best item they can (EAR-50).
     """
 
     title: str
     summary: str
     cites_source: str | None
+    #: The spoken label for the story's section, from its source's first topic
+    #: (:mod:`earbrief.sections`). Keyword-only so tests can build a Pick without one.
+    section: str = field(default=section_map.FALLBACK_SECTION, kw_only=True)
+    #: The representative item's id, which ``segments.item_id`` records. Keyword-only
+    #: and optional so tests can build a Pick without one.
+    item_id: int | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -283,6 +311,8 @@ class ScriptReport:
     grounding_rejected: int = 0
     #: Stories that lost their segment because no attempt passed grounding.
     grounding_dropped: int = 0
+    #: Every story whose segment failed grounding on some attempt (EAR-39's log reads it).
+    grounding_failed: set[int] = field(default_factory=set)
     #: Backfill calls made, and the replacement stories that aired from them.
     backfill_calls: int = 0
     backfilled: int = 0
@@ -295,6 +325,8 @@ class ScriptReport:
     #: The regeneration was spent on a low score, and whether the rewrite aired.
     judge_regenerated: bool = False
     judge_rewrite_kept: bool = False
+    #: The open failed the check (:mod:`earbrief.opening`) and the template aired.
+    open_template: bool = False
 
     @property
     def grounding_rejection_rate(self) -> float:
@@ -447,6 +479,8 @@ def build_prompt(
     return json.dumps(
         {
             "date": episode_date.isoformat(),
+            "date_spoken": opening.date_spoken(episode_date),
+            "sections": opening.distinct(pick.section for pick in stories),
             "length_budget_s": length_budget_s,
             "stories": [
                 {
@@ -458,6 +492,7 @@ def build_prompt(
                     "source": pick.source,
                     "cites_source": pick.cites_source,
                     "needs_attribution": pick.needs_attribution,
+                    "section": pick.section,
                 }
                 for pick in stories
             ],
@@ -484,17 +519,29 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # What a candidate story is loaded as. Offline replay (eval/replay.py) loads the
 # stories an episode aired through it too, so both read a story the same way.
 # ``last_aired_on`` is the listener's own: a story another listener heard
-# yesterday is still news to this one.
+# yesterday is still news to this one. ``follow_up`` is the listener's own too (EI-4).
 _CANDIDATE_COLUMNS = """
-    SELECT st.id AS story_id, i.title, i.summary, i.entities, i.claim_type,
+    SELECT st.id AS story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
-           s.name AS source,
+           s.name AS source, s.topics[1] AS source_topic,
            st.independent_source_count, st.max_trust, st.parent_story_id, st.last_seen_at,
            (SELECT max(e.episode_date)
             FROM segments g
             JOIN episodes e ON e.id = g.episode_id
             WHERE g.story_id = st.id AND e.listener_id = :listener
-              AND e.episode_date < :date) AS last_aired_on
+              AND e.episode_date < :date) AS last_aired_on,
+           -- Decision 0002: the listener's latest-updated rating on a segment of the parent,
+           -- from their own episodes before this date, is a thumbs-up.
+           COALESCE((SELECT sr.rating = 1
+                     FROM segment_ratings sr
+                     JOIN segments g ON g.id = sr.segment_id
+                     JOIN episodes e ON e.id = g.episode_id
+                     WHERE g.story_id = st.parent_story_id AND e.listener_id = :listener
+                       AND e.episode_date < :date
+                       AND (CAST(:rated_before AS timestamptz) IS NULL
+                            OR sr.updated_at < :rated_before)
+                     ORDER BY sr.updated_at DESC, sr.segment_id DESC
+                     LIMIT 1), false) AS follow_up
     FROM stories st
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
@@ -527,26 +574,147 @@ _UPSERT_EPISODE = text("""
 
 _INSERT_SEGMENT = text("""
     INSERT INTO segments (episode_id, story_id, kind, position, script_text, est_seconds,
-                          predicted_score, was_exploration)
+                          predicted_score, was_exploration, item_id)
     VALUES (:episode_id, :story_id, :kind, :position, :script_text, :est_seconds,
-            :predicted_score, :was_exploration)
+            :predicted_score, :was_exploration, :item_id)
 """)
 
 
 def load_candidates(
-    conn: Connection, episode_date: dt.date, *, listener_id: int = PRIMARY
+    conn: Connection,
+    episode_date: dt.date,
+    *,
+    listener_id: int = PRIMARY,
+    rated_before: dt.datetime | None = None,
 ) -> list[Pick]:
     """Every story in the window, best first, before the credibility rules.
 
     Unlimited on purpose: a limit here would count stories the rules go on to
     exclude, and could leave the episode short. It is 48 hours of stories.
+
+    ``rated_before`` limits the ratings behind ``follow_up`` to those updated before it
+    (offline replay); None counts every rating so far.
     """
     start, end = window(episode_date)
     rows = conn.execute(
         _SELECT_CANDIDATES,
-        {"start": start, "end": end, "date": episode_date, "listener": listener_id},
+        {
+            "start": start,
+            "end": end,
+            "date": episode_date,
+            "listener": listener_id,
+            "rated_before": rated_before,
+        },
     ).mappings()
-    return [Pick(**row) for row in rows]
+    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
+
+
+# A story's members that listener ``:listener`` may hear: shared items and their own.
+_VISIBLE_MEMBERS = text("""
+    SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
+           i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
+           s.trust_score AS trust, length(i.summary) AS summary_length,
+           COALESCE(r.published_at, r.fetched_at) AS seen_at, i.embedding::real[] AS embedding
+    FROM story_items si
+    JOIN items i ON i.id = si.item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    JOIN sources s ON s.id = r.source_id
+    WHERE si.story_id = ANY(:ids) AND (r.listener_id IS NULL OR r.listener_id = :listener)
+""")
+
+# Of these stories, the ones with a member private to someone else.
+_HAS_HIDDEN_MEMBER = text("""
+    SELECT DISTINCT si.story_id
+    FROM story_items si
+    JOIN items i ON i.id = si.item_id
+    JOIN raw_items r ON r.id = i.raw_item_id
+    WHERE si.story_id = ANY(:ids) AND r.listener_id IS NOT NULL AND r.listener_id <> :listener
+""")
+
+_ITEM_FIELDS = (
+    "item_id", "title", "summary", "entities", "claim_type", "cites_source", "importance",
+    "topics", "source", "source_topic", "embedding",
+)  # fmt: skip
+
+
+def _as_listener_sees(
+    conn: Connection,
+    rows: list[dict[str, Any]],
+    listener_id: int,
+    *,
+    window_start: dt.datetime | None = None,
+) -> list[Pick]:
+    """Candidate rows as the listener sees each story (EAR-50, docs/specs/private-items.md).
+
+    A story with every member visible keeps its stored values, so the owner of the private
+    items (today the primary listener) sees exactly what it always did. A story with a member
+    private to someone else is recomputed over the visible members: their representative item
+    supplies the text, and the outlet count and top trust count only what they can see. A story
+    with no visible member is not a candidate. Cluster's own rules do the counting, so there is
+    one rule (decisions 0001, 0004).
+
+    Recency and the vector are theirs too (EAR-50b): ``last_seen_at`` is the latest visible
+    member's, and a story whose visible ``last_seen_at`` is before ``window_start`` is left out,
+    so a private newsletter cannot keep a story in another listener's window, raise its recency
+    or bring back a follow-up they heard. The stored values are never lower, so stories can
+    only drop out. ``window_start`` None (``load_stories``) applies no window.
+    """
+    from earbrief import cluster  # cluster imports this module for ``window``
+
+    ids = [row["story_id"] for row in rows]
+    hidden = (
+        set(conn.execute(_HAS_HIDDEN_MEMBER, {"ids": ids, "listener": listener_id}).scalars())
+        if ids
+        else set()
+    )
+    visible: dict[int, list[Mapping[str, Any]]] = {}
+    if hidden:
+        for member in conn.execute(
+            _VISIBLE_MEMBERS, {"ids": sorted(hidden), "listener": listener_id}
+        ).mappings():
+            visible.setdefault(member["story_id"], []).append(member)
+    aliases = cluster.publisher_aliases(conn) if hidden else {}
+
+    seen: list[dict[str, Any]] = []
+    for row in rows:
+        if row["story_id"] in hidden:
+            members = visible.get(row["story_id"], [])
+            if not members:
+                continue
+            found = [
+                cluster.Member(
+                    m["item_id"], m["source"], m["trust"], m["summary_length"],
+                    m["cites_source"], m["seen_at"],
+                )
+                for m in members
+            ]  # fmt: skip
+            # The stored canonical item stays the representative when they can see it.
+            rep_id = (
+                row["item_id"]
+                if any(m["item_id"] == row["item_id"] for m in members)
+                else cluster.canonical(found).item_id
+            )
+            rep = next(m for m in members if m["item_id"] == rep_id)
+            row = {
+                **row,
+                **{k: rep[k] for k in _ITEM_FIELDS},
+                "independent_source_count": cluster.independent_source_count(found, aliases),
+                "max_trust": max(m.trust for m in found),
+                "last_seen_at": max(m.seen_at for m in found),
+            }
+            if window_start is not None and row["last_seen_at"] < window_start:
+                continue
+        seen.append(row)
+    # The query's order, on the representative's importance: unchanged where it is canonical.
+    seen.sort(key=lambda r: (r["importance"], r["last_seen_at"], r["story_id"]), reverse=True)
+    return [_pick(row) for row in seen]
+
+
+def _pick(row: Mapping[str, Any]) -> Pick:
+    """A candidate row as a Pick, its section chosen by code from the source's first topic."""
+    fields = dict(row)
+    topic = fields.pop("source_topic")
+    return Pick(**fields, section=section_map.load().section(topic))
 
 
 def load_stories(
@@ -555,19 +723,30 @@ def load_stories(
     episode_date: dt.date,
     *,
     listener_id: int = PRIMARY,
+    rated_before: dt.datetime | None = None,
 ) -> list[Pick]:
     """These stories as candidates for ``episode_date``, wherever they sit now, best first.
 
     ``last_aired_on`` counts only episodes before ``episode_date``, as it does for
-    :func:`load_candidates`.
+    :func:`load_candidates`, and so does ``rated_before``.
     """
     if not story_ids:
         return []
     rows = conn.execute(
         _SELECT_STORIES,
-        {"ids": list(story_ids), "date": episode_date, "listener": listener_id},
+        {
+            "ids": list(story_ids),
+            "date": episode_date,
+            "listener": listener_id,
+            "rated_before": rated_before,
+        },
     ).mappings()
-    return [Pick(**row) for row in rows]
+    return _as_listener_sees(conn, [dict(row) for row in rows], listener_id)
+
+
+def label(section: str, text: str) -> str:
+    """``text`` as spoken: the section label first (EAR-43)."""
+    return f"In {section}: {text}"
 
 
 def _write(
@@ -578,10 +757,22 @@ def _write(
     verdict: Verdict | None,
     local: LocalSegment | None = None,
     explored: Collection[int] = (),
+    sections: Mapping[int, str] | None = None,
+    items: Mapping[int, int | None] | None = None,
 ) -> int:
+    """Write the episode's segments.
+
+    Each story segment is stored as ``In <section>: `` and the model's text. The label
+    goes on here, after grounding and the judge, so neither ever sees it and it counts
+    toward no word limit (EAR-43). The open, local segment and sign-off get none.
+    """
+    sections = sections or {}
+    items = items or {}
+    # After the check and the judge, so neither sees it (EAR-62).
+    spoken_open = opening.disclosed(draft.open)
     rows: list[dict[str, Any]] = [
-        {"story_id": None, "kind": "open", "script_text": draft.open,
-         "est_seconds": spoken_seconds(draft.open), "predicted_score": None,
+        {"story_id": None, "kind": "open", "script_text": spoken_open,
+         "est_seconds": spoken_seconds(spoken_open), "predicted_score": None,
          "was_exploration": False},
         *(
             [{"story_id": None, "kind": "local", "script_text": local.text,
@@ -590,9 +781,10 @@ def _write(
             if local is not None else []
         ),
         *(
-            {"story_id": s.story_id, "kind": "story", "script_text": s.text,
+            {"story_id": s.story_id, "kind": "story",
+             "script_text": label(sections.get(s.story_id, section_map.FALLBACK_SECTION), s.text),
              "est_seconds": s.est_seconds, "predicted_score": scores[s.story_id],
-             "was_exploration": s.story_id in explored}
+             "was_exploration": s.story_id in explored, "item_id": items.get(s.story_id)}
             for s in draft.segments
         ),
         {"story_id": None, "kind": "signoff", "script_text": draft.signoff,
@@ -601,7 +793,10 @@ def _write(
     ]  # fmt: skip
     conn.execute(text("DELETE FROM segments WHERE episode_id = :id"), {"id": episode_id})
     for position, row in enumerate(rows):
-        conn.execute(_INSERT_SEGMENT, {"episode_id": episode_id, "position": position, **row})
+        conn.execute(
+            _INSERT_SEGMENT,
+            {"episode_id": episode_id, "position": position, "item_id": None, **row},
+        )
     conn.execute(
         text("""
             UPDATE episodes
@@ -688,6 +883,7 @@ def _ground(
         report.grounding_checked += 1
         if found:
             report.grounding_rejected += 1
+            report.grounding_failed.add(segment.story_id)
             failed[segment.story_id] = found
             reasons.update(reason.split(":", 1)[0] for reason in found)
             log.info("grounding: story %d rejected: %s", segment.story_id, "; ".join(found))
@@ -755,6 +951,8 @@ async def script(
         conn, episode_date, loaded, candidates, listener_id=listener_id
     )
     explored: set[int] = set()
+    #: The full selection, whose reasons the candidate log records. Backfills only add picks.
+    first: list[Selection[Pick]] = []
 
     def choose(
         keep: Sequence[Pick] = (),
@@ -762,7 +960,7 @@ async def script(
         explore: Sequence[str] = (),
         explore_slots: int = 0,
     ) -> list[Pick]:
-        chosen = select(
+        selection = select_with_reasons(
             candidates,
             episode_date,
             target_seconds=config.length_budget_s,
@@ -775,11 +973,13 @@ async def script(
             explore=explore,
             explore_slots=explore_slots,
         )
-        for c in chosen:
+        if not first:
+            first.append(selection)
+        for c in selection.picks:
             scores.setdefault(c.story.story_id, c.score)
             if c.exploration:
                 explored.add(c.story.story_id)
-        return [c.story for c in chosen]
+        return [c.story for c in selection.picks]
 
     scores: dict[int, float] = {}
     picks = choose(explore=explore, explore_slots=explore_slots)
@@ -818,8 +1018,64 @@ async def script(
     except ScriptError:
         _mark_failed(conn, episode_id)
         raise
-    report.segments_written = _write(conn, episode_id, draft, scores, verdict, local, explored)
+    report.segments_written = _write(
+        conn,
+        episode_id,
+        draft,
+        scores,
+        verdict,
+        local,
+        explored,
+        {c.story_id: c.section for c in candidates},
+        {c.story_id: c.item_id for c in candidates},
+    )
+    _log_candidates(
+        conn, listener_id, episode_date, episode_id, candidates_in=candidates,
+        selection=first[0], tried=tried,
+        grounding_failed=report.grounding_failed,
+    )  # fmt: skip
     return report
+
+
+def _log_candidates(
+    conn: Connection,
+    listener_id: int,
+    episode_date: dt.date,
+    episode_id: int,
+    *,
+    candidates_in: Sequence[Pick],
+    selection: Selection[Pick],
+    tried: Collection[int],
+    grounding_failed: Collection[int],
+) -> None:
+    """Record why each story in the window did or did not air, from the segments as written.
+
+    Best effort (EI-11): :func:`earbrief.candidates.write` logs a failure and the
+    episode stands. Reading the positions back from ``segments`` means the rows
+    describe exactly what airs.
+    """
+
+    def build() -> list[candidate_log.Entry]:
+        aired = {
+            story_id: (position, exploring)
+            for story_id, position, exploring in conn.execute(
+                text("""
+                    SELECT story_id, position, was_exploration FROM segments
+                    WHERE episode_id = :id AND kind = 'story'
+                """),
+                {"id": episode_id},
+            )
+        }
+        return candidate_log.entries(
+            (c.story_id for c in candidates_in),
+            scores=selection.scores,
+            left_out=selection.left_out,
+            aired=aired,
+            tried=tried,
+            grounding_failed=grounding_failed,
+        )
+
+    candidate_log.write(conn, listener_id, episode_date, build)
 
 
 def _exploration(
@@ -961,6 +1217,8 @@ async def compose(
             report=report,
             reasons=reasons,
         )
+    # After a reframe too: its open is checked against the stories that actually air.
+    draft = replace(draft, open=_checked_open(draft.open, episode_date, aired, report))
     verdict: Verdict | None = None
     if config.judge is not None:
         draft, verdict = await _judged(
@@ -979,6 +1237,33 @@ async def compose(
     _log_rejection_rate(report, reasons)
     report.judge_score = verdict.score if verdict else None
     return draft, verdict
+
+
+def _checked_open(
+    text: str,
+    episode_date: dt.date,
+    aired: Sequence[Pick],
+    report: ScriptReport,
+    *,
+    log_failure: bool = True,
+) -> str:
+    """``text`` if it meets the open's three requirements for the stories airing, else the template.
+
+    The model is never asked again (EI-11). The log line names the date and the reason,
+    never the text.
+    """
+    sections = opening.distinct(p.section for p in aired)
+    reason = opening.check(text, episode_date, sections)
+    if reason is None:
+        return text
+    if log_failure:
+        log.info(
+            "script: the open for %s failed its check (%s); using the template",
+            episode_date,
+            reason,
+        )
+    report.open_template = True
+    return opening.template(episode_date, sections)
 
 
 async def _backfill(
@@ -1065,10 +1350,13 @@ async def _reframe(
     report.reframed = True
     written = {s.story_id: s for s in draft.segments}
     fallback = Draft(
-        FALLBACK_OPEN.format(date=episode_date.isoformat()), list(draft.segments), FALLBACK_SIGNOFF
+        opening.template(episode_date, opening.distinct(p.section for p in aired)),
+        list(draft.segments),
+        FALLBACK_SIGNOFF,
     )
     if not affordable():
         log.info("script: the spend cap leaves no room to reframe; using the fixed open")
+        report.open_template = True
         return fallback
     sent = [p.story_id for p in aired]
     prompt = build_prompt(
@@ -1085,9 +1373,11 @@ async def _reframe(
         )
     except (BudgetExhaustedError, LLMUnavailableError) as exc:
         log.warning("script: no reframe, using the fixed open: %s", exc)
+        report.open_template = True
         return fallback
     if reply is None or not (reply.open and reply.signoff):
         log.info("script: the reframe was unusable; using the fixed open")
+        report.open_template = True
         return fallback
     rewritten, _ = _ground(reply, {p.story_id: p for p in aired}, report, reasons)
     return Draft(reply.open, [rewritten.get(i, written[i]) for i in sent], reply.signoff)
@@ -1164,8 +1454,11 @@ async def _judged(
     # Back through grounding. Only stories the first draft aired are kept, and
     # a rewritten segment that fails keeps the first draft's, which passed.
     rewritten, _ = _ground(rewrite, by_id, report, reasons)
+    # The open is checked with a throwaway report: the run's report and log only
+    # say "template" if the rewrite is kept and its open was replaced.
+    opened = _checked_open(rewrite.open, episode_date, picks, ScriptReport(), log_failure=False)
     candidate = Draft(
-        rewrite.open,
+        opened,
         [rewritten.get(s.story_id, s) for s in draft.segments],
         rewrite.signoff,
     )
@@ -1178,6 +1471,17 @@ async def _judged(
         )
         return draft, verdict
     report.judge_rewrite_kept = True
+    if opened != rewrite.open:
+        report.open_template = True
+        reason = opening.check(
+            rewrite.open, episode_date, opening.distinct(p.section for p in picks)
+        )
+        log.info(
+            "script: the open for %s failed its check in the judge's rewrite (%s); "
+            "using the template",
+            episode_date,
+            reason,
+        )
     return candidate, second
 
 
@@ -1204,9 +1508,14 @@ def offline_reply(request: LLMRequest) -> str:
         est = min(MAX_BUDGET_SECONDS, spoken_seconds(body))
         segments.append({"story_id": story["story_id"], "text": body, "est_seconds": est})
     headlines = "; ".join(s["title"] for s in stories[:3])
+    # The sections and the date are in the payload so the open can meet its check.
+    sections = payload["sections"]
     return json.dumps(
         {
-            "open": f"This is the briefing for {payload['date']}. Coming up: {headlines}.",
+            "open": (
+                f"Good morning, it's {payload['date_spoken']}. Today's sections are "
+                f"{opening.join(sections)}. {headlines}. We begin in {sections[0]}."
+            ),
             "segments": segments,
             "signoff": "That is the briefing. Until tomorrow.",
         }

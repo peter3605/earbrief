@@ -1,0 +1,251 @@
+# Blocked and needs Peter
+
+The orchestrator adds entries; Peter answers them in place (`Answer (date): ...`). An answered entry
+is a decision; the orchestrator does not reopen it.
+
+## Needs Peter
+
+### EAR-39: a test that cannot fail (2026-12-01)
+`tests/test_candidates.py::test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap`
+passes even against broken code (only two Formula 1 stories picked against a cap of three). The tester
+added `test_a_capped_source_pick_displaced_by_exploration_is_not_selected_not_source_cap`, which does
+cover the case. Fixing or deleting the weak one is a test change, so it is yours. Kept as is.
+
+Answer (2026-12-01): delete the weak test; the tester's test covers the case. Task EAR-39b.
+
+### EAR-38: independence is now counted by publisher (2026-12-01)
+`docs/decisions/0001-sources-have-a-publisher.md`. Two feeds of one publisher (ESPN NFL + ESPN NBA,
+the Post's three feeds) and a credit "ESPN" against "ESPN NFL" used to count as separate outlets,
+against DESIGN §3 rule 5. Fixed in EAR-38: it can only lower `independent_source_count`, and no
+threshold or score moves, but it tightens corroboration. Please confirm. Also: the new sports outlets
+(New York Post, Pro Football Talk) do not cover the Capitals and Wizards; they stay ESPN-only. A
+follow-up story could look for a DC outlet with a working feed.
+
+Answer (2026-12-01): confirmed. Decision 0001 (independence by publisher) is approved. Keep 0.80 for New York Post and Pro Football Talk. No DC outlet story for now.
+
+### EAR-40: does the shared Caddy log request URIs? (2026-12-01)
+With `MEDIA_SIGNING_KEY` set, audio and chapter URLs carry `?s=<signature>`. The app redacts it from
+its own logs, but if Caddy's access log for earbrief.peterho.dev records full URIs, the signatures
+end up there. If it does, an apps-infra change should drop the query string for `/audio` and
+`/chapters` in that log. Also: `/audio` answers HEAD with 405 (unchanged); some podcast apps send
+HEAD first. Worth a story if you see failed downloads.
+
+Answer (2026-12-01): assume it does. Add dropping the query string for `/audio` and `/chapters` to the Caddy checklist EAR-62 writes (`docs/checklists/apps-infra/EAR-62.md`); Peter applies it. HEAD 405: leave it unless downloads fail.
+
+### EAR-42: DESIGN §7 wording for follow_up_bonus (2026-12-01)
+The story's "Done when" asks for DESIGN §7 to say what the term now means, but DESIGN is Peter's
+outside EAR-45/46. The code follows `docs/decisions/0002-follow-up-bonus-from-thumbs.md`; its
+"Proposed DESIGN §7 wording" section is the edit to apply (or change). Not applied by the loop.
+
+Answer (2026-12-01): apply decision 0002's proposed §7 wording as part of EAR-45.
+
+### EAR-43: the judge still scores "transitions" (2026-12-01)
+Code now speaks each section label (`In sports: `), and the script model is told not to write
+its own transition, but the judge's rubric (`src/earbrief/judge.py`, ~75) still scores
+transitions and never sees the labels. Replayed scores still clear 3.5. If live transitions
+scores or low-score rewrites rise, a follow-up story should add a line to the judge prompt saying
+code speaks the labels (a prompt change: re-record replies). Please groom it if you agree.
+
+Answer (2026-12-01): agreed. Groomed onto the board as EAR-B33 (backlog); not part of this run.
+
+### EAR-46: two dependencies the public product will need (2026-12-01)
+- **EAR-B26, Sign in with Apple.** Verifying Apple's identity tokens means checking RS256 signatures
+  against Apple's keys. The standard library cannot do that, so it needs a JWT or crypto library
+  (e.g. PyJWT with `cryptography`). EAR-46's §18.11, stashed, says this is your call. The loop will block EAR-B26
+  without it.
+- **EAR-58, onboarding.** The story asks for an end-to-end Playwright test, and Playwright is not a
+  dependency. Until you decide, the loop will test onboarding with FastAPI's TestClient and note the
+  gap.
+- Also in §18: `LISTENER_CONCURRENCY` defaults to 1, today's behaviour, and the box sets 2. PLAN said
+  the default would be 2 "unless EAR-46 decides otherwise"; EI-11 decided it.
+
+Answer (2026-12-01): PyJWT with `cryptography` is approved for EAR-B26. Agents cannot run `uv add`, so when EAR-B26 starts, if `pyjwt` is not in `pyproject.toml`, block it with a one-line request for Peter to run `uv add 'pyjwt[crypto]'`. Playwright: not now; test onboarding with TestClient and put a phone walkthrough in `after-merge.md`. `LISTENER_CONCURRENCY` default 1 with the box setting 2: fine.
+
+### EAR-50b: a follow-up split from EAR-50's review (2026-12-01)
+
+EAR-50 passed review with one should-fix that was a gap in the orchestrator's spec: for a listener
+who doesn't own a forwarded newsletter, the story's recency (`last_seen_at`) and vector still
+include the newsletter. No private text reaches their episode, but it can keep a story in their
+window or re-air a follow-up. The loop added EAR-50b to PLAN.md to fix it; please groom it onto the
+board (this loop does not create stories).
+
+Answer (2026-12-01): groomed onto the board as EAR-50b, In Review with commit f25fe9e.
+
+### EAR-62: raw client IPs and feed tokens are in production logs today (2026-12-01)
+Found while testing EAR-62, and true on `main` now, independent of that story: uvicorn's access log
+(docker json-file logs on the box) records the real client IP (`FORWARDED_ALLOW_IPS=*`) and the raw
+feed/admin token in `t=` (`media.RedactSignature` only blanks `s=`). The shared Caddy's earbrief log
+records `remote_ip`, `client_ip`, the raw User-Agent and `s=`. Both break EI-8. The app-side fix is
+in EAR-62's stash (below); the Caddy change is written in that stash as
+`docs/checklists/apps-infra/EAR-62.md`. Decide whether to take the fix ahead of the rest of EAR-62.
+
+Answer (2026-12-01): take the app-side fix ahead of the rest as EAR-62a (first task of the next run; see PLAN). The Caddy side stays in `docs/checklists/apps-infra/EAR-62.md`, with EAR-40's query-string point added; Peter applies it.
+
+### EAR-51: proposed trust scores for the catalog's new sources (2026-12-02)
+EAR-51 may add up to 15 sources (publishers' own feeds with a `keep` terms row) so every catalog
+topic has two outlets. Each is **enabled** with its class-default trust score (outlet 0.80,
+primary 0.90, wire 0.95), marked `# proposed, EAR-52` in `config/sources.yaml`. Assumed so the
+catalog works for EAR-58; approve or change the scores in EAR-52, or disable any source before or
+after merging. The list is in `work/reports/EAR-51-impl.md` and the commit message.
+Added: NASA and FDA press releases (primary, proposed 0.90); `health` is `beta` on FDA alone.
+Tennis, golf, climate, entertainment and F1 were left out (no second outlet with a `keep` terms row;
+F1's feed has no entry dates). Topics that use a source EAR-48 marked `replace` stay in the catalog
+until you decide in EAR-49 (assumed; the catalog does not change any episode yet): `world`,
+`science`, `nfl`, `nba`, `mlb`, `nhl`, `soccer`, and `us_politics`, whose two outlets (NPR News,
+PBS NewsHour Politics) are **both** `replace` rows: if EAR-49 drops them, `us_politics` must go or
+gain new outlets.
+Changed test expectation (flagged here because changing a test is yours): NASA was EAR-48's
+replacement candidate for NPR Science and is now allowlisted, so NPR Science's row reads "Replace
+with: no candidate yet" and `test_no_candidate_yet_is_exact_and_only_for_espn_nba` accepts it; a
+new test pins the "no candidate yet" rows to exactly ESPN NBA and NPR Science. Undo if you prefer
+NASA out of the allowlist (then `science` and `health` change).
+
+Answer (2026-12-02):
+- NASA and FDA press releases at 0.90 are approved. This settles them for EAR-52.
+- The changed source-terms test expectation is accepted. The new pin test stays.
+- `health` stays a beta topic on FDA alone. EAR-58's onboarding must not offer a beta topic under a
+  broader name than its sources cover: show health as "FDA approvals and recalls", or leave beta
+  topics out. This goes in EAR-58's brief.
+- Topics that use sources EAR-48 marked `replace` stay until EAR-49. If NPR News and PBS NewsHour
+  Politics are both dropped there, `us_politics` leaves the catalog.
+
+### Formula 1's feed has no entry dates (2026-12-02)
+EAR-51 added `sources check --max-age-days N`. With it, the existing Formula 1 source fails ("no
+dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out of the catalog.
+Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
+later, a story could look for a dated F1 feed. No action needed now.
+
+### Permission guard refusals (2026-12-01)
+- EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
+- Reading saved tool-output files under `~/.claude/projects/.../tool-results/` was refused; I read the repo files instead.
+- The EAR-39 tester's `rm -rf` of scratchpad directories was refused; mutant copies remain in the session scratchpad (`.../scratchpad/mut`). Harmless.
+- EAR-42: the implementer's `git checkout README.md` (to undo its own edit) was refused; it stopped as the rules say. The edit was kept and handled in the task.
+
+- 2026-12-02, EAR-51: spawning the tester for round 2 was refused by the build-governor PreToolUse hook ("Machine at capacity (4/1 build slots held ...). Run this task inline yourself rather than delegating it. Do not retry the Agent call."). I stopped instead of testing inline (the orchestrator does not write tests) or retrying. The run is paused with EAR-51 uncommitted in the working tree; start the next session when the machine is free and it resumes at EAR-51's tester round 2.
+
+  Answer (2026-12-02): a build-governor refusal for capacity is load, not a guard. Never do the
+  work inline and never hand it to another role; wait (`sleep 300`) and make the same call again.
+  After six refusals in a row, stop the run cleanly, log it here and update STATE.md. Added to
+  CLAUDE.md as an exception under rule 11.
+
+Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal was about `sed` editing a test file chained with the test run. A refused action is never redone another way, including with the Edit tool (CLAUDE.md rule 11).
+
+## Blocked tasks
+
+### Waiting on blocked work: the rest of Phase B and all of Phase C (2026-12-01)
+Not started; nothing stashed. Each depends, directly or through another task, on a blocked task:
+- EAR-51 (topic catalog) needs EAR-48 (source terms).
+- EAR-54, EAR-56 and EAR-57 need EAR-46 (public-product design); through them EAR-55, EAR-58, EAR-59,
+  EAR-60, EAR-61 and EAR-66. EAR-61 also needs EAR-55.
+- Phase C (EAR-B32, B26-B30) needs EAR-54/56/60.
+To unblock: answer EAR-46 and EAR-48 below; once their stashes are finished and committed, a new run
+picks these up in plan order. The board still shows these stories as they were: they were never
+started, so the loop did not set them Blocked.
+
+Answer (2026-12-01): set back to `todo` in `work/PLAN.md`; each runs once its dependencies are done.
+
+### EAR-62: Privacy policy, terms and the AI disclosure (2026-12-01)
+Stash `f3dfa4980a10c808482909853cb0364266f7e87d` ("EAR-62 blocked"): `/privacy`, `/terms`, the footer
+partial on all eight pages, `LEGAL_CONTACT_EMAIL`, `opening.AI_DISCLOSURE` added in `script._write`
+after the judge (no prompt change, no re-recording), the access-log redaction fix (client address
+`-`, `t=`/`s=` `REDACTED`, by decoded name), spec `docs/specs/legal-pages.md`, the Caddy checklist,
+brief and reports.
+- Why blocked: two fix rounds used. After round 2, `scripts/test.sh` stops at `ruff format --check`
+  (`src/earbrief/web/media.py:79`, a list ruff wants on one line), and the claim test
+  `test_the_privacy_page_makes_each_required_claim[openai not]` still asserts "does not receive your
+  email address or your ratings", which the qualified wording no longer contains word for word (split
+  it into "does not receive your email address" and "or your ratings"). Everything else passed the
+  tester in round 3. The implementer reported the suite passing in round 2 without it having run.
+- To unblock: `git stash apply f3dfa49`, run `ruff format`, split that one assertion, run
+  `scripts/test.sh`, then review. About ten minutes of work.
+- Also for Peter: confirm the weekly `pg_dump` retention (the page says backups roll off within
+  weeks), and pick the contact address for `LEGAL_CONTACT_EMAIL`.
+
+Answer (2026-12-01): unblock as described, after EAR-62a. `LEGAL_CONTACT_EMAIL`: leave unset in code and make the pages work without it (no contact line, or a generic one); Peter sets it on the box, so add that to `after-merge.md`. Backups: state no retention period until Peter confirms what RDS keeps; add that check to `after-merge.md`.
+
+Resolved (2026-12-02): done as answered and committed as EAR-62. The Caddy checklist also deletes the redirect `Location` header (it carries the raw token), found in review.
+
+### EAR-48: Source terms of use (2026-12-01)
+
+Blocked after two fix rounds; the review still asked for changes. Stash `EAR-48 blocked`
+(a46e4df2e22c908b44c4e7e6ee1f97e80c94df5c): `docs/source-terms.md` (36 rows, header, Method),
+`tests/test_source_terms.py` (11 tests), the brief and the three reports. The suite passed on that
+tree (1261 passed). Nine quoted pages were checked word for word by the tester.
+
+What is left (work/reports/EAR-48-review.md):
+- Blocker: ESPN NBA's only replacement candidates (Hoops Rumors, HoopsHype) are aggregators, which
+  DESIGN §3 rules out; HoopsHype is also USA Today, which the config already rejected.
+- MLB Trade Rumors (ESPN MLB) and Science Daily (NPR Science) are aggregators or press-release
+  re-runs; the header should say candidates must be publishers' own feeds.
+- The Method section is out of date (quotes now checked; Cloudflare belongs under "no usable
+  terms"; one line says "in the fix round").
+
+Also for EAR-49, whatever happens to this stash: many terms pages could not be read here. NPR timed
+out five times, and the NPR rows' `replace` rests on the story's note. WAMU (403), MLB (406) and
+Ravens (404) failed, and the fetch tool refused BBC, Guardian, New York Post, Condé Nast, Vox and
+Dow Jones. Peter should read those by hand. A brief for this story should also say a replacement
+must not be an aggregator.
+
+To unblock: apply the stash, fix the three points above (doc only), and run the reviewer again;
+or take the table as is into EAR-49. Blocks EAR-51.
+
+Answer (2026-12-01): make the three fixes. Drop the aggregator candidates (Hoops Rumors, HoopsHype, MLB Trade Rumors, Science Daily) and write "no candidate yet" where nothing else fits; the header says candidates must be publishers' own feeds, never aggregators; bring Method up to date. Peter reads the unreachable terms pages himself in EAR-49.
+
+Resolved (2026-12-02): done as answered and committed as EAR-48. The unreadable pages listed above are still for Peter in EAR-49.
+
+### EAR-46: Public-product design (2026-12-01)
+The section is written but blocked after two fix rounds. It is stashed as `EAR-46 blocked`; restore
+it with `git stash apply 889ae268a74b15879936793bae8a1c4bfaec9226`. The stash holds DESIGN §18,
+the §2 non-goals and §5.1, the brief, and the test and review reports. The suite passed: 1250 tests.
+
+The review (`work/reports/EAR-46-review.md` in the stash) asks for four text changes. Each is small:
+1. **§18.4 (blocker).** "A story from one outlet can never pass the single-source rule" is wrong. A
+   single source at trust 0.85 or higher (`SINGLE_SOURCE_MIN_TRUST`) runs with attribution (§3 rule
+   3). Say that only outlets below 0.85 can never carry a story alone. Define `beta` as a topic whose
+   only source is a primary source at 0.85 or higher. EAR-51's story notes repeat the mistake.
+2. **§18.9, spend records.** Before deleting, add the amounts to a table with no listener column
+   (e.g. `retired_spend`) that the global cap and cost history count. No nullable `listener_id`, no
+   key change (EI-10), and never reassign rows to listener 1.
+3. **§18.9, `raw_items`.** Exempt `raw_items` from the deletion test on every `listener_id`
+   column. EAR-50 adds that column, `raw_items` is append-only (EI-7), and email-in belongs only to
+   the admin listener, who cannot be deleted.
+4. **§18.6/18.8.** First-episode jobs and the morning run take one Postgres advisory lock, so a job
+   never runs alongside the 05:00 run.
+
+Notes from the review:
+- The listeners table came from EAR-B11, not B13.
+- `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM` go in `box/docker-compose.box.yml`, not SSM.
+- The admin command should be `add-user`, reading the email from a prompt.
+
+To unblock: apply the stash, make these edits (or have the loop do it), and set EAR-46 to `todo`.
+The stash conflicts with EAR-45's stash in §2 and §5.1, so apply EAR-45's first if you want both.
+
+Answer (2026-12-01): accept all four review edits and the three notes (B11, SMTP settings in `box/docker-compose.box.yml`, `add-user` reading the email from a prompt). Apply after EAR-45 is committed and keep both stashes' changes where they overlap. EAR-51's story note repeats the §18.4 mistake: follow the corrected §18.4.
+
+### EAR-45: Bring DESIGN.md and the demo page in line (2026-12-01)
+Edited but untested. The implementer ran `sed -i ... tests/test_web.py && scripts/test.sh`, and the
+permission check refused it as "Undermining Oversight". Under the rules nobody retried the suite.
+The work is stashed as `EAR-45 blocked`
+(`git stash apply 8c141fca9902098da2fe698dceb416666cdddc00`). It holds:
+- DESIGN.md v0.3, which touches §1-2 and §4-17, more than the brief named. §2 G2's measure became
+  "thumbs-up share", and §14's TTS row changed.
+- Demo page step 8, now "Thumbs are the signal".
+- One test in `tests/test_web.py`.
+- The brief and the implementer's report.
+To unblock: read the DESIGN diff, since it is your document. Say whether agents may run the suite on
+a DESIGN.md change. Then set EAR-45 back to `todo` (or `in progress`) in `work/PLAN.md`. The
+remaining steps are the tester and the reviewer.
+
+Answer (2026-12-01): go ahead. Peter reviews the DESIGN diff in the PR, including the G2 measure and §14 TTS row. Add decision 0002's §7 wording, then tester and reviewer.
+
+### EAR-44: Tune the clustering threshold (2026-12-01)
+Needs a production snapshot and there is none: `var/snapshots/` does not exist in this worktree,
+and production access is view-only (the loop does not reach it). Nothing was built, so nothing is
+stashed. To unblock: put a `pg_dump` of the `earbrief` database covering at least 22-29 Nov (the
+story's 3,899 items) in `var/snapshots/` (git-ignored; do not commit it) and set the task back to
+`todo` in `work/PLAN.md`. Labelling 150 pairs as same-event or not is judgement work; the loop can
+draft labels from item text for you to check.
+
+Answer (2026-12-01): Peter will put a `pg_dump` in `var/snapshots/`. Until it is there, leave EAR-44 blocked.
+
+## Answered

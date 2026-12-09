@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,8 +16,10 @@ from earbrief.rank import (
     MAX_PER_SOURCE,
     MIN_TOPICS,
     Candidate,
+    Scored,
     Weights,
     cosine,
+    lead_first,
     load_config,
     score,
     select,
@@ -77,7 +80,7 @@ def ids(stories: list[Candidate], **kwargs: int) -> list[int]:
 
 
 def test_the_shipped_config_is_section_7() -> None:
-    assert CONFIG.weights == Weights(0.30, 0.20, 0.15, 0.15, 0.10)
+    assert CONFIG.weights == Weights(0.30, 0.20, 0.15, 0.15, 0.10, 0.10)
     assert CONFIG.mmr_lambda == 0.7
 
 
@@ -116,18 +119,75 @@ def test_a_null_profile_redistributes_the_similarity_weight_proportionally() -> 
     weights = CONFIG.weights.without_similarity()
 
     assert weights.similarity == 0
-    assert weights.importance == pytest.approx(0.30)
-    assert weights.recency == pytest.approx(0.225)
-    assert weights.trust == pytest.approx(0.225)
-    assert weights.corroboration == pytest.approx(0.15)
+    assert weights.importance == pytest.approx(0.20 / 0.70)
+    assert weights.recency == pytest.approx(0.15 / 0.70)
+    assert weights.trust == pytest.approx(0.15 / 0.70)
+    assert weights.corroboration == pytest.approx(0.10 / 0.70)
+    assert weights.follow_up == pytest.approx(0.10 / 0.70)
+    original = CONFIG.weights
+    assert sum(
+        (
+            weights.importance,
+            weights.recency,
+            weights.trust,
+            weights.corroboration,
+            weights.follow_up,
+        )
+    ) == pytest.approx(
+        original.similarity + original.importance + original.recency + original.trust
+        + original.corroboration + original.follow_up
+    )  # fmt: skip
 
 
 def test_the_null_profile_score_uses_the_redistributed_weights() -> None:
     subject = story(1, importance=5, trust="0.80", sources=4)
 
     # Newest story, so recency is 1; four sources is full corroboration.
-    expected = 0.30 * 1 + 0.225 * 1 + 0.225 * 0.80 + 0.15 * 1
+    expected = (0.20 + 0.15 + 0.15 * 0.80 + 0.10) / 0.70
     assert score(subject, CONFIG, newest=NOON) == pytest.approx(expected)
+
+
+def test_the_follow_up_bonus_is_its_weight_with_a_profile() -> None:
+    plain = story(1, embedding=unit(1))
+    follow = replace(plain, follow_up=True)
+
+    gain = score(follow, CONFIG, newest=NOON, profile=unit(2)) - score(
+        plain, CONFIG, newest=NOON, profile=unit(2)
+    )
+
+    assert gain == pytest.approx(0.10)
+
+
+def test_the_follow_up_bonus_is_scaled_like_the_other_terms_without_a_profile() -> None:
+    plain = story(1)
+    follow = replace(plain, follow_up=True)
+
+    gain = score(follow, CONFIG, newest=NOON) - score(plain, CONFIG, newest=NOON)
+
+    assert gain == pytest.approx(0.10 / 0.70)
+
+
+def test_a_ranking_file_without_follow_up_loads_with_weight_zero_and_scores_as_before(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "old.yaml"
+    path.write_text(
+        "weights: {similarity: 0.30, importance: 0.20, recency: 0.15, trust: 0.15,"
+        " corroboration: 0.10}\n"
+        "mmr_lambda: 0.7\nseconds_per_story: 55\nopen_signoff_seconds: 25\n"
+    )
+
+    old = load_config(path)
+    subject = replace(story(1, importance=5, trust="0.80", sources=4), follow_up=True)
+
+    assert old.weights.follow_up == 0.0
+    assert old.weights.without_similarity().importance == pytest.approx(0.30)
+    assert score(subject, old, newest=NOON) == pytest.approx(
+        0.30 * 1 + 0.225 * 1 + 0.225 * 0.80 + 0.15 * 1
+    )
+    assert score(subject, old, newest=NOON, profile=unit(1)) == score(
+        replace(subject, follow_up=False), old, newest=NOON, profile=unit(1)
+    )
 
 
 def test_with_a_profile_similarity_counts_at_its_own_weight() -> None:
@@ -271,7 +331,9 @@ def test_no_source_fills_more_than_three_slots_however_well_it_scores() -> None:
     assert MAX_PER_SOURCE == 3
     assert len(chosen) == 7
     assert sum(s.source == "Formula 1" for s in chosen) == MAX_PER_SOURCE
-    assert [s.source for s in chosen[:MAX_PER_SOURCE]] == ["Formula 1"] * MAX_PER_SOURCE
+    # The multi-source story leads (EAR-43); the three Formula 1 stories follow it in order.
+    assert chosen[0].source != "Formula 1"
+    assert [s.source for s in chosen[1 : MAX_PER_SOURCE + 1]] == ["Formula 1"] * MAX_PER_SOURCE
 
 
 def test_a_day_one_source_covers_runs_short_rather_than_breaking_the_cap() -> None:
@@ -433,3 +495,82 @@ def test_a_backfill_still_reaches_the_topic_floor() -> None:
     ]
 
     assert backfill(stories, aired, {1, 2, 3, 9}, slots=4) == [5]
+
+
+# ── The lead (EAR-43) ──────────────────────────────────────────────────────
+
+
+def scored(*stories: Candidate, explore: tuple[int, ...] = ()) -> list[Scored[Candidate]]:
+    return [
+        Scored(s, score=1.0 - i / 100, exploration=s.story_id in explore)
+        for i, s in enumerate(stories)
+    ]
+
+
+def order(picks: list[Scored[Candidate]]) -> list[int]:
+    return [p.story.story_id for p in picks]
+
+
+def test_the_most_important_corroborated_story_leads_and_the_others_keep_their_order() -> None:
+    picks = scored(
+        story(1, sources=1, importance=5),
+        story(2, sources=2, importance=3),
+        story(3, sources=3, importance=4),
+        story(4, sources=1, importance=2),
+    )
+
+    assert order(lead_first(picks)) == [3, 1, 2, 4]
+
+
+def test_ties_on_importance_go_to_score_then_to_pick_order() -> None:
+    a, b = story(1, importance=4), story(2, importance=4)
+    higher_score = [Scored(a, score=0.5), Scored(b, score=0.9)]
+    equal = [Scored(a, score=0.5), Scored(b, score=0.5)]
+
+    assert order(lead_first(higher_score)) == [2, 1]
+    assert order(lead_first(equal)) == [1, 2]
+
+
+def test_no_corroborated_story_leaves_the_order_unchanged() -> None:
+    picks = scored(*(story(i, sources=1, importance=5 - i) for i in range(4)))
+
+    assert order(lead_first(picks)) == [0, 1, 2, 3]
+
+
+def test_exploration_picks_keep_their_positions() -> None:
+    picks = scored(
+        story(1, importance=2),
+        story(2, importance=5, sources=1),
+        story(3, importance=1),
+        story(4, importance=5),
+        story(5, importance=5),
+        explore=(2, 4),
+    )
+
+    result = lead_first(picks)
+
+    # Story 5 is the best non-exploration pick; exploration picks 2 and 4 stay in slots 2 and 4.
+    assert order(result) == [5, 2, 1, 4, 3]
+    assert [p.exploration for p in result] == [p.exploration for p in picks]
+
+
+def test_the_set_of_picks_is_unchanged_by_the_lead_rule() -> None:
+    picks = scored(*(story(i, sources=1 + i % 3, importance=i % 5 + 1) for i in range(7)))
+
+    assert sorted(order(lead_first(picks))) == sorted(order(picks))
+    assert (
+        order(lead_first(picks))[0]
+        == max(
+            (p for p in picks if p.story.independent_source_count >= 2),
+            key=lambda p: (p.story.importance, p.score),
+        ).story.story_id
+    )
+
+
+def test_select_puts_the_lead_first_without_changing_what_is_picked() -> None:
+    stories = [story(1, sources=1, importance=5), story(2, sources=2, importance=2)]
+
+    chosen = pick(stories)
+
+    assert chosen[0].story_id == 2
+    assert sorted(s.story_id for s in chosen) == [1, 2]

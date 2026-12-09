@@ -43,6 +43,7 @@ from html.parser import HTMLParser
 from sqlalchemy import Connection, text
 
 from earbrief.ingest import FeedItem, _store_items, content_hash
+from earbrief.listeners import PRIMARY
 
 #: The largest message the webhook accepts. Newsletters are tens of kilobytes;
 #: the Worker refuses anything bigger before it is posted.
@@ -319,7 +320,9 @@ def store(conn: Connection, item: FeedItem, *, source_name: str = DEFAULT_SOURCE
     source_id = conn.execute(_EMAIL_SOURCE, {"name": source_name}).scalar()
     if source_id is None:
         raise NoEmailSourceError(f"no enabled email source named {source_name!r}")
-    inserted = _store_items(conn, source_id, [item]) == 1
+    # Nothing records who forwarded a message and only the primary's address may, so
+    # every email item is the primary listener's (EAR-50, docs/specs/private-items.md).
+    inserted = _store_items(conn, source_id, [item], listener_id=PRIMARY) == 1
     conn.execute(_RECORD_DELIVERY, {"source_id": source_id})
     raw_item_id = conn.execute(
         _ROW_ID, {"source_id": source_id, "external_id": item.external_id}
