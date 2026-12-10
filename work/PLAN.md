@@ -131,6 +131,30 @@ never rebase, merge or reset. Everything this run commits goes in a later merge.
   `MAX_ACTIVE_LISTENERS`, `GLOBAL_DAILY_SPEND_CENTS` and `LISTENER_CONCURRENCY`. Change one in code
   only if the new value is more conservative than today's; a looser one goes under "Needs Peter".
 
+**Tenth run (Peter, 2026-12-10).** Two small tasks (Phase F), both from Peter's answers in
+`work/BLOCKED.md`. Peter merges prefixes of `loop/public`: merge 3 is a652676, merge 4 ends at
+bf0371e, and merge 5 starts at 24fb932 and takes everything through this run's last commit, so main
+never runs at 0.92. Never rebase, merge or reset.
+- **EAR-44f, commit as `EAR-44: ...`.** `DEFAULT_THRESHOLD` 0.92 to 0.86.
+  - Update `cluster.py`'s docstring and the test that asserts the default.
+  - In `eval/cluster_threshold.py`, remove the close-call step from `choose_threshold` and its tests:
+    it picked a threshold outside the sample. Keep the 0.95 rule's pick as a reported line, not as
+    the choice.
+  - Add a "Decision" section to the `eval/cluster_pairs/` README with Peter's 0.86 and his reasons
+    from BLOCKED.md. Nothing there may still say 0.92 is chosen.
+  - Regenerate `recluster.md` for 0.82 against 0.86 from `earbrief_snapshot`, which is still there.
+    The ninth run's snapshot rules all still apply.
+  - DESIGN.md: Stage 3 step 1 gets 0.86, and open question 2 is marked answered with the date and a
+    pointer to the sample.
+  - after-merge.md: replace the 0.92 watch item. Watch the first three mornings at 0.86 (story,
+    eligible and segment counts, episode length, an event airing twice). If episodes run short, set
+    `CLUSTER_THRESHOLD=0.82` in `box/docker-compose.box.yml`.
+  - Tester and reviewer. If replay breaks, one `--missing-only` recording, as in the ninth run.
+- **EAR-47c, commit as `EAR-47: ...`; the story stays blocked.** Set `GLOBAL_DAILY_SPEND_CENTS=300`
+  in `box/docker-compose.box.yml`, replacing the comment that says it stays unset. Tick or reword
+  the EAR-56 item in after-merge.md that asks Peter to set it. Reviewer only, unless a test reads the
+  compose file.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -229,6 +253,13 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-44a | (part of EAR-44) eval tooling, sample, worksheet; brief `work/tasks/EAR-44a.md` | | done |
 | EAR-44b | (part of EAR-44) labels, metrics, threshold, re-clustering check; brief `work/tasks/EAR-44b.md` | EAR-44a | done |
 | EAR-47 | Measure the real cost and run time of one more listener, from the snapshot's pipeline_runs | | blocked (measurements committed; no second listener in the data) |
+
+## Phase F: tenth run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-44f | Threshold 0.86 per Peter's answer: default, eval choice and Decision, recluster.md, DESIGN.md, after-merge | | todo |
+| EAR-47c | Set GLOBAL_DAILY_SPEND_CENTS=300 in the box compose file (EAR-47 stays blocked) | | todo |
 
 ## Notes
 

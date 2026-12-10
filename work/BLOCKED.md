@@ -19,6 +19,11 @@ maximum (253 cents) plus about 15% headroom. Under decision 0008 a day can pass 
 `LISTENER_CONCURRENCY` per-listener caps (2 x 33 cents). It is unset today, which means no cap. The
 loop did not set it, because the value would come from one-listener data.
 
+Answer (2026-12-10): yes, 300. Set `GLOBAL_DAILY_SPEND_CENTS=300` in `box/docker-compose.box.yml`
+(tenth run). With one listener at about 20 cents a day it never binds; it is a guard for launch. No
+test listener: EAR-47 stays blocked until real listeners have three mornings after launch, then a
+new snapshot and the loop measures again.
+
 ### EAR-44: confirm the clustering threshold 0.92, or choose 0.90 or lower (2026-12-09)
 
 Built and committed under EAR-44 with `DEFAULT_THRESHOLD = 0.92`, following your rule. Evidence:
@@ -40,6 +45,14 @@ Question: keep 0.92, or set 0.90 (the rule's pick before the close-call step)? E
 without a code change: set `CLUSTER_THRESHOLD` in `box/docker-compose.box.yml`, or ask the loop to
 change the default. DESIGN.md lines 338 and 698 still say 0.82 and call it a guess; they are yours
 to update.
+
+Answer (2026-12-10): 0.86, not 0.92 or 0.90. The close-call step in the ninth-run rule was a mistake in
+the plan, not the loop's: with 0.02 bins it landed on the top edge of the sample, where no labelled
+`same` pair merges. The bins show the real step between 0.84 and 0.86: 72-83% `same` below it,
+89-100% from 0.86 up. Above 0.86 the differences are one or two labels in 18, which the sample
+cannot resolve. 0.86 takes weighted precision from 0.845 to 0.936 and keeps 110 of 154
+multi-source stories (0.90 keeps 68). The loop may edit DESIGN.md for this: Stage 3 step 1 and
+open question 2. Tenth run, PLAN.md.
 
 ### Shellcheck for scripts/*.sh in CI? (2026-12-09, from EAR-B33's review)
 
