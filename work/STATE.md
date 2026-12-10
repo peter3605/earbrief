@@ -5,6 +5,40 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Ninth run, finished 2026-12-10.** Phase E: EAR-B36 and EAR-44 done; EAR-47's measurements are
+committed and the story is blocked. Nothing was merged by the loop. origin/main has 3fc3915,
+a36636c and 5894444, which loop/public lacks; it was left untouched.
+
+- **EAR-B36 (bf0371e), In Review.** Every `scripts/*.sh` and `box/deploy-box.sh` is shellchecked in
+  CI through `tests/test_shell_scripts.py`; CI fails if shellcheck is missing. CI is green on bf0371e.
+- **EAR-44 (24fb932), In Review. EI-1 threshold change: `DEFAULT_THRESHOLD` 0.82 → 0.92.**
+  - 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin, with private items excluded. Two
+    blind agent labellers agreed on 193; I settled 5. Precision is weighted by bin population.
+  - Precision is 0.95 or more first at 0.90; 0.88 gives 0.930, so the call is close and the rule
+    took 0.92.
+  - Re-clustering in memory: multi-source stories 154 → 47 (110, 85 and 68 at 0.86, 0.88 and 0.90).
+  - No paid calls; replay unaffected.
+  - **Needs Peter:** confirm 0.92, or take 0.90. 0.92 is outside the sampled range, and 92% of
+    stories need a second outlet to air.
+- **EAR-47 (16a87a5), Blocked.**
+  - What the snapshot supports, from 10 days and one listener: run cost median 19.86 cents, max 23.01
+    (shared and per-listener cannot be split); per-listener stages median 79 s, max 117 s; whole run
+    at most 1,038 s.
+  - No code default changed.
+  - Blocked: no day has a second listener (the story needs 3).
+  - **Needs Peter:** add a test listener, take a new snapshot after 3 mornings, and decide on
+    `GLOBAL_DAILY_SPEND_CENTS` (300 proposed).
+- **After merge** (`docs/checklists/after-merge.md`): watch the first three mornings at 0.92 (story,
+  eligible and segment counts, episode length, an event airing twice), and the EAR-47 listener step.
+- **Merge 5:**
+  - Safe: 2a08284 (plan) and bf0371e (EAR-B36, tests and docs only).
+  - 24fb932 (EAR-44) changes production clustering. Merge it on its own, only after Peter answers
+    the 0.92 question, and only once CI is green on it. Setting `CLUSTER_THRESHOLD` in
+    `box/docker-compose.box.yml` overrides it without a code change.
+  - 16a87a5 (EAR-47) is an eval script, tests and README only, with no runtime change; it can join
+    with bf0371e once CI is green.
+  - Check `gh pr checks 60` for 24fb932, 16a87a5 and the summary commit before merging.
+
 **Eighth run, finished 2026-12-09.** One task, EAR-B33, done. Nothing merged by the loop.
 
 - **EAR-B33 (5043803), In Review on the board.**
