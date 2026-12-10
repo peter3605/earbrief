@@ -235,10 +235,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-10, tenth run (Phase F). Plan commit f6226d1 pushed; CI green on 8e76f25. EAR-44f done (one fix round: a CLI help string). Now EAR-47c. Snapshot `earbrief_snapshot` present (10 pipeline_runs). origin/main gained f61b051 (merge 3 of 5), e3da501 (ci-gate.yml) and 5894444 (launch-control.json); neither LC commit touches a Phase F file; not merged.
+2026-12-10, tenth run (Phase F). EAR-44 committed 04be95c, In Review. Plan commit f6226d1 pushed; CI green on 8e76f25. EAR-44f done. EAR-47c in progress (brief work/tasks/EAR-47c.md; two tests read the compose file, so tester too). Snapshot `earbrief_snapshot` present (10 pipeline_runs). origin/main gained f61b051 (merge 3 of 5), e3da501 (ci-gate.yml) and 5894444 (launch-control.json); neither LC commit touches a Phase F file; not merged.
 
 ## Log
 
+- 2026-12-10 tenth run: EAR-47c done. GLOBAL_DAILY_SPEND_CENTS "300" on worker and tick; the public-claims premise test replaced by one requiring a positive cap on both, plus the tester's 300-through-RunLimits test. Tester PASS (187 passed, narrowed), reviewer PASS. Review note: the jobs service reads the cap but does not set it (off today); logged in after-merge.md under EAR-59. EAR-47 stays blocked.
 - 2026-12-10 tenth run: EAR-44f done. DEFAULT_THRESHOLD 0.86 (decision 0024); choose_threshold reports the 0.95 pick (0.90) only; recluster 0.82 vs 0.86: multi-source 154 -> 110. Fix round 1: metrics CLI help still said "recommended". Tester PASS (157 passed, narrowed), reviewer PASS. No paid calls; replay unaffected.
 - 2026-12-09 ninth run: EAR-B36 done: tests/test_shell_scripts.py shellchecks every scripts/*.sh and box/deploy-box.sh (globbed); old record-replies-only test removed. Tester PASS (59 passed, narrowed), reviewer PASS; one small fix round (SC1091 reason comment, path ids) checked by me.
 - 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.

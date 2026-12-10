@@ -1460,7 +1460,7 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
-| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. Not set on the box; EAR-47's measured section proposes 300 for Peter to decide |
+| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. The box sets 300 (Peter, 2026-12-10) |
 | `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
@@ -1527,8 +1527,7 @@ and rerun the command.
   runs, so it likely overstates a later listener. Concurrency 2 would roughly halve the listener part.
 - `LISTENER_CONCURRENCY`: keep 1 in code and 2 on the box. At 117 s per listener, even concurrency 1
   fits about 20 listeners before 06:00, so 2 is headroom, not need. A higher value is unmeasured.
-- `GLOBAL_DAILY_SPEND_CENTS`: proposed 300, for Peter to decide; unset in code (no cap) and not set
-  on the box. Eleven runs at the whole-run median of 19.9 cents is about 218 cents, and at the most
+- `GLOBAL_DAILY_SPEND_CENTS`: set to 300 on the box (Peter, 2026-12-10); unset in code (no cap). Eleven runs at the whole-run median of 19.9 cents is about 218 cents, and at the most
   expensive measured day (23.0) about 253; this is an upper estimate because each listener after the
   first does not repeat the shared cost. 300 covers eleven runs at the measured maximum with about
   15% headroom. Under decision 0008 a day can still pass the cap by up to `LISTENER_CONCURRENCY`
