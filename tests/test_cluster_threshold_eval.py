@@ -33,7 +33,7 @@ from sqlalchemy import Connection, text
 
 import eval.cluster_threshold as ct
 from conftest import NewSource
-from earbrief.cluster import ClusterConfig, Member, cluster, publisher_aliases
+from earbrief.cluster import DEFAULT_THRESHOLD, ClusterConfig, Member, cluster, publisher_aliases
 from earbrief.llm import EMBEDDING_DIMS
 from test_cluster import DAY, NOON, add_item, stories, vector
 
@@ -367,58 +367,36 @@ def rows_with(precisions: dict[float, float], bin_n: dict[float, int] | None = N
     return [row(t, precisions.get(t, 0.5), (bin_n or {}).get(t, 18)) for t in ct.THRESHOLDS]
 
 
-def test_choose_threshold_clear() -> None:
-    choice = ct.choose_threshold(rows_with({0.84: 0.97, 0.82: 0.90, 0.86: 0.99, 0.88: 0.99}))
-    assert (choice.lowest, choice.close, choice.recommended) == (0.84, False, 0.84)
-    assert "clear" in choice.reasons[0]
-
-
 def test_choose_threshold_is_the_lowest_not_the_best_precision() -> None:
-    choice = ct.choose_threshold(rows_with({0.82: 0.97, 0.84: 0.99, 0.86: 0.99}))
-    assert choice.lowest == 0.82
+    assert ct.choose_threshold(rows_with({0.82: 0.97, 0.84: 0.99, 0.86: 0.99})) == 0.82
 
 
-@pytest.mark.parametrize(
-    ("precisions", "bin_n", "reason"),
-    [
-        ({0.84: 0.96}, {}, "under 0.97"),
-        ({0.84: 0.98, 0.82: 0.93}, {}, "0.93 or more"),
-        ({0.84: 0.98}, {0.84: 14}, "only 14 labelled pairs"),
-    ],
-)
-def test_choose_threshold_close_by_each_rule_takes_the_next_one_up(
-    precisions: dict[float, float], bin_n: dict[float, int], reason: str
-) -> None:
-    choice = ct.choose_threshold(rows_with({**precisions, 0.86: 0.99}, bin_n))
-    assert choice.lowest == 0.84
-    assert choice.close is True
-    assert choice.recommended == 0.86
-    assert any(reason in r for r in choice.reasons)
+def test_choose_threshold_target_is_inclusive() -> None:
+    assert ct.choose_threshold(rows_with({0.84: 0.95})) == 0.84
+    assert ct.choose_threshold(rows_with({0.84: 0.949})) is None
 
 
-def test_choose_threshold_boundaries_are_inclusive() -> None:
-    # Exactly 0.95 reaches the target (but is close); 15 pairs is enough; 0.929 is no warning.
-    choice = ct.choose_threshold(rows_with({0.84: 0.95}, {0.84: 15}))
-    assert (choice.lowest, choice.close) == (0.84, True)
-    choice = ct.choose_threshold(rows_with({0.84: 0.97, 0.82: 0.929}, {0.84: 15}))
-    assert (choice.lowest, choice.close, choice.recommended) == (0.84, False, 0.84)
+def test_choose_threshold_is_none_when_none_reaches_the_target() -> None:
+    assert ct.choose_threshold(rows_with({})) is None
 
 
-def test_choose_threshold_at_the_lowest_edge_has_no_lower_neighbour() -> None:
-    choice = ct.choose_threshold(rows_with({t: 0.99 for t in ct.THRESHOLDS}))
-    assert (choice.lowest, choice.close, choice.recommended) == (0.70, False, 0.70)
-
-
-def test_choose_threshold_when_none_reaches_the_target_recommends_0_92() -> None:
-    choice = ct.choose_threshold(rows_with({}))
-    assert choice.lowest is None
-    assert choice.recommended == 0.92
-    assert "no threshold reaches" in choice.reasons[0]
+def test_choose_threshold_at_the_lowest_edge() -> None:
+    assert ct.choose_threshold(rows_with({t: 0.99 for t in ct.THRESHOLDS})) == 0.70
 
 
 def test_a_threshold_with_no_sample_does_not_qualify() -> None:
-    choice = ct.choose_threshold([row(t, None) for t in ct.THRESHOLDS])
-    assert choice.lowest is None
+    assert ct.choose_threshold([row(t, None) for t in ct.THRESHOLDS]) is None
+
+
+def test_render_metrics_reports_the_pick_and_the_threshold_in_use() -> None:
+    rows = rows_with({0.90: 0.96})
+    report = ct.render_metrics(rows, [])
+    assert "Lowest threshold with weighted precision >= 0.95: 0.90" in report
+    assert f"`DEFAULT_THRESHOLD` = {DEFAULT_THRESHOLD:.2f}" in report
+    assert "Recommended" not in report and "recommended" not in report
+    assert "Lowest threshold with weighted precision >= 0.95: none" in ct.render_metrics(
+        rows_with({}), []
+    )
 
 
 def write_inputs(directory: Path, labels: list[str]) -> None:
@@ -451,7 +429,7 @@ def test_metrics_command_writes_and_prints_the_report(
     assert report in capsys.readouterr().out
     assert "| t | n | false merges | P weighted | P unweighted | R weighted |" in report
     assert "| bin | population | sampled | same | different |" in report
-    assert "lower bound" in report and "Recommended threshold:" in report
+    assert "lower bound" in report and "## The 0.95 rule" in report
     assert len(re.findall(r"^\| 0\.\d\d \|", report, re.M)) == 11 + 11  # thresholds, bins
 
 
@@ -671,3 +649,35 @@ def test_the_committed_sample_holds_only_what_the_spec_allows() -> None:
         body = path.read_text(encoding="utf-8")
         assert not re.search(r"[\w.+-]+@[\w-]+\.\w", body), path.name
         assert "listener_id" not in body and "summary," not in body.lower(), path.name
+
+
+# ── EAR-44f: the committed evidence and the CLI say 0.86, nothing recommends ──
+
+SAMPLE_DIR = Path(__file__).resolve().parents[1] / "eval" / "cluster_pairs"
+
+
+def test_committed_metrics_md_is_what_the_metrics_command_makes_now() -> None:
+    pairs = ct.read_pairs(SAMPLE_DIR / "pairs.csv")
+    counts = json.loads((SAMPLE_DIR / "population.json").read_text())["population"]
+    rows = ct.threshold_rows(pairs, counts)
+    fresh = ct.render_metrics(rows, ct.bin_stats(pairs, counts))
+    assert (SAMPLE_DIR / "metrics.md").read_text(encoding="utf-8") == fresh
+    assert ct.choose_threshold(rows) == 0.90
+    assert "Lowest threshold with weighted precision >= 0.95: 0.90" in fresh
+    assert "`DEFAULT_THRESHOLD` = 0.86" in fresh
+    assert "recommend" not in fresh.lower() and "close" not in fresh.lower()
+
+
+def test_committed_recluster_md_compares_0_82_with_0_86() -> None:
+    report = (SAMPLE_DIR / "recluster.md").read_text(encoding="utf-8")
+    assert "| | old (0.82) | new (0.86) |" in report
+    assert "| multi-source stories (count >= 2) | 154 | 110 |" in report
+    assert "0.92" not in report
+
+
+def test_metrics_cli_help_does_not_promise_a_recommendation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        ct.main(["--help"])
+    assert "recommend" not in capsys.readouterr().out.lower()

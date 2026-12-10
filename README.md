@@ -522,7 +522,7 @@ uv run pytest tests/test_cluster.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CLUSTER_THRESHOLD` | `0.92` | Cosine similarity needed to join a story or link a parent |
+| `CLUSTER_THRESHOLD` | `0.86` | Cosine similarity needed to join a story or link a parent |
 
 ### Stage 5: script
 
@@ -728,7 +728,7 @@ exits 2), through read-only transactions.
 ```sh
 uv run python -m eval.cluster_threshold sample --snapshot-url URL --from 2026-11-22 --to 2026-12-10 --per-bin 18 --seed 44
 uv run python -m eval.cluster_threshold metrics
-uv run python -m eval.cluster_threshold recluster --snapshot-url URL --from 2026-11-24 --to 2026-12-10 --old 0.82 --new 0.92
+uv run python -m eval.cluster_threshold recluster --snapshot-url URL --from 2026-11-24 --to 2026-12-10 --old 0.82 --new 0.86
 uv run pytest tests/test_cluster_threshold_eval.py
 ```
 
@@ -738,13 +738,13 @@ uv run pytest tests/test_cluster_threshold_eval.py
   labellers cannot anchor on the score.
 - **`metrics`** reads the labelled `pairs.csv` and reports precision per threshold, each bin
   weighted by how many pairs it held (the equal-per-bin sample over-represents the rare high bins,
-  so unweighted precision is optimistic), recall, and the recommended threshold: the lowest with
-  precision 0.95, one step higher when the call is close.
+  so unweighted precision is optimistic), recall, and, as one line, the lowest threshold that
+  reaches weighted precision 0.95. That line is reported, not the choice.
 - **`recluster`** re-runs the greedy stage in memory at two thresholds and reports story counts and
   how many labelled `same` and `different` pairs end up together. Parent links are not simulated,
   and the same threshold links parent stories, so changing it moves those too.
 
-**Result (`DEFAULT_THRESHOLD` is 0.92, was 0.82).** 198 pairs were labelled blind by two agents
+**Result (`DEFAULT_THRESHOLD` is 0.86, was 0.82; Peter's choice).** 198 pairs were labelled blind by two agents
 (97.5% agreement; method in `eval/cluster_pairs/labelling.md`). Weighted precision, from
 `eval/cluster_pairs/metrics.md`:
 
@@ -758,28 +758,31 @@ uv run pytest tests/test_cluster_threshold_eval.py
 | 0.88 | 36 | 2 | 0.930 | 0.082 |
 | 0.90 | 18 | 0 | 1.000 | 0.033 |
 
-A false merge counts an outlet as corroboration of an event it did not report, which is worse than
-a missed merge, so the rule is the lowest threshold with precision of at least 0.95. That first
-happens at 0.90 (1.000), but precision at 0.88 is already 0.930, at or above the 0.93 the rule
-calls close, so the next step up, 0.92, is taken. (The 0.90 figure rests on 18 pairs; that is
-context, not a rule that fired.) Pairs above 0.92 were not sampled; they are assumed to merge.
-Peter is asked to confirm the choice.
+A false merge counts an outlet as corroboration of an event it did not report, which is worse
+than a missed merge. The 0.95 rule (the lowest threshold with weighted precision of at least 0.95)
+picks 0.90, but Peter chose 0.86 on 2026-12-10: the bins step between 0.84 and 0.86 (72-83% `same`
+below, 89-100% from 0.86 up), above 0.86 the differences are one or two labels in 18, which the
+sample cannot resolve, and weighted precision goes from 0.845 to 0.936 while 110 of 154
+multi-source stories stay (68 at 0.90). The reasons are in `eval/cluster_pairs/README.md`,
+"Decision" (decision 0024). Pairs above 0.92 were not sampled; they are assumed to merge. If
+episodes run short, `CLUSTER_THRESHOLD=0.82` restores the old behaviour.
 
 Re-clustering the snapshot's episode days 2026-11-24 to 2026-12-10 in memory (greedy stage only;
 `eval/cluster_pairs/recluster.md`):
 
-| | 0.82 | 0.92 |
+| | 0.82 | 0.86 |
 |---|---|---|
-| stories | 3518 | 3775 |
-| multi-source stories | 154 | 47 |
-| mean source count | 1.06 | 1.01 |
-| labelled `same` pairs in one story | 73 | 0 |
+| stories | 3518 | 3639 |
+| multi-source stories | 154 | 110 |
+| mean source count | 1.06 | 1.04 |
+| labelled `same` pairs in one story | 73 | 46 |
 | labelled `different` pairs in one story | 8 | 0 |
 
-Multi-source stories fall from 154 to 47. A higher threshold means more single-source stories,
+Multi-source stories fall from 154 to 110. A higher threshold means more single-source stories,
 which the single-source credibility rule then holds out unless a second independent outlet
-corroborates them. The labelled pairs all sit below 0.92, so both kinds drop to zero; the check
-confirms the move but cannot show a ratio. Watch the first mornings' story counts.
+corroborates them. Raising the threshold splits 27 labelled `same` pairs and all 8 labelled
+`different` pairs, so the move trades some missed merges for no false ones in the sample. Watch the
+first mornings' story counts.
 
 
 ### Traffic and weather

@@ -258,7 +258,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-44f | Threshold 0.86 per Peter's answer: default, eval choice and Decision, recluster.md, DESIGN.md, after-merge | | todo |
+| EAR-44f | Threshold 0.86 per Peter's answer: default, eval choice and Decision, recluster.md, DESIGN.md, after-merge | | done |
 | EAR-47c | Set GLOBAL_DAILY_SPEND_CENTS=300 in the box compose file (EAR-47 stays blocked) | | todo |
 
 ## Notes

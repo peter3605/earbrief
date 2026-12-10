@@ -93,11 +93,13 @@ Writes `eval/cluster_pairs/metrics.md`: one table row per `t` (t, n, false merge
 P unweighted, R weighted) and the per-bin table (bin, population, sampled, same, different), and
 prints the same.
 
-`choose_threshold(rows) -> Choice` (pure): `lowest` is the lowest `t` with `P(t) >= 0.95`;
-`close` is true when `P(lowest) < 0.97`, or `P(lowest - 0.02) >= 0.93`, or the bin at `lowest` has
-fewer than 15 labelled pairs; `recommended` is `lowest + 0.02` when `close`, else `lowest`. None if
-no `t` reaches 0.95 (then recommend 0.92 and say so). The metrics report prints the choice and why.
-The orchestrator sets `DEFAULT_THRESHOLD` from it.
+`choose_threshold(rows) -> float | None` (pure): the lowest `t` with `P(t) >= 0.95`, or None if no
+`t` reaches it (a `t` with no labelled pairs never qualifies). It is reported, not applied
+(decision 0024): `metrics.md` ends with a "The 0.95 rule" section saying
+`Lowest threshold with weighted precision >= 0.95: 0.90` (or `none`) and that the threshold in use
+is `earbrief.cluster.DEFAULT_THRESHOLD` (printed), Peter's decision, recorded in
+`eval/cluster_pairs/README.md`, "Decision". There is no close-call step and no "recommended"
+threshold. (Changed 2026-12-10, decision 0024; before that a close call moved the pick up one bin.)
 
 ### `recluster`
 
@@ -130,7 +132,7 @@ reports aggregates. It never writes to the snapshot.
   publisher count once), the 48-hour limit, private items excluded, bins edges correct.
 - Sampling is deterministic for a seed and takes all of a short bin.
 - The worksheet has no similarity or bin; `pairs.csv` has no summary column.
-- Metrics: weighted versus unweighted precision on a hand-built sample, recall, and every
-  `choose_threshold` branch (clear, close by each rule, none).
+- Metrics: weighted versus unweighted precision on a hand-built sample, recall, and `choose_threshold`
+  (the lowest, not the best; 0.95 inclusive; none; an empty bin never qualifies).
 - `cluster_in_memory` gives the same partition and counts as `earbrief.cluster.cluster` on the test
   database for a two-day fixture with joins, a cross-day join and a publisher alias.

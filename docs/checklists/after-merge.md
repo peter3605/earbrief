@@ -119,11 +119,11 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       - the next deploy's log shows the staging morning publishing and the probe passing before step 1;
       - no staging containers or volume are left on the box;
       - one deliberate failure (the login set NOLOGIN) fails the deploy at `reset`, sends an ntfy push and leaves production on the previous image.
-- [ ] EAR-44: once `DEFAULT_THRESHOLD = 0.92` deploys, watch the first three mornings against the
-      week before. Compare stories clustered, multi-source stories, eligible stories and segments
-      per episode (`/admin/metrics`), and episode length. Check that no event airs on two
-      consecutive mornings. If episodes run short, set `CLUSTER_THRESHOLD=0.90` in
-      `box/docker-compose.box.yml` (see the EAR-44 entry in `work/BLOCKED.md`).
+- [ ] EAR-44: once `DEFAULT_THRESHOLD = 0.86` deploys (merge 5), watch the first three mornings
+      against the week before. Compare stories clustered, multi-source stories, eligible stories
+      and segments per episode (`/admin/metrics`), and episode length. Check that no event airs
+      on two consecutive mornings. If episodes run short, set `CLUSTER_THRESHOLD=0.82` in
+      `box/docker-compose.box.yml` to restore the old behaviour (decision 0024).
 - [ ] EAR-47: to finish the story, add a test listener on the box
       (`python -m earbrief.admin add-listener <name> --interests <file>`). After 3 mornings, take
       a new snapshot for the loop. Decide on `GLOBAL_DAILY_SPEND_CENTS` (proposed 300; see

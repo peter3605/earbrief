@@ -31,10 +31,8 @@ weighted precision is a lower bound on precision over all pairs at or above t.
 | 0.88 | 63 | 18 | 16 | 2 |
 | 0.90 | 37 | 18 | 18 | 0 |
 
-## Choice
+## The 0.95 rule
 
-Lowest threshold with weighted precision >= 0.95: 0.90.
-Close: yes.
-- precision at 0.88 is 0.930, 0.93 or more
+Lowest threshold with weighted precision >= 0.95: 0.90
 
-Recommended threshold: 0.92
+This is reported, not the choice. The threshold in use is `DEFAULT_THRESHOLD` = 0.86, Peter's decision, in `eval/cluster_pairs/README.md`, "Decision".

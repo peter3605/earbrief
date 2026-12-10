@@ -235,10 +235,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, ninth run: EAR-B36 and EAR-44 done (EAR-44 needs Peter to confirm 0.92); EAR-47's measurements committed and the story blocked (no second listener). Run finished. Snapshot `earbrief_snapshot` present (alembic 0029, 10 pipeline_runs 2026-11-30 to 12-09, one listener).
+2026-12-10, tenth run (Phase F). Plan commit f6226d1 pushed; CI green on 8e76f25. EAR-44f done (one fix round: a CLI help string). Now EAR-47c. Snapshot `earbrief_snapshot` present (10 pipeline_runs). origin/main gained f61b051 (merge 3 of 5), e3da501 (ci-gate.yml) and 5894444 (launch-control.json); neither LC commit touches a Phase F file; not merged.
 
 ## Log
 
+- 2026-12-10 tenth run: EAR-44f done. DEFAULT_THRESHOLD 0.86 (decision 0024); choose_threshold reports the 0.95 pick (0.90) only; recluster 0.82 vs 0.86: multi-source 154 -> 110. Fix round 1: metrics CLI help still said "recommended". Tester PASS (157 passed, narrowed), reviewer PASS. No paid calls; replay unaffected.
 - 2026-12-09 ninth run: EAR-B36 done: tests/test_shell_scripts.py shellchecks every scripts/*.sh and box/deploy-box.sh (globbed); old record-replies-only test removed. Tester PASS (59 passed, narrowed), reviewer PASS; one small fix round (SC1091 reason comment, path ids) checked by me.
 - 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.
 

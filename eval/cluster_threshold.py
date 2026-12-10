@@ -4,7 +4,7 @@
         --to 2026-12-10 --per-bin 18 --seed 44
     uv run python -m eval.cluster_threshold metrics
     uv run python -m eval.cluster_threshold recluster --snapshot-url URL --from 2026-11-24 \\
-        --to 2026-12-10 --old 0.82 --new 0.92
+        --to 2026-12-10 --old 0.82 --new 0.86
 
 The contract is ``docs/specs/cluster-threshold-eval.md``. In short:
 
@@ -13,8 +13,8 @@ The contract is ``docs/specs/cluster-threshold-eval.md``. In short:
   ``pairs.csv`` and ``population.json`` plus a git-ignored labelling worksheet that shows no
   similarity and no bin, so the labellers cannot anchor on the score.
 - ``metrics`` (no database) turns the labelled ``pairs.csv`` into precision and recall per
-  threshold, each bin weighted by its population, and :func:`choose_threshold` applies Peter's
-  rule: the lowest threshold with precision at least 0.95, or the next one up when it is close.
+  threshold, each bin weighted by its population, and :func:`choose_threshold` reports the
+  lowest threshold with precision at least 0.95 (reported, not applied: decision 0024).
 - ``recluster`` replays the greedy stage in memory (:func:`cluster_in_memory`, proved equal to
   :func:`earbrief.cluster.cluster` in the tests) at two thresholds and reports aggregates.
 
@@ -46,6 +46,7 @@ from sqlalchemy.exc import ArgumentError, OperationalError
 from sqlalchemy.pool import NullPool
 
 from earbrief.cluster import (
+    DEFAULT_THRESHOLD,
     Member,
     canonical,
     independent_source_count,
@@ -65,11 +66,8 @@ BINS = tuple(f"{BIN_LOW + BIN_WIDTH * k:.2f}" for k in range(BIN_COUNT))
 THRESHOLDS = tuple(round(BIN_LOW + BIN_WIDTH * k, 2) for k in range(BIN_COUNT))
 PAIR_WINDOW = dt.timedelta(hours=48)
 
-#: The rule for the threshold (PLAN.md, "Ninth run"; decision 0023).
+#: The 0.95 rule, reported by `metrics` (decision 0024).
 PRECISION_TARGET = 0.95
-CLEAR_PRECISION = 0.97
-LOWER_PRECISION_WARNING = 0.93
-MIN_BIN_PAIRS = 15
 _EPS = 1e-9
 
 LABELS = ("same", "different")
@@ -394,14 +392,6 @@ class ThresholdRow:
     bin_n: int  # labelled pairs in the bin whose lower edge is t
 
 
-@dataclass(frozen=True)
-class Choice:
-    lowest: float | None
-    close: bool
-    recommended: float
-    reasons: tuple[str, ...]
-
-
 def check_labels(pairs: Sequence[Pair]) -> None:
     bad = [p.pair_id for p in pairs if p.label not in LABELS]
     if bad:
@@ -462,58 +452,24 @@ def threshold_rows(pairs: Sequence[Pair], counts: Mapping[str, int]) -> list[Thr
     return rows
 
 
-def choose_threshold(rows: Sequence[ThresholdRow]) -> Choice:
-    """The lowest threshold with precision >= 0.95, moved up one step when the choice is close.
+def choose_threshold(rows: Sequence[ThresholdRow]) -> float | None:
+    """The lowest threshold with weighted precision >= 0.95, or None when none reaches it.
 
-    Close: precision there under 0.97, or the next lower threshold already at 0.93 or more, or
-    fewer than 15 labelled pairs in the bin at the threshold. A false merge counts an outlet as
-    corroborating an event it did not report, which is worse than a missed merge, so a close
-    call goes to the higher threshold (PLAN.md, "Ninth run").
+    Reported, not applied: the threshold in use is ``DEFAULT_THRESHOLD`` (decision 0024). A
+    threshold with no labelled pairs has no precision and never qualifies.
     """
-    by_t = {round(r.t, 2): r for r in rows}
     reaching = [
-        r for r in sorted(rows, key=lambda r: r.t)
+        r.t for r in sorted(rows, key=lambda r: r.t)
         if r.precision is not None and r.precision >= PRECISION_TARGET - _EPS
     ]  # fmt: skip
-    ceiling = round(BIN_LOW + BIN_WIDTH * BIN_COUNT, 2)
-    if not reaching:
-        return Choice(
-            None, True, ceiling,
-            (f"no threshold reaches precision {PRECISION_TARGET}; recommending {ceiling:.2f}",),
-        )  # fmt: skip
-    best = reaching[0]
-    assert best.precision is not None
-    reasons: list[str] = []
-    if best.precision < CLEAR_PRECISION:
-        reasons.append(
-            f"precision at {best.t:.2f} is {best.precision:.3f}, under {CLEAR_PRECISION}"
-        )
-    lower = by_t.get(round(best.t - BIN_WIDTH, 2))
-    if (
-        lower is not None
-        and lower.precision is not None
-        and (lower.precision >= LOWER_PRECISION_WARNING - _EPS)
-    ):
-        reasons.append(
-            f"precision at {lower.t:.2f} is {lower.precision:.3f}, "
-            f"{LOWER_PRECISION_WARNING} or more"
-        )
-    if best.bin_n < MIN_BIN_PAIRS:
-        reasons.append(
-            f"only {best.bin_n} labelled pairs in the {best.t:.2f} bin, under {MIN_BIN_PAIRS}"
-        )
-    close = bool(reasons)
-    recommended = round(best.t + BIN_WIDTH, 2) if close else best.t
-    if not close:
-        reasons.append(f"precision at {best.t:.2f} is {best.precision:.3f}; the choice is clear")
-    return Choice(best.t, close, recommended, tuple(reasons))
+    return reaching[0] if reaching else None
 
 
 def _fmt(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
 
-def render_metrics(rows: Sequence[ThresholdRow], stats: Sequence[BinStats], choice: Choice) -> str:
+def render_metrics(rows: Sequence[ThresholdRow], stats: Sequence[BinStats]) -> str:
     out = [
         "# Clustering threshold metrics",
         "",
@@ -530,16 +486,19 @@ def render_metrics(rows: Sequence[ThresholdRow], stats: Sequence[BinStats], choi
     ]
     out += ["", "| bin | population | sampled | same | different |", "|---|---|---|---|---|"]
     out += [f"| {s.bin} | {s.population} | {s.sampled} | {s.same} | {s.different} |" for s in stats]
-    out += ["", "## Choice", ""]
-    if choice.lowest is None:
-        out.append("No threshold reaches the precision target.")
-    else:
-        out.append(
-            f"Lowest threshold with weighted precision >= {PRECISION_TARGET}: {choice.lowest:.2f}."
-        )
-    out.append(f"Close: {'yes' if choice.close else 'no'}.")
-    out += [f"- {reason}" for reason in choice.reasons]
-    out += ["", f"Recommended threshold: {choice.recommended:.2f}", ""]
+    pick = choose_threshold(rows)
+    out += ["", "## The 0.95 rule", ""]
+    out.append(
+        f"Lowest threshold with weighted precision >= {PRECISION_TARGET}: "
+        + ("none" if pick is None else f"{pick:.2f}")
+    )
+    out += [
+        "",
+        "This is reported, not the choice. The threshold in use is "
+        f"`DEFAULT_THRESHOLD` = {DEFAULT_THRESHOLD:.2f}, Peter's decision, in "
+        '`eval/cluster_pairs/README.md`, "Decision".',
+        "",
+    ]
     return "\n".join(out)
 
 
@@ -790,7 +749,7 @@ def cmd_metrics(args: argparse.Namespace) -> int:
     check_labels(pairs)
     counts = json.loads((args.dir / "population.json").read_text())["population"]
     rows = threshold_rows(pairs, counts)
-    report = render_metrics(rows, bin_stats(pairs, counts), choose_threshold(rows))
+    report = render_metrics(rows, bin_stats(pairs, counts))
     (args.dir / "metrics.md").write_text(report, encoding="utf-8")
     print(report)
     return 0
@@ -839,7 +798,9 @@ def _parser() -> argparse.ArgumentParser:
     sample.add_argument("--worksheet", type=Path, default=DEFAULT_WORKSHEET, help=argparse.SUPPRESS)
     sample.set_defaults(run=cmd_sample)
 
-    metrics = sub.add_parser("metrics", help="precision, recall and the recommended threshold")
+    metrics = sub.add_parser(
+        "metrics", help="precision, recall and the lowest threshold reaching 0.95"
+    )
     common(metrics, snapshot=False)
     metrics.set_defaults(run=cmd_metrics)
 
