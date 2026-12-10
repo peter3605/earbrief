@@ -123,6 +123,7 @@ from earbrief.local import TIMEZONE, LocalSegment
 from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
 from earbrief.rank import Candidate, Selection, load_config, select_with_reasons
+from earbrief.signals import SIGNALS_CTE
 
 log = logging.getLogger(__name__)
 
@@ -527,7 +528,9 @@ def prompt_payload(request: LLMRequest) -> dict[str, Any]:
 # stories an episode aired through it too, so both read a story the same way.
 # ``last_aired_on`` is the listener's own: a story another listener heard
 # yesterday is still news to this one. ``follow_up`` is the listener's own too (EI-4).
-_CANDIDATE_COLUMNS = """
+_CANDIDATE_COLUMNS = (
+    SIGNALS_CTE
+    + """
     SELECT st.id AS story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, st.embedding::real[] AS embedding,
            s.name AS source, s.topics[1] AS source_topic,
@@ -537,23 +540,23 @@ _CANDIDATE_COLUMNS = """
             JOIN episodes e ON e.id = g.episode_id
             WHERE g.story_id = st.id AND e.listener_id = :listener
               AND e.episode_date < :date) AS last_aired_on,
-           -- Decision 0002: the listener's latest-updated rating on a segment of the parent,
-           -- from their own episodes before this date, is a thumbs-up.
-           COALESCE((SELECT sr.rating = 1
-                     FROM segment_ratings sr
-                     JOIN segments g ON g.id = sr.segment_id
+           -- Decisions 0002 and 0019: the latest signal (a thumb, else an app complete or skip)
+           -- on a segment of the parent, from the listener's own episodes before this date,
+           -- is positive.
+           COALESCE((SELECT sg.value = 1
+                     FROM signals sg
+                     JOIN segments g ON g.id = sg.segment_id
                      JOIN episodes e ON e.id = g.episode_id
                      WHERE g.story_id = st.parent_story_id AND e.listener_id = :listener
                        AND e.episode_date < :date
-                       AND (CAST(:rated_before AS timestamptz) IS NULL
-                            OR sr.updated_at < :rated_before)
-                     ORDER BY sr.updated_at DESC, sr.segment_id DESC
+                     ORDER BY sg.at DESC, sg.segment_id DESC
                      LIMIT 1), false) AS follow_up
     FROM stories st
     JOIN items i ON i.id = st.canonical_item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
 """
+)
 
 # Best first.
 _SELECT_CANDIDATES = text(
@@ -617,8 +620,12 @@ def load_candidates(
     return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
 
 
+#: The one visibility rule (EI-4): a raw item (alias ``r``) is shared, or the listener's own.
+#: ``why.py`` uses it too, so the sources a listener is shown are the ones ranking counted.
+VISIBLE_RAW_ITEM = "(r.listener_id IS NULL OR r.listener_id = :listener)"
+
 # A story's members that listener ``:listener`` may hear: shared items and their own.
-_VISIBLE_MEMBERS = text("""
+_VISIBLE_MEMBERS = text(f"""
     SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
            s.trust_score AS trust, length(i.summary) AS summary_length,
@@ -627,7 +634,7 @@ _VISIBLE_MEMBERS = text("""
     JOIN items i ON i.id = si.item_id
     JOIN raw_items r ON r.id = i.raw_item_id
     JOIN sources s ON s.id = r.source_id
-    WHERE si.story_id = ANY(:ids) AND (r.listener_id IS NULL OR r.listener_id = :listener)
+    WHERE si.story_id = ANY(:ids) AND {VISIBLE_RAW_ITEM}
 """)
 
 # Of these stories, the ones with a member private to someone else.
@@ -1082,6 +1089,8 @@ def _log_candidates(
             aired=aired,
             tried=tried,
             grounding_failed=grounding_failed,
+            terms=selection.terms,
+            sources={c.story_id: c.independent_source_count for c in candidates_in},
         )
 
     candidate_log.write(conn, listener_id, episode_date, build)

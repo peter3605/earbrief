@@ -124,6 +124,12 @@ handles **at most one job** and exits:
 10. **End:** `published` when the episode is published; otherwise `failed` with `outcome` = the
     failed stage (`spend_cap`, `script`, ...). Release the lock. Exit 0 for any job outcome (a
     failed job is not a failed timer run), 1 only for an error in the runner itself.
+11. **An unexpected error (EAR-59b):** an exception from the run that is neither a timeout nor a
+    stage failure is rolled back and accounted for exactly as a timeout is (step 9): `daily_spend`
+    is set to its value before the job plus the run's whole `tokens.used` and `chars.used`, and one
+    `pipeline_runs` row is written with `outcome = 'error'` and that usage. The job is set `failed`,
+    `outcome = 'error'`, and the runner still exits 1. Accounting is best effort: if it fails it is
+    logged and the job is still settled and the exit status is unchanged.
 
 **A failed, skipped or stale job is never retried.** The listener gets their episode from the next
 morning run as usual. A failure alert follows `_run_listener`'s existing rules.

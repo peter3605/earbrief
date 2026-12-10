@@ -285,6 +285,7 @@ def _delete_rows(conn: Connection, user_id: int) -> tuple[int, int]:
         p,
     )
     conn.execute(text(f"DELETE FROM listen_events WHERE episode_id IN ({mine})"), p)
+    conn.execute(text("DELETE FROM app_listen_events WHERE listener_id = :l"), p)
     conn.execute(text(f"DELETE FROM segments WHERE episode_id IN ({mine})"), p)
     for table in _LISTENER_TABLES:
         conn.execute(text(f"DELETE FROM {table} WHERE listener_id = :l"), p)
@@ -293,7 +294,7 @@ def _delete_rows(conn: Connection, user_id: int) -> tuple[int, int]:
     conn.execute(
         text("""
             UPDATE users SET status = 'deleted', listener_id = NULL, requested_topics = '{}',
-              email = :email
+              email = :email, apple_sub = NULL
             WHERE id = :u
         """),
         {**p, "email": placeholder},

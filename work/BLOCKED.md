@@ -5,6 +5,32 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+- **EAR-B29: DESIGN.md §9 and G2 describe thumbs only (2026-12-05).** EAR-B29 makes a completion
+  count as a thumbs-up and a skip as a thumbs-down, with thumbs winning (decision 0019). DESIGN.md
+  is yours to change, so it is left alone. Out of date once B29 lands:
+  - §9 "Signal strength", the line "Completions and skips are not signals today";
+  - the "Nightly profile update" block ("thumbed up/down");
+  - the follow_up_bonus sentence at about line 366;
+  - G2 (line 26), which could again name segment completion rate for app listeners.
+  Proposed wording: add rows "Segment completed in the app: strong positive" and "Segment
+  skipped in the app: strong negative", plus "a thumb on the same segment wins".
+
+- **EAR-B28b: allow a third fix round (2026-12-05).** Both fix rounds are used. Everything the
+  reviewer and tester asked for in rounds 1 and 2 is fixed. One bug is left, which the tester found
+  in round 3. It sits in `ListenTracker.played(to:)`:
+  - Real episodes have a 600 ms gap between chapters, so a time update often lands in a gap.
+  - There, `complete` and `start` repeat for the chapter that just ended.
+  - The spec now says how gaps work: a position in a gap belongs to the next chapter
+    (`docs/specs/listen-events.md`, `ListenTracker`).
+  - The fix is small and has a failing test (`TesterB28bRound3Tests.testAGapBetweenChaptersCompletesTheChapterOnce`).
+  - Everything else passed: 199 of 200 iOS tests.
+  - I did not split it off: the tracker is the core of what the player reports, and the earlier
+    rounds failed on other parts too.
+  - Options:
+    - (a) allow one more fix round: `git stash apply dc2a3bd`, then fix the gap, test, review and
+      commit;
+    - (b) leave EAR-B28b blocked.
+
 ### EAR-57: a follow-up story for the metrics page's accessibility (2026-12-03)
 The axe run and the reviewer found three problems on admin pages that were there before EAR-57 and
 are outside its brief (`docs/screens/EAR-57/README.md`):
@@ -14,6 +40,8 @@ are outside its brief (`docs/screens/EAR-57/README.md`):
 Each chart already has a text legend and a table of the same numbers. Please groom one small story
 for this; the loop has not created it. (The new keyboard-scroll problem on `.table-wrap` is carried
 into EAR-58's brief.)
+
+Answer (2026-12-04): groomed as EAR-57b and added to this run's plan.
 
 ### EAR-39: a test that cannot fail (2026-12-01)
 `tests/test_candidates.py::test_a_pick_displaced_by_exploration_does_not_make_a_later_story_source_cap`
@@ -125,12 +153,16 @@ dated entries"): its feed carries no dates, which is also why EAR-51 left F1 out
 Nothing changes without the flag; the morning run is unaffected. If you want F1 in the catalog
 later, a story could look for a dated F1 feed. No action needed now.
 
+Answer (2026-12-04): no action. F1 stays in Peter's own episodes and out of the catalog.
+
 ### When should the old `?t=` feedback and player links stop working? (2026-12-03, EAR-60)
 EAR-60 lets `/feedback` and `/listen` use the sign-in session, and keeps the token links working,
 as §18.2 asks ("for a transition period"). Show notes in the feed still link with `?t=`, because a
 podcast app's in-app browser is rarely signed in. Nothing ends the transition yet. If you want it to
 end, say when and whether show notes should switch to session links (with a sign-in step). No action
 needed now.
+
+Answer (2026-12-04): keep the token links working, with no end date for now. Show notes keep `?t=` links, since a podcast app's in-app browser is rarely signed in.
 
 ### EAR-59: one test expectation narrowed by a fix (2026-12-03)
 `test_the_runner_prints_no_secret` asserted the job's output never named the listener. Review fix 1
@@ -141,12 +173,16 @@ kept. The tester added `test_a_real_accounts_job_names_it_only_by_its_listener_l
 the token, email, `@` or feed URL). Tester and reviewer judge coverage stronger than before. I
 committed it under EAR-59; please confirm the narrowed assertion is acceptable.
 
+Answer (2026-12-04): accepted; the tester's new test covers more than the old assertion did.
+
 ### EAR-59 follow-ups, not urgent (2026-12-03)
 - An unexpected error inside a job (not a timeout, not a stage failure) still loses the spend of the
   stage in flight; the timeout path accounts for it. A small follow-up story could share that path.
 - `_account_for_timeout` writes `daily_spend` as an absolute value; a concurrent writer for the same
   listener and date would be overwritten. Only possible if the morning run went ahead without the
   lock (it waits 20 min; a job stops at 15).
+
+Answer (2026-12-04): the first (spend lost on an unexpected job error) is groomed as EAR-59b and in this run's plan. The second (absolute `daily_spend` write) is accepted as is while the lock makes it unreachable.
 
 ### Permission guard refusals (2026-12-01)
 - EAR-45: the implementer's `sed -i ... tests/test_web.py && scripts/test.sh` was refused ("Undermining Oversight"). It then made the same one-line test edit with the Edit tool, which is a retry another way, against rule 11. The edit is in the stash, not committed. The task is blocked.
@@ -180,18 +216,101 @@ Answer (2026-12-01): agents may run the suite on a DESIGN.md change; the refusal
   every 180 minutes except in the primary's tick; the global cap's "day" is the local episode date.
 - 2026-12-03, EAR-B32a: the implementer's `while ps aux | grep -q pytest` wait loop was refused ("Undermining Oversight"). It was not retried another way. The implementer was told to run `scripts/test.sh` in the foreground instead, with no wait loop.
 
+Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off. Update §18.1 and §18.8 in the same change that turns it on. The choices in decision 0015 are accepted.
+
+### Who gets the DC traffic and weather segment? (2026-12-04, found in EAR-61b)
+- DESIGN disagrees with itself and the code matches neither. §18.4 says region-specific topics
+  ("DC traffic and weather") are opt-in; §18.12 says the DC local segment stays Peter-only. The code
+  (`pipeline.py` ~362-368, `run.py` ~902-916) gives the segment to **every** listener whenever
+  `LOCAL_SEGMENT` is on (the default), and never reads the `dc_traffic_weather` topic in
+  `config/topics.yaml`.
+- Production is unaffected today: you are the only listener. It matters once invites go out.
+- Proposal (not built): give it to the primary listener as today, and to any other listener only if
+  they picked `dc_traffic_weather`. Or primary-only, per §18.12. Either is a small story; say which,
+  and groom it onto the board, and the loop will build it.
+- Meanwhile EAR-61b's public wording does not say who gets the segment, so it stays true either way.
+
+### EAR-57b: two chart colour follow-ups, not urgent (2026-12-05)
+- To reach 3:1 on white, the publishing chart's "late" orange (`--serious`, now #d0642c) moved
+  closer in lightness to "missed" red (1.16:1 apart). Hue, titles, the legend and the table still
+  tell them apart. Should "late" become an amber (e.g. #b06f00), or get a pattern? Your call: it is a
+  design choice.
+- Hovering a bar sets opacity .75, which drops it to 2.74:1 in light mode while the pointer is on
+  it. A small follow-up could use an outline instead. Groom one if you want it.
+
+### EAR-59b follow-up: guard the job timeout branch like the error branch (2026-12-05, not urgent)
+
+EAR-59b's review: if writing the run row raises inside the timeout branch of `jobs._run_job`, the job
+stays `running` until the stale sweep (20 minutes) marks it failed. The error branch now has an
+outer try/except; the timeout branch could get the same. Groom as a small story if wanted.
+
+### EI-4 and the JSON API: 404 or 401 for a missing or bad bearer token? (2026-12-05, EAR-B26a)
+
+EI-4 says every private route answers 404 when its credential fails. My decision 0016 first chose
+401 for `/api/v1` (an app must tell "sign in again" from "gone", and every API route needs a token,
+so 401 hides nothing a 404 would). The EAR-B26a review flagged that as a change to an invariant,
+which is yours. **Built as EI-4 says:** a missing or bad bearer gets 404 `{"error": "not_found"}`.
+The app then treats any 404 on `/api/v1/me` as "signed out". Proposal: amend EI-4 to allow 401 with
+`WWW-Authenticate: Bearer` on `/api/v1` only. If you agree, it is a one-line change in
+`api_user`, plus the tests, the spec and a regenerated `docs/api/openapi.json`.
+
+### EAR-B26a follow-ups, not urgent (2026-12-05)
+
+From EAR-B26a's tester and reviewer. Groom any you want as small stories.
+- If two first Apple sign-ins for the same user arrive at the same moment, one can fail with a 500
+  on the unique `users.apple_sub` instead of signing in. Rare: it needs two devices signing in
+  within a few milliseconds.
+- `DELETE /api/v1/me` gives 403 `admin` to an active user with no listener (the web route behaves
+  the same way). No such user exists today.
+- When fetching Apple's keys fails, the cause is logged only at info level, and the app sees 401
+  `invalid_token`.
+- From EAR-B26c's review: `onboarding.py` imports the private `account._run`. Rename it to a
+  public `run_async` used by both modules. Cosmetic.
+- From EAR-B26c: the API takes OPML as JSON text, so an export that declares a non-UTF-8 encoding
+  would give garbled non-ASCII show names instead of an error. A file upload route would fix it.
+
+### The run stopped: no allowed way to wait for build capacity (2026-12-05)
+- **What happened:** the build governor refused to start the EAR-B27b implementer (machine at
+  capacity, 4 of 1 slots held). Rule 11 says to `sleep 300` and retry, but the harness blocks a
+  foreground `sleep 300`. Its only suggestion is a polling loop, which rule 13 forbids. So I
+  stopped rather than retry another way.
+- **State:** EAR-B26 is done (In Review) and EAR-B27a is committed (31cece1). EAR-B27b's spec
+  section and brief are written but uncommitted, and nothing is implemented. EAR-B27b, B28, B29
+  and B30 are `todo`.
+- **To resume:** start a run when the machine is quieter. To stop this happening again, either
+  let the harness allow the single `sleep 300`, or change rule 11 to name a wait the harness
+  allows.
+
 ## Blocked tasks
+
+- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28.
+  - Why it is blocked: two fix rounds are used up, and one bug in the tracker's handling of the gaps
+    between chapters is left (see "Needs Peter").
+  - Stash: `EAR-B28b blocked`, SHA `dc2a3bd4215630974abb1185c1677025de21810f`. It holds `ios/`,
+    `README.md`, `scripts/ios-test.sh` (extra arguments pass through to xcodebuild) and the B28
+    after-merge device checks.
+  - Brief: `work/tasks/EAR-B28b.md`. Reports: `work/reports/EAR-B28b-*.md`.
+  - Resume:
+    1. `git stash apply dc2a3bd`.
+    2. The implementer fixes the gaps following the spec, then the full `scripts/ios-test.sh` run.
+    3. The tester, then the reviewer.
+    4. Commit as `EAR-B28: ... (part 2 of 2)`.
+  - EAR-B29 depends only on B28a, so it goes ahead.
 
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
 - **Why:** checking Apple identity tokens against Apple's published keys needs `pyjwt[crypto]`. You approved that dependency, but it is not in `pyproject.toml` on `loop/public` or on `origin/main`, and the loop may not add dependencies.
 - **To unblock:** in `~/Repos/earbrief-loop` on `loop/public`, run `uv add 'pyjwt[crypto]'` and commit `pyproject.toml` and `uv.lock`. Then set EAR-B26 back to `todo` in `work/PLAN.md` and start a run.
 - **Also waiting on it (not started):** EAR-B27, EAR-B28 and EAR-B29 (a chain from B26), and EAR-B30 (needs B26). XcodeGen and xcodebuild are installed, so B27 has no other blocker.
 
+Answer (2026-12-04): Peter added `pyjwt[crypto]` in 886276a. EAR-B26 is back to `todo`.
+
 ### EAR-66: Admin view of listeners
 - Resolved 2026-12-03: Peter restored the test; EAR-66 done.
 
 ### EAR-61b: Public site, accurate trust and sources wording (split from EAR-61)
 - Blocked: split after EAR-61's fix rounds ran out (step 9). Nothing to stash; EAR-61 was committed with the untrue sentences removed. Needs Peter to confirm the split and groom it onto the board (see "Needs Peter").
+
+Answer (2026-12-04): split confirmed and groomed onto the board. Do not ground the local segment's numbers; describe it accurately instead (written by code from live NWS and DC road-closure data, not by a model). See PLAN.md, fourth run.
 
 ### Waiting on blocked work: the rest of Phase B and all of Phase C (2026-12-01)
 Not started; nothing stashed. Each depends, directly or through another task, on a blocked task:
@@ -311,6 +430,46 @@ Answer (2026-12-01): Peter will put a `pg_dump` in `var/snapshots/`. Until it is
 
 ## Answered
 
+### Answered 2026-12-05: the full suite no longer finishes inside the 10-minute cap
+
+**Peter chose (b):** a green CI run on the pushed commit stands in for the local full run. How the loop applies it for the rest of this run:
+- Implementers and testers run `scripts/test.sh` narrowed to the files their task touches and the tests that cover them, and quote that run's last line.
+- They do not try a full local run.
+- The orchestrator commits and pushes, then checks CI at the start of the next task. A red CI is a fix round under that task, as before.
+
+The original entry:
+
+
+EAR-B28a's code is complete. In the working tree, uncommitted:
+- migration 0031 and `src/earbrief/listen_events.py`;
+- `POST /api/v1/listen-events`, account deletion, `openapi.json` and the README;
+- `tests/test_listen_events.py`, and the tester's `tests/test_listen_events_probes.py`.
+
+Narrowed runs of the new, API and deletion tests pass (110 tests, `== all checks passed`). The
+tester judged every other done-when item proven.
+
+The full `scripts/test.sh` was tried five times, by the implementer and the tester. Each passed
+ruff, format and alembic, then hit the 600000 ms foreground cap at 25 to 47% of pytest's 2,273 tests,
+with no failure. The slow tests were existing, unchanged ones that shell out to ffmpeg
+(`tests/test_delivery_tick.py`, `tests/test_jobs.py`), at about one test a minute.
+
+Load is 4.1 to 5.1 on 8 cores, and about 4.5 with no test running. CI's `check` job takes 18 to 27
+minutes. Rule 12 needs a full-run last line, and rule 13 forbids background runs, so no task can pass
+until one of these changes:
+- A retry on Peter's "try again" (same day) also hit the cap, at 44% with no failures and load about 4.5. Retrying at this load will not help.
+- **(a)** Peter frees the machine and says "try now"; the next session reruns the tester on
+  EAR-B28a, then review and commit.
+- **(b)** Peter allows a green CI run on the pushed commit to stand in for the local full run.
+- **(c)** Peter approves `pytest-xdist` (a new dependency) or another way to shorten the suite.
+  Marking the ffmpeg tests as slow and skipping them locally would narrow a test, which is also
+  Peter's call.
+
+Two low findings from the tester go to review when the task resumes:
+- `ingest` called directly with a negative chapter index fails the CHECK constraint (the route
+  answers 422 first).
+- `openapi.json` shows the `episode_id` maximum as a float.
+
+
 ### Agent shell hygiene (for Peter, low priority)
 Agents keep leaving wait loops behind after they stop a test run. On 2026-12-03 and 12-04 I stopped
 twelve idle shells left this way: five that waited on `pgrep -f scripts/test.sh` (which matches its
@@ -321,3 +480,5 @@ implementer's notifications coming. Possible fix: a line in `.claude/agents/impl
 600000 ms timeout". That file is yours to change.
 
 - 2026-12-04, EAR-B32b fix round 2: the permission check refused the implementer's Monitor `until` wait loop on a test output file. It stopped as told. It was told to wait for the run's own notification instead. Nothing for Peter to do unless it keeps happening.
+
+Answer (2026-12-04): added as CLAUDE.md rule 13 (no wait loops; `scripts/test.sh` in the foreground with a 600000 ms timeout).

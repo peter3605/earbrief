@@ -98,3 +98,84 @@ Lighthouse mobile (performance, accessibility ≥ 90) on production is an after-
   200 KB.
 - The size and `preload` budget above.
 - `EXPECTED_STATUS` and `render-pages.py` gain `how_it_works`.
+
+## Trust and sources wording (EAR-61b)
+
+Added 2026-12-04. EAR-61 shipped with the untrue grounding sentences removed; this section says
+what replaces them. Peter (2026-12-04): grounding is claimed for the **news stories only**; the
+traffic and weather segment is described as written by code from live data, not grounded. The
+claims rule above applies to every sentence here, on every path: the main script call, its retry,
+backfill calls for replacement stories, the reframe call, the judge's rewrite, and a spent budget.
+
+Facts the wording rests on (orchestrator's reading of the code, 2026-12-04; the implementer
+re-checks each against the code and lists it in the claims table):
+- Every news story segment that airs has passed `script._ground` (`grounding.violations`: numbers,
+  names, attribution), whichever call wrote it. A segment that fails is dropped; a retry may rewrite
+  it once first. No path voices a news story that failed or skipped the check.
+- The model (`SCRIPT_MODEL`, the larger one) writes the news stories, the open and the sign-off. The
+  reframe call rewrites the open, the sign-off and transitions; its story text is grounded again and
+  a failing one keeps the version that passed.
+- The open is checked by code (`opening.check`: the date, each section coming, the hand-off) and
+  replaced by a fixed template when it fails; the model's sign-off then still airs. When a story is
+  dropped and the reframe cannot run, both the open and the sign-off are code's fixed ones. The
+  sign-off has no content check. Neither is grounded.
+- Section labels and the AI disclosure line are added by code (`script._write`).
+- The judge (`JUDGE_MODEL`, the smaller one) scores the draft; with a spent budget or a provider
+  error it gives no score and the episode still airs.
+- When a story is dropped and the reframe cannot run (spent budget, provider error, unusable reply),
+  `_reframe` airs code's fixed open and `FALLBACK_SIGNOFF`, whatever the model wrote (EAR-61b test
+  report, finding 1).
+- The grounding check compares a story's text with what the pipeline holds for its source items:
+  headline, a short summary (written by a small model at ingest) and the entity and outlet names.
+  No article body is fetched (EI-7). So the pages must not say "articles" or that the full reporting
+  is read (EAR-61b test report, finding 2).
+- The traffic and weather segment (`local.py`) is a fixed template filled with the National
+  Weather Service forecast (api.weather.gov) and DC's road-closure data (DC GIS), fetched that
+  morning. No model writes it; it is not grounded or judged; its figures are those sources' own.
+  If both fetches fail, the episode runs without it. On by default (`LOCAL_SEGMENT` unset).
+- Besides the allowlisted feeds, those two are the only content sources the worker fetches. Both
+  URLs are fixed in code.
+
+**`/`, "Why you can trust it".** Add one point (in this wording or one that says no more):
+"**Checked against its sources.** Every name and number in each news story is checked by code
+against the headlines, summaries and names gathered from that story's sources before it is voiced. A story that fails the check is dropped, never
+guessed." Do not mention the traffic and weather segment on `/`. The meta and OG description stay
+as they are.
+
+**`/how-it-works`.**
+- Stage "Only allowlisted sources": add that the worker also reads two fixed sources of live data,
+  the National Weather Service forecast and DC's road-closure map, for the traffic and weather
+  segment; both are fixed in code, not found at runtime. The diagram's `<desc>` names them beside
+  the allowlisted sources (a visible label in the SVG is optional).
+- Stage "Script, then check it" (replace its current one sentence): a larger model writes the news
+  stories, and usually the open and the sign-off; further calls may write replacement stories or
+  reword the open and sign-off when the line-up changes. Code checks every news story before it is voiced (each name
+  and number must appear in the headlines, summaries and names gathered from that story's sources,
+  and a story that must be attributed has to name
+  its outlet); a story that fails is dropped and is never voiced unchecked. Code checks that the open
+  gives the date and the sections coming, and uses a fixed opening of its own when the open fails that
+  check, and a fixed opening and sign-off when the line-up changes and the model cannot reword them
+  (an open that fails its check alone keeps the model's sign-off: `script._checked_open`). Section labels and
+  the line saying the episode is made by AI are added by code. A smaller model scores the draft on
+  voice, transitions and repetition when it can (no score on a spent budget or an error; the
+  episode still airs).
+- A new stage or a sentence in that stage, **Traffic and weather**: the segment is written by code,
+  not by a model, from a fixed template filled with that morning's National Weather Service forecast
+  and DC road-closure data; its figures are those sources' own, and if neither can be fetched the
+  episode runs without it. Do not say who gets the segment: DESIGN §18.4 and §18.12 disagree and the code gives it to every listener (Needs Peter, 2026-12-04).
+- Do not say the check reads "articles" or the full reporting.
+- Do not use "grounded", "one call", "every episode" or "every segment" about the script, and do not
+  say the open, the sign-off or the traffic and weather segment is checked against sources.
+
+**Tests** (in `tests/test_public_site_claims.py`, added to; no existing assertion changes):
+- `/` and `/how-it-works` each say the news stories' names and numbers are checked (scoped to news
+  stories), and neither page has an unscoped "every name and number" claim (the existing
+  assertions still pass).
+- `/how-it-works` describes the traffic and weather segment as written by code, names the National
+  Weather Service and DC's road-closure data, and its premise is checked: `local.py` makes no model
+  call (it imports no LLM client) and fetches the two URLs the page names.
+- Neither page says "grounded", "one model call" or "one call", and none says the open, sign-off or
+  traffic and weather segment is checked against sources.
+- The "Script, then check it" stage names both a model that writes and code that checks, and its
+  claim that a failing story is dropped is tied to code (e.g. a premise test that `script` drops a
+  segment `_ground` fails, reusing an existing fixture if one exists).

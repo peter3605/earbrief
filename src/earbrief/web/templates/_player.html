@@ -25,6 +25,25 @@
                 </form>
               {% endfor %}
             </div>
+            {% if chapter.why %}
+              <details class="why">
+                <summary>Sources and why</summary>
+                {% if chapter.why.reasons %}
+                  <ul>{% for reason in chapter.why.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if not chapter.why.recorded %}
+                  <p class="muted">The reasons weren't recorded for this episode.</p>
+                {% endif %}
+                <p>Backed by {{ chapter.why.independent_sources }} independent source{{ "" if chapter.why.independent_sources == 1 else "s" }}</p>
+                {% if chapter.why.outlets %}
+                  <ul>
+                    {% for outlet in chapter.why.outlets %}
+                      <li>{% if outlet.url %}<a href="{{ outlet.url }}" rel="noopener noreferrer">{{ outlet.name }}</a>{% else %}{{ outlet.name }}{% endif %}</li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+              </details>
+            {% endif %}
           {% endif %}
         </li>
       {% endfor %}

@@ -13,3 +13,8 @@ var/
 # The agent loop's settings stay in its own worktree (they point at the loop database and
 # deny merges); keep them off main so normal sessions are unaffected.
 .claude/settings.local.json
+
+# The iOS app (EAR-B27): the Xcode project is generated from ios/project.yml.
+ios/*.xcodeproj/
+ios/build/
+ios/Local.xcconfig

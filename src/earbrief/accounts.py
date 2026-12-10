@@ -14,10 +14,14 @@ import hmac
 import secrets
 import unicodedata
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, text
 
 from earbrief.listeners import check_name
+
+if TYPE_CHECKING:
+    from earbrief.apple import AppleIdentity
 
 LINK_TTL = dt.timedelta(minutes=15)
 SESSION_TTL = dt.timedelta(days=30)
@@ -102,6 +106,32 @@ def add_user(
     return row
 
 
+@dataclass(frozen=True)
+class AccountSummary:
+    email: str
+    status: str
+    apple_linked: bool
+    #: ``(name, started, time_zone)`` of the user's listener, or None for a user with none.
+    listener: tuple[str, bool, str] | None
+
+
+def account_summary(conn: Connection, user_id: int) -> AccountSummary | None:
+    """What ``GET /api/v1/me`` says about one user; None if the user does not exist."""
+    row = conn.execute(
+        text("""
+            SELECT u.email, u.status, u.apple_sub IS NOT NULL AS apple_linked,
+                   l.name, l.started_at IS NOT NULL AS started, l.time_zone
+            FROM users u LEFT JOIN listeners l ON l.id = u.listener_id
+            WHERE u.id = :u
+        """),
+        {"u": user_id},
+    ).one_or_none()
+    if row is None:
+        return None
+    listener = None if row.name is None else (row.name, row.started, row.time_zone)
+    return AccountSummary(row.email, row.status, row.apple_linked, listener)
+
+
 def find_user_id(conn: Connection, email: str) -> int | None:
     """The id of the user with this (normalized) email, for log lines that name the user."""
     return conn.execute(text("SELECT id FROM users WHERE email = :e"), {"e": email}).scalar()
@@ -159,15 +189,23 @@ def create_session(conn: Connection, user_id: int, *, kind: str = "web", now: dt
     return token
 
 
-def resolve_session(conn: Connection, token: str, *, now: dt.datetime) -> SessionUser | None:
+def resolve_session(
+    conn: Connection, token: str, *, kind: str | None = None, now: dt.datetime
+) -> SessionUser | None:
+    """The user a session token belongs to, renewing it on use.
+
+    With ``kind`` given, a session of the other kind resolves to None: a web cookie is not a
+    bearer token and the reverse (decision 0016).
+    """
     wanted = _hash(token)
     row = conn.execute(
         text(f"""
             SELECT s.token_hash, s.last_seen_at, u.id, u.email, u.status, u.listener_id, u.is_admin
             FROM sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = :h AND s.expires_at > :now AND {_CAN_SIGN_IN}
+              AND (CAST(:kind AS text) IS NULL OR s.kind = :kind)
         """),
-        {"h": wanted, "now": now, "ttl": INVITE_TTL},
+        {"h": wanted, "now": now, "ttl": INVITE_TTL, "kind": kind},
     ).one_or_none()
     if row is None or not _same(row.token_hash, wanted):
         return None
@@ -184,6 +222,71 @@ def resolve_session(conn: Connection, token: str, *, now: dt.datetime) -> Sessio
 
 def end_session(conn: Connection, token: str) -> None:
     conn.execute(text("DELETE FROM sessions WHERE token_hash = :h"), {"h": _hash(token)})
+
+
+class NotInvited(Exception):  # noqa: N818
+    """An Apple identity matches no account that may sign in."""
+
+
+class AppleConflict(Exception):  # noqa: N818
+    """An Apple identity and an account already point at different partners."""
+
+
+def apple_signin(conn: Connection, identity: AppleIdentity, *, now: dt.datetime) -> int:
+    """The id of the user an Apple identity signs in as (docs/specs/api.md, decision 0016).
+
+    Apple never creates an account: a linked ``sub``, or a verified non-relay email that matches an
+    invited or active user, and nothing else. A failed attempt writes nothing. An invite that has
+    lapsed does not count, as on the web.
+    """
+    row = conn.execute(
+        text(f"SELECT u.id, u.status FROM users u WHERE u.apple_sub = :sub AND {_CAN_SIGN_IN}"),
+        {"sub": identity.sub, "now": now, "ttl": INVITE_TTL},
+    ).one_or_none()
+    if row is None and identity.email and identity.email_verified and not identity.private_relay:
+        row = conn.execute(
+            text(f"""
+                SELECT u.id, u.status, u.apple_sub FROM users u
+                WHERE u.email = :e AND {_CAN_SIGN_IN} FOR UPDATE
+            """),
+            {"e": identity.email, "now": now, "ttl": INVITE_TTL},
+        ).one_or_none()
+        if row is not None:
+            if row.apple_sub is not None and row.apple_sub != identity.sub:
+                raise AppleConflict
+            # Held by a user who cannot sign in (a lapsed invite): not ours to take over.
+            if conn.execute(
+                text("SELECT 1 FROM users WHERE apple_sub = :sub"), {"sub": identity.sub}
+            ).scalar():
+                raise NotInvited
+            conn.execute(
+                text("UPDATE users SET apple_sub = :sub WHERE id = :u"),
+                {"sub": identity.sub, "u": row.id},
+            )
+    if row is None:
+        raise NotInvited
+    if row.status == "invited":
+        activate(conn, row.id, now=now)
+    return row.id
+
+
+def link_apple(conn: Connection, user_id: int, identity: AppleIdentity) -> None:
+    """Tie an Apple identity to a signed-in user. The identity's email is not stored."""
+    holder = conn.execute(
+        text("SELECT id FROM users WHERE apple_sub = :sub"), {"sub": identity.sub}
+    ).scalar()
+    if holder is not None:
+        if holder != user_id:
+            raise AppleConflict
+        return
+    current = conn.execute(
+        text("SELECT apple_sub FROM users WHERE id = :u FOR UPDATE"), {"u": user_id}
+    ).scalar()
+    if current is not None:
+        raise AppleConflict
+    conn.execute(
+        text("UPDATE users SET apple_sub = :sub WHERE id = :u"), {"sub": identity.sub, "u": user_id}
+    )
 
 
 def allow(

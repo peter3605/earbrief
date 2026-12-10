@@ -415,7 +415,7 @@ async def _run_job(
             )
     except (JobTimeout, TimeoutError):
         conn.rollback()
-        _account_for_timeout(
+        _account_for_failed_run(
             engine,
             morning,
             config=config,
@@ -425,12 +425,29 @@ async def _run_job(
             earlier=earlier,
             tokens=tokens.used,
             characters=chars.used,
+            outcome="timeout",
         )
         _finish(engine, job_id, "failed", "timeout")
         print(f"jobs: job {job_id} timed out; nothing published", file=sys.stderr)
         return 0
     except Exception as exc:  # a bug in the run: the job fails, and so does the runner
         conn.rollback()
+        # The stage in flight was paid for too (EI-9, spec step 11); best effort, as for a timeout.
+        try:
+            _account_for_failed_run(
+                engine,
+                morning,
+                config=config,
+                listener=listener,
+                day=day,
+                started_at=started_at,
+                earlier=earlier,
+                tokens=tokens.used,
+                characters=chars.used,
+                outcome="error",
+            )
+        except Exception as acc:  # the job must still be settled and the runner still exit 1
+            log.warning("job spend not recorded: %s", type(acc).__name__)
         _finish(engine, job_id, "failed", "error")
         log.error("job %d failed unexpectedly: %s", job_id, type(exc).__name__)
         return 1
@@ -450,7 +467,7 @@ def _earlier_spend(conn: Connection, listener_id: int, day: dt.date) -> tuple[in
     return (int(row[0]), int(row[1])) if row is not None else (0, 0)
 
 
-def _account_for_timeout(
+def _account_for_failed_run(
     engine: Engine,
     morning: Any,
     *,
@@ -461,8 +478,9 @@ def _account_for_timeout(
     earlier: tuple[int, int],
     tokens: int,
     characters: int,
+    outcome: str,
 ) -> None:
-    """After a timeout rolled the stage in flight back, make the spend and the run row whole.
+    """After a timeout or an error rolled the stage in flight back, make the spend whole.
 
     The rollback took that stage's ``daily_spend`` write with it, but the provider was paid. The
     row is set to what it held before the job plus the whole run's usage, so nothing is lost and
@@ -495,7 +513,7 @@ def _account_for_timeout(
             started_at=started_at,
             finished_at=dt.datetime.now(dt.UTC),
             started_from=None,
-            outcome="timeout",
+            outcome=outcome,
             stage_ms={},
             tokens=tokens,
             tts_characters=characters,

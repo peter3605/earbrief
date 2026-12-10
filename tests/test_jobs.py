@@ -16,6 +16,7 @@ import datetime as dt
 import importlib.util
 import logging
 import shutil
+from collections.abc import Callable
 from html import escape
 from pathlib import Path
 
@@ -1079,6 +1080,93 @@ async def test_a_timeout_after_committed_stages_counts_the_runs_whole_usage_once
     assert [tuple(r) for r in rows] == [("timeout", *used)]
 
 
+ERROR_MARKER = "marker-secret-message-ear59b"
+
+
+def failing_clock(at: int) -> Callable[[], float]:
+    """A clock that raises RuntimeError at checkpoint ``at`` (the first call is the job's start)."""
+    calls = iter(range(10_000))
+
+    def clock() -> float:
+        if next(calls) >= at:
+            raise RuntimeError(ERROR_MARKER)
+        return 0.0
+
+    return clock
+
+
+@pytest.mark.parametrize("at", [1, 2], ids=["script", "tts"])
+async def test_an_unexpected_error_counts_the_runs_whole_usage_once(
+    engine: Engine,
+    committed: None,
+    config: PipelineConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    at: int,
+) -> None:
+    await morning_with_stories(engine, config, monkeypatch)
+
+    def uncache() -> None:
+        shutil.rmtree(config.tts.audio_dir / "cache", ignore_errors=True)
+
+    ref, _ = start_listener(engine, "ref")
+    uncache()
+    assert await run_next(engine, config) == 0
+    whole = spend_of(engine, ref)
+    assert whole[0] > 0 and whole[1] > 0
+
+    listener, token = start_listener(engine, "late")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters) "
+                "VALUES (:l, :d, 7, 3)"
+            ),
+            {"l": listener, "d": DAY},
+        )
+    runs = len(run_rows(engine))
+    uncache()
+    capsys.readouterr()
+
+    with caplog.at_level(logging.DEBUG):
+        assert await run_next(engine, config, deadline_s=900.0, monotonic=failing_clock(at)) == 1
+
+    assert job_row(engine, listener) == ("failed", "error", DAY)
+    used = (whole[0], whole[1] if at >= 2 else 0)
+    assert spend_of(engine, listener) == (7 + used[0], 3 + used[1])
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT outcome, tokens, tts_characters FROM pipeline_runs WHERE listener_id = :l"
+            ),
+            {"l": listener},
+        ).all()
+    assert len(run_rows(engine)) == runs + 1
+    assert [tuple(r) for r in rows] == [("error", *used)]
+    out = capsys.readouterr()
+    everything = out.out + out.err + caplog.text
+    assert ERROR_MARKER not in everything
+    assert token not in everything
+
+
+async def test_an_unexpected_error_still_fails_the_job_when_the_accounting_fails(
+    engine: Engine,
+    committed: None,
+    config: PipelineConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await morning_with_stories(engine, config, monkeypatch)
+    listener, _ = start_listener(engine, "late")
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OSError("database gone")
+
+    monkeypatch.setattr(jobs, "_account_for_failed_run", broken)
+    assert await run_next(engine, config, deadline_s=900.0, monotonic=failing_clock(1)) == 1
+    assert job_row(engine, listener) == ("failed", "error", DAY)
+
+
 async def test_a_real_accounts_job_names_it_only_by_its_listener_label_everywhere(
     engine: Engine,
     committed: None,
@@ -1127,3 +1215,159 @@ async def test_a_real_accounts_job_names_it_only_by_its_listener_label_everywher
     assert f"listener-{listener}" in everything
     for secret in (token, email, "@", "/feed.xml", "real.person"):
         assert secret not in everything, secret
+
+
+# EAR-59b, tester's additions.
+
+
+class RaisingTTS(FakeTTSClient):
+    """Synthesizes normally, then raises a RuntimeError (with secrets in its message) on call
+    ``on``. ``charged`` is what the run's budget was charged for the calls that returned."""
+
+    def __init__(self, on: int, message: str) -> None:
+        super().__init__()
+        self.on = on
+        self.message = message
+        self.calls = 0
+        self.charged = 0
+
+    async def synthesize(self, request: SpeechRequest) -> Speech:
+        self.calls += 1
+        if self.calls >= self.on:
+            raise RuntimeError(self.message)
+        speech = await super().synthesize(request)
+        self.charged += speech.characters or len(request.text)
+        return speech
+
+
+async def test_an_error_inside_the_tts_stage_counts_what_was_spent_and_leaks_nothing(
+    engine: Engine,
+    committed: None,
+    config: PipelineConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bug part way through TTS (some segments paid for, the stage not finished), for a real
+    account: the paid characters and the committed script's tokens land in daily_spend once, and
+    no message, email or feed token reaches the output or the log (EI-8, EI-9)."""
+    await morning_with_stories(engine, config, monkeypatch)
+
+    def uncache() -> None:
+        shutil.rmtree(config.tts.audio_dir / "cache", ignore_errors=True)
+
+    ref, _ = start_listener(engine, "ref")
+    uncache()
+    assert await run_next(engine, config) == 0
+    whole = spend_of(engine, ref)
+
+    email = "real.person@example.test"
+    with engine.begin() as tx:
+        user = accounts.add_user(tx, email, status="invited", now=T0)
+        listener = accounts.activate(tx, user, now=T0)
+        assert listener is not None
+        tx.execute(
+            text("UPDATE listeners SET started_at = :n WHERE id = :l"), {"n": NOW, "l": listener}
+        )
+        token = feed_tokens.rotate(tx, None, NOW, listener_id=listener).token
+        jobs.enqueue_first_episode(tx, listener, now=NOW)
+        tx.execute(
+            text(
+                "INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters) "
+                "VALUES (:l, :d, 7, 3)"
+            ),
+            {"l": listener, "d": DAY},
+        )
+    tts = RaisingTTS(on=3, message=f"{ERROR_MARKER} {email} {token}")
+    runs = len(run_rows(engine))
+    uncache()
+    capsys.readouterr()
+    try:
+        with caplog.at_level(logging.DEBUG):
+            assert await run_next(engine, config, tts=tts, deadline_s=900.0) == 1
+        assert job_row(engine, listener) == ("failed", "error", DAY)
+        assert 0 < tts.charged < whole[1]
+        assert spend_of(engine, listener) == (7 + whole[0], 3 + tts.charged)
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT outcome, tokens, tts_characters FROM pipeline_runs "
+                    "WHERE listener_id = :l"
+                ),
+                {"l": listener},
+            ).all()
+        assert len(run_rows(engine)) == runs + 1
+        assert [tuple(r) for r in rows] == [("error", whole[0], tts.charged)]
+        assert episode_rows(engine).get(listener, ("none",))[0] != "published"
+    finally:  # the committed fixture's wipe does not know the users table
+        with engine.begin() as tx:
+            tx.execute(text("DELETE FROM users WHERE email = :e"), {"e": email})
+    seen = capsys.readouterr()
+    everything = seen.out + seen.err + caplog.text
+    for secret in (ERROR_MARKER, token, email, "real.person"):
+        assert secret not in everything, secret
+
+
+async def test_an_error_at_the_publish_checkpoint_counts_the_whole_run(
+    engine: Engine, committed: None, config: PipelineConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await morning_with_stories(engine, config, monkeypatch)
+
+    def uncache() -> None:
+        shutil.rmtree(config.tts.audio_dir / "cache", ignore_errors=True)
+
+    ref, _ = start_listener(engine, "ref")
+    uncache()
+    assert await run_next(engine, config) == 0
+    whole = spend_of(engine, ref)
+    listener, _ = start_listener(engine, "late")
+    uncache()
+    assert await run_next(engine, config, deadline_s=900.0, monotonic=failing_clock(3)) == 1
+    assert job_row(engine, listener) == ("failed", "error", DAY)
+    assert spend_of(engine, listener) == whole
+    assert episode_rows(engine).get(listener, ("none",))[0] != "published"
+
+
+async def test_a_raise_inside_the_real_accounting_helper_still_settles_the_job(
+    engine: Engine,
+    committed: None,
+    config: PipelineConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The helper itself runs and raises part way (its run-row step), not a stub of it."""
+    await morning_with_stories(engine, config, monkeypatch)
+    listener, token = start_listener(engine, "late")
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OSError(ERROR_MARKER)
+
+    monkeypatch.setattr(jobs.runs, "RunRecord", broken)
+    capsys.readouterr()
+    with caplog.at_level(logging.DEBUG):
+        assert await run_next(engine, config, deadline_s=900.0, monotonic=failing_clock(1)) == 1
+    assert job_row(engine, listener) == ("failed", "error", DAY)
+    seen = capsys.readouterr()
+    everything = seen.out + seen.err + caplog.text
+    assert ERROR_MARKER not in everything and token not in everything
+    assert "job spend not recorded: OSError" in caplog.text
+
+
+async def test_a_job_with_no_error_writes_no_error_row(
+    engine: Engine, committed: None, config: PipelineConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EI-11: a job that does not fail is accounted exactly once, by the run itself."""
+    await morning_with_stories(engine, config, monkeypatch)
+    listener, _ = start_listener(engine, "late")
+    assert await run_next(engine, config, deadline_s=900.0) == 0
+    assert job_row(engine, listener)[0] == "published"
+    with engine.connect() as conn:
+        outcomes = (
+            conn.execute(
+                text("SELECT outcome FROM pipeline_runs WHERE listener_id = :l"), {"l": listener}
+            )
+            .scalars()
+            .all()
+        )
+    assert len(outcomes) == 1 and outcomes[0] not in ("error", "timeout")

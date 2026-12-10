@@ -12,21 +12,30 @@ table yet. Beta and ``local`` topics are never offered.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import quote
 
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, preferences
+from earbrief import feed_tokens, jobs, listeners, opml, preferences
 from earbrief import profile as profiles
+from earbrief.account import _run
+from earbrief.llm import LLMClient, TokenBudget
+
+log = logging.getLogger(__name__)
+
+#: Tokens one setup answer may spend: one parse and one embeddings call.
+SETUP_TOKEN_CAP = 40_000
 
 #: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
 REGION_NAMES = {"dc": "Washington, DC"}
 
 
 class OnboardingError(ValueError):
-    """``args[0]`` is a short code: ``no-topics``."""
+    """``args[0]`` is a short code: ``no-topics``, and from ``submit_about`` ``time-zone`` or
+    ``opml`` too."""
 
 
 @dataclass(frozen=True)
@@ -201,6 +210,89 @@ def complete(
         parsed, seed = result
         profiles.apply_setup(conn, text_raw, parsed, seed, listener_id=listener_id)
     return finish(conn, listener_id, now=now)
+
+
+async def interpret_setup(
+    client: LLMClient | None,
+    text_raw: str,
+    known_topics: list[str],
+    arm_topics: list[str],
+    *,
+    parse_model: str,
+    embed_model: str,
+    shows: list[str],
+) -> tuple[preferences.Parsed, profiles.Seed | None] | None:
+    """The parsed setup answer and its seed, or None when it could not be parsed.
+
+    None for no client or any model error; the log line never holds the text (EI-8).
+    """
+    if client is None:
+        return None
+    try:
+        return await profiles.interpret_setup(
+            client,
+            text_raw,
+            known_topics=known_topics,
+            arm_topics=arm_topics,
+            parse_model=parse_model,
+            embed_model=embed_model,
+            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+            shows=shows,
+        )
+    except Exception:
+        log.exception("setup: parse failed")
+        return None
+
+
+def submit_about(
+    conn: Connection,
+    listener_id: int,
+    *,
+    want: str,
+    dont_want: str,
+    opml_data: bytes | None,
+    time_zone: str,
+    llm: LLMClient | None,
+    parse_model: str,
+    embed_model: str,
+    first_episode_jobs: bool,
+    now: dt.datetime,
+) -> str:
+    """Step 2: what the listener wants, an optional OPML export and a zone. Returns the raw feed
+    token, shown once.
+
+    Raises ``OnboardingError`` (``time-zone``, ``opml``, ``no-topics``) before anything is
+    written. The started check and the rate limit belong to the caller, before this runs
+    (docs/specs/api.md, B26c). A model failure never stops onboarding (EI-11).
+    """
+    if not listeners.valid_time_zone(time_zone):
+        raise OnboardingError("time-zone")
+    shows: list[str] = []
+    if opml_data:
+        try:
+            shows = opml.statements(opml.parse(opml_data))
+        except opml.OPMLError as exc:
+            log.info("onboarding: OPML upload refused: %s", exc)
+            raise OnboardingError("opml") from None
+    chosen = chosen_topics(conn, listener_id)
+    if not chosen:
+        raise OnboardingError("no-topics")
+    text_raw = seed_text(chosen, want, dont_want)
+    result = _run(
+        interpret_setup,
+        llm,
+        text_raw,
+        preferences.known_topics(conn),
+        profiles.arm_topics(conn, listener_id=listener_id),
+        parse_model=parse_model,
+        embed_model=embed_model,
+        shows=shows,
+    )
+    listeners.set_time_zone(conn, listener_id, time_zone)
+    token = complete(conn, listener_id, text_raw, result, now=now)
+    if first_episode_jobs:
+        jobs.enqueue_first_episode(conn, listener_id, now=now)
+    return token
 
 
 def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:

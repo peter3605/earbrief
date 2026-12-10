@@ -153,6 +153,42 @@ _RECENT_RUNS = text("""
 """)
 
 
+#: Per (listener, story segment) with a start in the window: whether the latest complete or skip
+#: is a complete. Positions number a story as ``_STORY_SEGMENTS`` does. Every listener's events,
+#: admin-only (EAR-B29, decision 0019). Thumbs play no part: this is what the player saw.
+_APP_LISTENING = text("""
+    WITH numbered AS (
+      SELECT s.id AS segment_id,
+             row_number() OVER (PARTITION BY s.episode_id ORDER BY s.position) AS n
+      FROM segments s
+      WHERE s.kind = 'story'
+    ),
+    events AS (
+      SELECT v.listener_id, v.segment_id, v.kind, v.occurred_at, v.id
+      FROM app_listen_events v
+      WHERE v.segment_id IS NOT NULL
+        AND v.occurred_at >= :start AND v.occurred_at < CAST(:end AS date) + 1
+    ),
+    started AS (
+      SELECT DISTINCT listener_id, segment_id FROM events WHERE kind = 'start'
+    ),
+    verdict AS (
+      SELECT DISTINCT ON (listener_id, segment_id) listener_id, segment_id, kind
+      FROM events WHERE kind IN ('complete', 'skip')
+      ORDER BY listener_id, segment_id, occurred_at DESC, id DESC
+    )
+    SELECT numbered.n AS position,
+           count(*) AS started,
+           count(*) FILTER (WHERE verdict.kind = 'complete') AS completed,
+           count(*) FILTER (WHERE verdict.kind = 'skip') AS skipped
+    FROM started
+    JOIN numbered ON numbered.segment_id = started.segment_id
+    LEFT JOIN verdict ON verdict.listener_id = started.listener_id
+                     AND verdict.segment_id = started.segment_id
+    GROUP BY numbered.n ORDER BY numbered.n
+""")
+
+
 def window(today: dt.date, days: int = WINDOW_DAYS) -> list[dt.date]:
     """The window's days, oldest first, ending on ``today``."""
     return [today - dt.timedelta(days=n) for n in range(days - 1, -1, -1)]
@@ -178,6 +214,23 @@ class Thumbs:
     @property
     def up_share(self) -> float | None:
         return share(self.up, self.rated)
+
+
+@dataclass(frozen=True)
+class AppListening:
+    """The app player's outcomes for story chapters that were started, at one position."""
+
+    started: int = 0
+    completed: int = 0
+    skipped: int = 0
+
+    @property
+    def completion_rate(self) -> float | None:
+        return share(self.completed, self.started)
+
+    @property
+    def skip_rate(self) -> float | None:
+        return share(self.skipped, self.started)
 
 
 @dataclass(frozen=True)
@@ -218,6 +271,17 @@ class Metrics:
     baseline: Thumbs = Thumbs()
     arms: list[dict] = field(default_factory=list)
     runs: list[dict] = field(default_factory=list)
+    #: Story position -> the app player's outcomes there, over every listener.
+    app_listening: dict[int, AppListening] = field(default_factory=dict)
+
+    @property
+    def app_total(self) -> AppListening:
+        rows = self.app_listening.values()
+        return AppListening(
+            sum(r.started for r in rows),
+            sum(r.completed for r in rows),
+            sum(r.skipped for r in rows),
+        )
 
     @property
     def published(self) -> list[Day]:
@@ -314,6 +378,10 @@ def collect(conn: Connection, today: dt.date) -> Metrics:
         baseline=slots.get(False, Thumbs()),
         arms=profile.arms(conn),
         runs=[dict(r) for r in conn.execute(_RECENT_RUNS, {"limit": RECENT_RUNS}).mappings()],
+        app_listening={
+            row["position"]: AppListening(row["started"], row["completed"], row["skipped"])
+            for row in conn.execute(_APP_LISTENING, span).mappings()
+        },
     )
 
 

@@ -591,6 +591,16 @@ uv run pytest tests/test_script.py
   its rows, so it writes the same ones; the write is under a savepoint, so a
   failure is logged and the episode still commits. Every query is scoped by
   listener. Contract: `docs/specs/candidate-log.md`.
+  **The terms (EAR-B30a).** `picked` and `exploration` rows also carry, in `detail`,
+  `terms` (each weighted ranking term: `similarity`, `importance`, `recency`, `trust`,
+  `corroboration`, `follow_up`), `rules` (what the listener's rules added to or took
+  from the score) and `sources` (the independent sources their ranking saw), rounded to
+  four places. `rank.score` and `rank.score_terms` share one code path, so
+  `score == sum(terms) + rules`, and scores and picks are unchanged. Other outcomes'
+  `detail` is as before; a rerun rewrites the rows; building `detail` is inside the same
+  best-effort guard. Nothing is back-filled: older episodes have no terms. The "Sources
+  and why" view reads them (`src/earbrief/why.py`, `docs/specs/segment-why.md`).
+  `uv run pytest tests/test_rank.py tests/test_candidates.py`
 
   ```sh
   uv run python -m earbrief.admin why --date 2026-11-08 [--listener NAME] [--grep TEXT]
@@ -924,10 +934,23 @@ uv run pytest tests/test_web.py
   and opens only that listener's episodes, and the two pages link to each
   other. Audio played here is logged like any other `/audio` request; the
   player sends no play or skip events of its own.
-  `uv run pytest tests/test_player.py`
+  Each story chapter also has a "Sources and why" `<details>` (no script), shared with
+  `/account`: the main reasons it was chosen in plain words, "Backed by N independent
+  sources", and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
+  URL that is not http or https is plain text). Outlets are the story's items this
+  listener can see, so another listener's private newsletter never shows (EI-4); an
+  episode made before the reasons were recorded says so. No raw scores are shown, and
+  no URL or reason is logged. `uv run pytest tests/test_why.py tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
-  learns from thumbs, not from completes and skips, because podcast apps
-  download the whole episode up front. The daily run runs it first, after
+  learns from thumbs and, for listeners who use the app, the app player's
+  events (never from podcast-app downloads, which fetch the whole episode up
+  front). Per story segment `earbrief.signals` gives one signal: a thumb if
+  there is one, else the latest `complete` (up) or `skip` (down) in
+  `app_listen_events`; `start` and `stop` give nothing. Replay cutoffs filter
+  events by `received_at`. With no events it is the thumbs-only update. The
+  same signals feed the bandit and `follow_up_bonus` (a parent that was up,
+  or completed with no thumb, earns it; a thumbs-down blocks it), and the log
+  line gains a `from app` count. The daily run runs it first, after
   sessionize, best-effort: if it fails, the run goes on with yesterday's
   profile. Over story segments rated in the last 60 days, each weighted by a
   21-day half-life on when it was rated, it sets:
@@ -947,9 +970,9 @@ uv run pytest tests/test_web.py
     `topic_weights` (at its posterior mean if the thumbs gave it no weight)
     and is never explored again.
 
-  An unrated segment counts for nothing. The seed vector and the typed rules
+  A segment with no signal counts for nothing. The seed vector and the typed rules
   are never touched, and re-running it writes the same profile.
-  `uv run pytest tests/test_profile.py`
+  `uv run pytest tests/test_signals.py tests/test_profile.py`
 - **Exploration** (`earbrief.bandit`). Once setup has run, the script stage
   orders the arms by one Thompson draw each (seeded by the episode date, so a
   re-run draws the same) and swaps its lowest-ranked stories for the best
@@ -1068,7 +1091,8 @@ uv run pytest tests/test_web.py
     Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
     topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
     words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
-    bad OPML is a 400 with the text kept) and the subscribe page. The typed text is seeded through
+    bad OPML is a 400 with the text kept; the step is `onboarding.submit_about`, shared with the
+    JSON API) and the subscribe page. The typed text is seeded through
     the same parse and embed path as `/setup`, for the user's own listener; a model failure never
     blocks. Finishing starts the listener and issues its feed token. The feed link is shown
     once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
@@ -1149,6 +1173,129 @@ uv run pytest tests/test_web.py
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | *(none: sign-in off)* | SES SMTP credentials. SSM `/earbrief/SMTP_USERNAME` and `/earbrief/SMTP_PASSWORD` |
 | `MAIL_FROM` | *(none: sign-in off)* | The From address, an SES-verified identity. Not secret |
 | `EMAIL_IN_SOURCE` | `Forwarded newsletters` | The enabled `email` source forwarded newsletters are stored under |
+| `APPLE_BUNDLE_ID` | *(unset: Sign in with Apple off)* | Web service. The `aud` Apple identity tokens must carry, the iOS app's bundle id. Unset: `/api/v1/session/apple` and `/api/v1/me/apple` answer 404 and everything else works. Not secret; deliberately not in `box/docker-compose.box.yml` until the app exists |
+
+### The JSON API (EAR-B26)
+
+The iOS app talks to `/api/v1` (`src/earbrief/web/api.py`; `docs/specs/api.md`, decision 0016). It
+is built in three parts: signing in, `me` and account deletion (B26a); topics, rules, episodes,
+ratings and the feed link (B26b); onboarding (B26c). All use the same router and auth.
+
+- **Auth is `Authorization: Bearer <token>` and nothing else.** The token comes from
+  `POST /api/v1/session` (an emailed link's token) or `POST /api/v1/session/apple`. It is a session
+  of kind `api`: 30 days, renewed on use, stored only as a hash. Cookies are never read under
+  `/api/v1`, so there is no CSRF to guard, and an `api` token sent as the web cookie opens no page
+  (and a `web` cookie is no bearer token).
+- **A missing, malformed, unknown or expired token, a `web` cookie used as a bearer token, and a
+  user who is not active all answer 404** `{"error": "not_found"}` with no `WWW-Authenticate`
+  header, as every private web route does (EI-4). 401 is only for a bad identity token
+  (`invalid_token`) or link token (`invalid_link`) on the sign-in routes. With sign-in off (the
+  web's switch), the whole API is 404.
+- **Routes so far.** Errors are `{"error": "<code>"}`.
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `POST /signin-link` `{email}` | 202 `{}` always; mails the same link as `/signin`, same limits | 429 |
+  | `POST /session` `{link_token}` | 201 `{token, expires_at}`; an invited user is activated | 401 `invalid_link`, 429 |
+  | `POST /session/apple` `{identity_token, nonce}` | 201 `{token, expires_at}` | 404 (Apple off), 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 |
+  | `DELETE /session` | 204, ends this token | 404 |
+  | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone} or null}` | 404 |
+  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off or a bad bearer), 401 `invalid_token`, 409 `apple_conflict` |
+  | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
+
+  **Listener routes (B26b).** Each needs a bearer and the user's listener (none: 404), and works
+  whether or not onboarding is finished. Each calls the function the web page calls, so a page and
+  the app cannot disagree: `onboarding`, `account` and the new `src/earbrief/episodes.py` (the list,
+  an episode's chapters with each story's thumb and lead source, and rating, moved out of
+  `app.py`).
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `GET /topics` | `{topics: [{key, name, description, region, region_name, chosen}]}` in catalog order | 404 |
+  | `PUT /topics` `{keys}` | 200 `{keys}`; unknown keys are dropped | 404, 422 `no_topics` |
+  | `GET /rules` | `{groups: [{id, text, created_at, from_signup, rules: [{index, text, active}]}]}`, newest first | 404 |
+  | `POST /rules` `{text}` | 201 `{status, preference_id, rule_count}`; one model call | 404, 422 `empty` / `too_long`, 429 (5 an hour per user, checked before the call) |
+  | `PATCH /rules/{preference_id}/{index}` `{active}` | 204 | 404 (not this listener's, or not digits) |
+  | `GET /episodes` | `{episodes: [{id, date, title, duration_s}]}`, newest first, at most 50 | 404 |
+  | `GET /episodes/{id}` | the episode with `audio_url`, `chapters_url` and `segments` (`segment_id`, `title`, `start_s`, `end_s`, `rating`, `source: {title, url}`, `why: {outlets: [{name, url or null}], independent_sources, exploration, reasons: [text], recorded}`; `segment_id`, `rating`, `source` and `why` are null for the open and sign-off) | 404 (missing, unpublished, no audio, another listener's, or not digits) |
+  | `PUT /episodes/{id}/segments/{segment_id}/rating` `{rating: 1 or -1}` | 200 `{segment_id, rating}`; the latest press wins | 404, 422 |
+  | `POST /me/feed-link` | 201 `{feed_url}`, shown once and never logged; the old link keeps its grace period | 404 (feed off or no listener) |
+
+  `audio_url` and `chapters_url` are signed (`?s=`) when `MEDIA_SIGNING_KEY` is set, and absolute
+  when `PUBLIC_BASE_URL` is set. With it unset they are the relative path (starting `/`) and the
+  route still answers, so a missing setting breaks nothing (EI-11); the app resolves a relative URL
+  against its API base. Another listener's episode, segment or rule is 404, as one that does not
+  exist (EI-4).
+
+  **Onboarding routes (B26c).** Both call the service the web page calls
+  (`onboarding.submit_about`, `onboarding.interpret_setup`), so the page and the app cannot disagree.
+  The chosen topics come first (`PUT /topics`).
+
+  | Route | Reply | Errors |
+  |---|---|---|
+  | `POST /onboarding/about` `{want, dont_want, opml, time_zone}` | 201 `{feed_url}`, `no-store`; `feed_url` is null when the feed is off, and the listener still starts. `want` and `dont_want` are at most 2000 characters, `opml` is the export's text (at most 1 MB), a null `time_zone` is `America/New_York` | 404, 409 `already_started` / `topics_needed`, 422 `time_zone` / `opml` / a field over its limit, 429 (5 an hour per user, checked after the zone and before any model call) |
+  | `GET /onboarding/first-episode` | 200 `{state, message}`, `no-store`, the bearer's own job only | 404 |
+
+  A bad zone costs no try; a bad OPML does, as on the web. A model failure never blocks: the text
+  is kept with no rules. With `FIRST_EPISODE_JOBS=1` one job is queued; two racing submits write
+  one setup row and one job and both get 201 (the second gets a fresh token). Neither the typed
+  text nor the OPML is logged. `uv run pytest tests/test_api_onboarding.py`.
+
+  **Listening events (B28a; `docs/specs/listen-events.md`, decision 0018).**
+  `POST /listen-events` `{events: [{id, episode_id, chapter, kind, position_ms, occurred_at}]}`
+  (1 to 100; `kind` is `start`, `complete`, `skip` or `stop`; `chapter` is the index in the
+  episode's `segments`; `occurred_at` carries an offset; integers are strict) answers 200
+  `{accepted, duplicates, rejected}`, 404, 422, or 429 (60 batches an hour per user, checked first).
+  Events go to `app_listen_events` (migration 0031), de-duplicated per listener by `id`. The server
+  sets `segment_id` from the chapter index and refuses, one by one, an episode that is not the
+  listener's published one (the same answer as a missing one, EI-4), a chapter out of range, and an
+  `occurred_at` over 5 minutes ahead or 30 days old. No device data is stored and the one log line
+  per call holds counts and the listener id. The profile update, the bandit and `follow_up_bonus`
+  read it (EAR-B29), and `/admin/metrics` shows an "App listening (last 30 days)" table: per
+  story position, chapters started and the share completed and skipped (latest complete or skip,
+  every listener, thumbs ignored; a sentence instead when there are none). Account deletion removes
+  the rows. `uv run pytest tests/test_listen_events.py`.
+
+  The emailed link is the web's (`/signin/confirm?t=...`); the app takes its `t` and posts it to
+  `/api/v1/session`. Opening it in the app needs universal links, which is Peter's signing work
+  (`docs/checklists/after-merge.md`); until then a listener pastes the link in.
+- **Sign in with Apple (`src/earbrief/apple.py`).** On `APPLE_BUNDLE_ID` only. The identity token's
+  signature is checked against Apple's published keys (RS256 only, fetched with `httpx`, cached,
+  refetched for an unknown `kid` at most once a minute), then the audience, issuer, expiry (60 s
+  leeway) and nonce: the app sends the raw nonce and the token must carry its SHA-256. **Apple never
+  creates an account** (the product is invite-only). A `sub` already linked signs in; otherwise a
+  verified email that is not a private relay address and matches an active or invited user is linked
+  (`users.apple_sub`, migration 0030) and signs in, activating an invited user as a used invite link
+  does. Anything else is 403 `not_invited` and nothing is stored. A private relay user signs in by
+  link, then links Apple with `POST /me/apple`. A different `sub` on an already linked account, or
+  a `sub` held by another user, is 409. Deleting the account clears `apple_sub`.
+- **Limits and logs.** Session and Apple sign-ins: 20 an hour per client address (keyed hash).
+  No identity token, bearer token, link token or email is logged, and the access log writes no
+  headers (EI-8).
+- **The schema** is served at `GET /api/v1/openapi.json` (only `/api/v1` routes; the framework's
+  `/openapi.json`, `/docs` and `/redoc` are off) and committed at `docs/api/openapi.json`. A test
+  fails when they differ. After changing a route, regenerate the copy:
+  `uv run python -m earbrief.web.api --write-schema`.
+
+  `uv run pytest tests/test_api.py tests/test_api_listener.py tests/test_episodes.py tests/test_apple.py`
+
+### The iOS app (EAR-B27)
+
+The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app.md`, decision
+0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
+Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
+OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics, Rules and Settings
+(new feed link, sign out, link Apple, delete account). Playing audio is B28.
+
+- **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
+  builds the app and runs the unit tests on the first available iPhone simulator, with no signing.
+  It ends with `== ios checks passed`.
+- **CI does not build it**, and neither does `scripts/test.sh`: macOS runners cost money. Run the
+  script before merging a change under `ios/`.
+- **The schema check:** the tests read `docs/api/openapi.json` and fail if a route the client calls
+  is renamed or removed, or a new route has no client method.
+- The generated `ios/Earbrief.xcodeproj` and `ios/build/` are git-ignored; `ios/` is in
+  `.dockerignore`. See `ios/README.md` for pointing a Debug build at a local server.
 
 ### Alarms: spend cap and missed publish
 

@@ -89,6 +89,10 @@ own worktree (`~/Repos/earbrief-loop`, branch `loop/public`).
 12. Every implementer and tester report quotes the last line of its final `scripts/test.sh` run
     (`== all checks passed`, or the step that failed). A report that says the suite passed without
     that line is not DONE or PASS. Never report a run you did not make.
+13. Never write a wait loop: no `while`/`until` polling, no `pgrep`, no watching an output file, no
+    background run you then wait on. Run `scripts/test.sh` in the foreground with a 600000 ms
+    timeout and let it return. A stopped run stays stopped; start a new foreground run. The only
+    waiting allowed is the single foreground `sleep 300` in the build-governor exception.
 
 ### Needs Peter
 

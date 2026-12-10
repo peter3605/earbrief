@@ -710,3 +710,89 @@ def test_an_analysis_story_that_outranked_the_pick_is_analysis_cap() -> None:
 
     assert result.left_out[2].outcome == ANALYSIS_CAP
     assert result.left_out[20].outcome == NOT_SELECTED
+
+
+# ── The score terms in detail (EAR-B30a) ───────────────────────────────────
+
+
+def test_entries_put_terms_rules_and_sources_in_picked_and_exploration_detail_only() -> None:
+    terms = {
+        1: {"similarity": 0.123456, "importance": 0.1, "rules": 0.05},
+        2: {"similarity": 0.2, "rules": 0.0},
+        3: {"similarity": 0.3, "rules": 0.0},
+        4: {"similarity": 0.4, "rules": 0.0},
+    }
+    out = candidate_log.entries(
+        [1, 2, 3, 4],
+        scores={1: 1.0, 2: 0.9, 3: 0.8, 4: 0.7},
+        left_out={4: candidate_log.LeftOut(NOT_SELECTED)},
+        aired={1: (1, False), 2: (2, True)},
+        tried={1, 2, 3},
+        terms=terms,
+        sources={1: 3, 2: 1, 3: 2, 4: 2},
+    )
+    by_id = {e.story_id: e for e in out}
+    assert by_id[1].detail == {
+        "terms": {"similarity": 0.1235, "importance": 0.1},
+        "rules": 0.05,
+        "sources": 3,
+    }
+    assert by_id[2].outcome == EXPLORATION
+    assert by_id[2].detail == {"terms": {"similarity": 0.2}, "rules": 0.0, "sources": 1}
+    assert by_id[3].outcome == DROPPED_SCRIPT and dict(by_id[3].detail) == {}
+    assert by_id[4].outcome == NOT_SELECTED and dict(by_id[4].detail) == {}
+
+
+async def test_a_script_run_records_terms_on_what_airs_and_a_rerun_rewrites_them(
+    conn: Connection, items: Items
+) -> None:
+    items.many(STORIES_AT_420 + 3)
+    distinct_topics(conn)
+    await run(conn, FakeLLMClient([answer()]))
+    first = rows(conn)
+
+    picked = [r for r in first if r["outcome"] == PICKED]
+    others = [r for r in first if r["outcome"] != PICKED]
+    assert len(picked) == STORIES_AT_420 and others
+    for r in picked:
+        assert set(r["detail"]) == {"terms", "rules", "sources"}
+        assert set(r["detail"]["terms"]) == {
+            "similarity",
+            "importance",
+            "recency",
+            "trust",
+            "corroboration",
+            "follow_up",
+        }
+        assert r["detail"]["sources"] >= 1
+        total = sum(r["detail"]["terms"].values()) + r["detail"]["rules"]
+        assert total == pytest.approx(float(r["score"]), abs=1e-3)
+    assert all("terms" not in r["detail"] for r in others)
+
+    conn.execute(text("UPDATE candidate_outcomes SET detail = '{\"stale\": 1}'"))
+    await run(conn, FakeLLMClient([answer(signoff="A new sign-off.")]))
+    assert rows(conn) == first
+
+
+async def test_a_failure_building_the_detail_still_lets_the_episode_finish(
+    conn: Connection,
+    items: Items,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    items.many(STORIES_AT_420)
+    distinct_topics(conn)
+    real = candidate_log.entries
+
+    def broken(*args: Any, **kwargs: Any) -> list[Any]:
+        kwargs["terms"] = {sid: {"similarity": "not a number"} for sid in kwargs["scores"]}
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(candidate_log, "entries", broken)
+
+    with caplog.at_level(logging.WARNING, logger="earbrief.candidates"):
+        report = await run(conn, FakeLLMClient([answer()]))
+
+    assert "could not write the candidate log" in caplog.text
+    assert report.segments_written == STORIES_AT_420 + 2
+    assert rows(conn) == []

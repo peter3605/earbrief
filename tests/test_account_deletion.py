@@ -81,6 +81,14 @@ def populate(env: Env, new_source, listener: int, owner: int, day: dt.date = DAY
         """),
         {"e": eid, "s": seg},
     )
+    conn.execute(
+        text("""
+            INSERT INTO app_listen_events (listener_id, episode_id, chapter_index, segment_id, kind,
+                                           position_ms, client_event_id, occurred_at, received_at)
+            VALUES (:l, :e, 0, :s, 'start', 0, gen_random_uuid(), now(), now())
+        """),
+        {"l": listener, "e": eid, "s": seg},
+    )
     preferences.store(conn, "less sport", [], episode_id=eid, listener_id=listener)
     conn.execute(
         text("INSERT INTO bandit_arms (listener_id, topic) VALUES (:l, 'sport')"), {"l": listener}
@@ -197,9 +205,9 @@ def test_every_row_keyed_by_the_listener_or_user_is_deleted(two, conn: Connectio
     tables = keyed(conn)
     # A table added later fails here until deletion (and this test's setup) handles it.
     assert set(tables) == {
-        "bandit_arms", "candidate_outcomes", "daily_spend", "episodes", "feed_tokens", "jobs",
-        "listener_topics", "pipeline_runs", "preferences", "profile", "raw_items", "sessions",
-        "signin_links",
+        "app_listen_events", "bandit_arms", "candidate_outcomes", "daily_spend", "episodes",
+        "feed_tokens", "jobs", "listener_topics", "pipeline_runs", "preferences", "profile",
+        "raw_items", "sessions", "signin_links",
     }  # fmt: skip
     keys = {"listener_id": env.me, "user_id": env.me_user}
     other = {"listener_id": env.them, "user_id": env.them_user}

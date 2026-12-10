@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -283,3 +284,107 @@ def test_no_fixed_width_over_343px():
     css = CSS_PATH.read_text(encoding="utf-8")
     for match in re.finditer(r"(?<![-\w])(?:min-)?width:\s*(\d+(?:\.\d+)?)px", css):
         assert float(match.group(1)) <= 343, match.group(0)
+
+
+# ── Admin accessibility (EAR-57b) ──────────────────────────────────────────
+
+# Chart tokens that are decoration, not data marks.
+DECORATIVE_CHART_TOKENS = {"grid"}
+
+
+def metrics_tokens() -> tuple[dict[str, str], dict[str, str]]:
+    """The `.page--metrics` tokens as they apply in light and in dark (dark overrides light)."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    light_block = re.search(r"^\.page--metrics\s*\{([^}]*)\}", css, re.M).group(1)
+    dark_block = re.search(
+        r"@media \(prefers-color-scheme: dark\)\s*\{\s*\.page--metrics\s*\{([^}]*)\}", css
+    ).group(1)
+    pattern = r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;"
+    light = dict(re.findall(pattern, light_block))
+    dark = {**light, **dict(re.findall(pattern, dark_block))}
+    return light, dark
+
+
+def test_metrics_chart_marks_reach_3_to_1():
+    root_light, root_dark = token_blocks()
+    light, dark = metrics_tokens()
+    marks = set(light) - DECORATIVE_CHART_TOKENS
+    assert marks >= {"series-1", "series-2", "good", "serious", "critical", "none"}
+    for label, tokens, root in (("light", light, root_light), ("dark", dark, root_dark)):
+        for name in marks:
+            for bg in ("bg", "surface"):
+                assert ratio(tokens[name], root[bg]) >= 3, (label, name, bg)
+
+
+def test_metrics_svgs_have_names_and_ids_are_unique(pages):
+    html = pages["metrics"]
+    ids = re.findall(r'\bid="([^"]*)"', html)
+    assert len(ids) == len(set(ids))
+    svgs = re.findall(r"<svg\b[^>]*\brole=\"img\"[^>]*>", html)
+    assert len(svgs) >= 8, "every chart should render in the seeded page"
+    for tag in svgs:
+        label = re.search(r'\baria-label="([^"]+)"', tag)
+        by = re.search(r'\baria-labelledby="([^"]+)"', tag)
+        assert label or by, tag
+        if label:
+            assert label.group(1).strip()
+        else:
+            assert all(i in ids for i in by.group(1).split()), tag
+
+
+def test_admin_waitlist_table_has_no_empty_header(pages):
+    html = pages["admin"]
+    assert "Waiting list" in html
+    headers = re.findall(r"<th\b[^>]*>(.*?)</th>", html, re.S)
+    assert headers
+    for th in headers:
+        assert re.sub(r"<[^>]*>", "", th).strip(), th
+
+
+# ── EAR-57b, added by the tester ───────────────────────────────────────────
+
+
+def test_metrics_tokens_all_parse_and_dark_adds_none_unchecked():
+    """No `.page--metrics` token escapes the 3:1 check by its format or by being dark-only."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    light_block = re.search(r"^\.page--metrics\s*\{([^}]*)\}", css, re.M).group(1)
+    dark_block = re.search(
+        r"@media \(prefers-color-scheme: dark\)\s*\{\s*\.page--metrics\s*\{([^}]*)\}", css
+    ).group(1)
+    light, _ = metrics_tokens()
+    for block in (light_block, dark_block):
+        declared = re.findall(r"--([\w-]+)\s*:", block)
+        parsed = re.findall(r"--([\w-]+):\s*#[0-9a-fA-F]{6}\s*;", block)
+        assert sorted(declared) == sorted(parsed), "a token is not a 6-digit hex colour"
+        assert set(declared) <= set(light), "a dark-only token is not checked"
+
+
+def test_metrics_chart_mark_rules_use_checked_tokens():
+    """Every fill or stroke on an `svg.chart` mark comes from a token the 3:1 test checks."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    light, _ = metrics_tokens()
+    checked = set(light) - DECORATIVE_CHART_TOKENS
+    # Decoration and text: the grid, the axis base line and the axis labels.
+    exempt = DECORATIVE_CHART_TOKENS | {"rule", "muted"}
+    rules = re.findall(r"^svg\.chart[^{]*\{([^}]*)\}", css, re.M)
+    used = set()
+    for body in rules:
+        for prop, value in re.findall(r"\b(fill|stroke)\s*:\s*([^;]+);", body):
+            value = value.strip()
+            if value in {"none", "transparent"}:
+                continue
+            var = re.fullmatch(r"var\(--([\w-]+)\)", value)
+            assert var, f"{prop}: {value} is not a token"
+            used.add(var.group(1))
+    assert used - exempt, "no mark rules found"
+    assert used - exempt <= checked, used - exempt - checked
+
+
+def test_metrics_chart_names_are_unique_and_hold_no_data_numbers(pages):
+    html = pages["metrics"]
+    names = [unescape(n) for n in re.findall(r'<svg\b[^>]*\baria-label="([^"]*)"', html)]
+    assert len(names) >= 8
+    assert len(names) == len(set(names)), "two charts share a name"
+    for name in names:
+        # The fixed 30-day window is part of the page's own wording; no other number is allowed.
+        assert not re.search(r"[\d%$¢]", name.replace("30 days", "")), name

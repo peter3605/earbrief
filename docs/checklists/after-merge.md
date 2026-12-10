@@ -50,6 +50,20 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-B32: apply `docs/checklists/apps-infra/EAR-B32.md` (the two hourly timers at any time; then setting `DELIVERY_BY_TIME_ZONE=1`, removing the 05:00 and 06:00 ET timers and moving the `earbrief-run-silent` alarm to `Job=tick` together, on one day, outside 04:45–07:00 ET). The first morning with the flag on, the primary is on time on `/admin/metrics`, no ntfy alert arrives, and `journalctl -u earbrief-job@tick` shows ticks that build nobody in other hours. A day later `earbrief-run-silent` is OK. DESIGN §18.1 and §18.8 still describe one 05:00 ET run (Needs Peter).
 
+- [ ] EAR-57b: run axe-core (wcag2a, wcag2aa) on `/admin` and `/admin/metrics` in light and dark mode. Expect no `svg-img-alt`, no `empty-table-header` and no chart-fill contrast finding. Tests hold all three (`tests/test_web_layout.py`); the loop did not re-run axe in a browser this time.
+
+- [ ] EAR-B26 (JSON API): `APPLE_BUNDLE_ID` stays unset in `box/docker-compose.box.yml` until the
+      iOS app has a bundle id and the Sign in with Apple capability (Peter's Apple account). Then
+      set it there to the app's bundle id; Apple sign-in over the API is off until then.
+- [ ] EAR-B26: to open emailed sign-in links in the app, the app needs the Associated Domains
+      entitlement (`applinks:earbrief.peterho.dev`) and the site needs
+      `/.well-known/apple-app-site-association`. Both need the Team ID; groom a story when the app
+      is signed. Until then the app takes a pasted link.
+- [ ] EAR-B26: after deploy, `curl -s https://earbrief.peterho.dev/api/v1/openapi.json | head` shows
+      the schema, and `curl -si https://earbrief.peterho.dev/api/v1/me` answers 404 with body
+      `{"error": "not_found"}` (EI-4). A body of `{"detail": "Not Found"}` instead means sign-in is
+      off, so the whole API is off.
+
 ## Later (needs days of data)
 
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).
@@ -61,3 +75,19 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## EAR-66: admin listeners view
 - [ ] Open `/admin/listeners` in production and check the primary listener's 30-day cost against `/admin/metrics`, and that the totals include deleted accounts.
+
+## EAR-B27: the iOS app
+- [ ] EAR-B27 (iOS app): confirm or change the bundle id `dev.peterho.earbrief` in
+      `ios/project.yml`. Then set `DEVELOPMENT_TEAM`, add the Sign in with Apple capability for the
+      App ID in the developer portal, and set `APPLE_BUNDLE_ID` on the box to the same bundle id
+      (see the EAR-B26 item).
+- [ ] EAR-B27: run the app on your phone from Xcode. Check Sign in with Apple, both with an invited
+      email and with a private relay address (expect "no invite", then sign in by link and use
+      "Link Sign in with Apple"), and the emailed link pasted in.
+- [ ] EAR-B27: TestFlight. Archive, upload, and install on your phone.
+- [ ] EAR-B27 (after part 2): on the device, check the Apple Podcasts, Overcast and Pocket Casts subscribe links
+      on the subscribe step.
+- [ ] EAR-B29: after a few days of listening in the app, `/admin/metrics` "App listening" shows your
+      completion and skip rates by position, and the morning `profile update` log shows `from_app` > 0.
+- [ ] EAR-B30: the day after deploy, open that morning's episode on `/account`. Each story's "Sources and why"
+      lists real outlets with working links and reasons that make sense.

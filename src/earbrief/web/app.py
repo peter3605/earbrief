@@ -118,6 +118,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from email.utils import format_datetime
+from functools import partial
 from html import escape
 from pathlib import Path
 from typing import Annotated, TypeVar
@@ -156,6 +157,7 @@ from earbrief import (
     account,
     accounts,
     email_in,
+    episodes,
     feed_tokens,
     jobs,
     listener_report,
@@ -172,13 +174,14 @@ from earbrief.db import database_url
 from earbrief.guards import SpendConfig
 from earbrief.ingest import FeedItem
 from earbrief.listeners import PRIMARY
-from earbrief.llm import LLMClient, ProviderNotConfiguredError, TokenBudget, client_from_env
+from earbrief.llm import LLMClient, ProviderNotConfiguredError, client_from_env
 from earbrief.mailer import Mailer, MailError
 from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
 from earbrief.tts import DEFAULT_AUDIO_DIR
 from earbrief.web import media
 from earbrief.web import sample as samples
 from earbrief.web.media import signed_media_path
+from earbrief.why import segment_why
 
 log = logging.getLogger(__name__)
 
@@ -205,9 +208,6 @@ TEMPLATES = Jinja2Templates(
 )
 
 TEMPLATES.env.globals["time_zones"] = listener_zones.TIME_ZONES
-
-#: Tokens one setup answer may spend: one parse and one embeddings call.
-SETUP_TOKEN_CAP = 40_000
 
 _R = TypeVar("_R", bound="Response")
 
@@ -279,6 +279,9 @@ class WebConfig:
     #: Finishing onboarding queues a first-episode job (EAR-59). Off until the timer that
     #: runs the jobs exists (``FIRST_EPISODE_JOBS=1``).
     first_episode_jobs: bool = False
+    #: The ``aud`` Sign in with Apple tokens must carry (EAR-B26a). ``None`` turns the API's Apple
+    #: routes off.
+    apple_bundle_id: str | None = None
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -298,6 +301,7 @@ class WebConfig:
             mailer=mailer.from_env(),
             max_active_listeners=_max_active_from_env(),
             first_episode_jobs=os.environ.get("FIRST_EPISODE_JOBS", "").strip() == "1",
+            apple_bundle_id=os.environ.get("APPLE_BUNDLE_ID", "").strip() or None,
         )
 
     @property
@@ -388,6 +392,60 @@ def _send_link(
         log.warning("mail not sent for user %s (%s)", user_id, exc)
 
 
+def signin_mail_body(link: str) -> str:
+    """The sign-in email's text: the web's ``/signin`` and the API's ``/api/v1/signin-link``."""
+    return (
+        "Use this link to sign in to Earbrief:\n\n"
+        f"{link}\n\n"
+        "It works once and expires in 15 minutes. If you did not ask for it, "
+        "ignore this email.\n"
+    )
+
+
+def request_signin_link(
+    conn: Connection,
+    config: WebConfig,
+    raw_email: str,
+    client_host: str,
+    now: dt.datetime,
+    background: BackgroundTasks,
+) -> bool:
+    """The sign-in request shared by the web ``/signin`` and ``POST /api/v1/signin-link``.
+
+    Applies the per-address and per-client limits, then looks the address up and queues the mail.
+    False means over a limit (nothing was looked up or sent); True otherwise, whether or not the
+    address was valid or known, so every address gets the same answer (EI-5). The caller turns an
+    invalid address into its own error. Keys are keyed hashes, never the raw value (EI-8).
+    """
+    assert config.listen_salt and config.mailer and config.public_base_url
+    normalized = accounts.normalize_email(raw_email)
+    keys = (
+        ("signin_email", normalized or raw_email or "-", SIGNIN_EMAIL_LIMIT),
+        ("signin_ip", client_host, SIGNIN_IP_LIMIT),
+    )
+    within = True
+    for scope, value, limit in keys:
+        key = listens.keyed_hash(config.listen_salt, value) or ""
+        ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
+        within = within and ok
+    if not within:
+        return False
+    if normalized is None:
+        return True
+    token = accounts.request_signin(conn, normalized, now=now)
+    if token is not None:
+        link = config.absolute("/signin/confirm?" + urlencode({"t": token}))
+        # After the commit, off the request: every address gets the same quick answer (EI-5).
+        background.add_task(
+            _send_link,
+            config.mailer,
+            normalized,
+            signin_mail_body(link),
+            accounts.find_user_id(conn, normalized),
+        )
+    return True
+
+
 def get_tx(request: Request) -> Iterator[Connection]:
     """A connection in a transaction that commits when the route returns.
 
@@ -467,7 +525,7 @@ def _session_user(
     token = request.cookies.get(SESSION_COOKIE)
     if not token or len(token) > 200:
         return None
-    return accounts.resolve_session(conn, token, now=now)
+    return accounts.resolve_session(conn, token, kind="web", now=now)
 
 
 def current_user(request: Request, conn: Tx, now: Now) -> accounts.SessionUser | None:
@@ -531,37 +589,6 @@ _SEGMENT_STORIES = text("""
     JOIN raw_items r ON r.id = i.raw_item_id
     WHERE s.episode_id = :id AND s.kind = 'story'
     ORDER BY s.position
-""")
-
-_FEEDBACK_EPISODE = text("""
-    SELECT id, episode_date, audio_url, duration_ms FROM episodes
-    WHERE id = :id AND listener_id = :listener AND status = 'published'
-""")
-
-_RATED_SEGMENTS = text("""
-    SELECT s.id, s.position, i.title, r.url, g.rating
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
-    JOIN raw_items r ON r.id = i.raw_item_id
-    LEFT JOIN segment_ratings g ON g.segment_id = s.id
-    WHERE s.episode_id = :id AND s.kind = 'story'
-    ORDER BY s.position
-""")
-
-_RATE = text("""
-    INSERT INTO segment_ratings (segment_id, rating)
-    SELECT s.id, :rating FROM segments s
-    WHERE s.id = :segment_id AND s.episode_id = :episode_id AND s.kind = 'story'
-    ON CONFLICT (segment_id) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
-    RETURNING segment_id
-""")
-
-_EPISODE_RATINGS = text("""
-    SELECT g.segment_id, g.rating
-    FROM segment_ratings g
-    JOIN segments s ON s.id = g.segment_id
-    WHERE s.episode_id = :id
 """)
 
 _SOURCES = text("""
@@ -818,7 +845,7 @@ def feedback_context(
         "title": episode_title(episode["episode_date"]),
         "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
-        "segments": conn.execute(_RATED_SEGMENTS, {"id": episode["id"]}).mappings().all(),
+        "segments": episodes.rated_stories(conn, episode["id"]),
         "submissions": preferences.submissions(conn, listener_id=listener_id),
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
@@ -827,18 +854,18 @@ def feedback_context(
 def rate(conn: Connection, episode_id: int, listener_id: int, segment_id: int, rating: int) -> dict:
     """Record a thumb on one story segment of ``listener_id``'s published episode.
 
-    The one write path for thumbs: ``POST /feedback/rate`` and the player's
-    ``POST /listen/<id>/rate`` both call it. A rating other than -1 or 1 is
-    422; another listener's episode, an unpublished one, or a segment that is
-    not a story of this episode is 404. The latest press wins. Returns the
-    episode.
+    The one write path for thumbs on the web: ``POST /feedback/rate`` and the player's
+    ``POST /listen/<id>/rate`` both call it, and it calls :func:`episodes.rate_segment`. A rating
+    other than -1 or 1 is 422; another listener's episode, an unpublished one, or a segment that
+    is not a story of this episode is 404. Returns the episode.
     """
     if rating not in (-1, 1):
         raise HTTPException(status_code=422)
     episode = _published_episode(conn, episode_id, listener_id)
-    params = {"segment_id": segment_id, "episode_id": episode["id"], "rating": rating}
-    if conn.execute(_RATE, params).first() is None:
-        raise HTTPException(status_code=404)
+    try:
+        episodes.rate_segment(conn, episode["id"], listener_id, segment_id, rating)
+    except episodes.NotFound:
+        raise HTTPException(status_code=404) from None
     return episode
 
 
@@ -855,14 +882,10 @@ def _feedback_redirect(episode_id: int, token: str | None, message: str) -> Redi
 
 def _published_episode(conn: Connection, episode_id: int, listener_id: int) -> dict:
     """``listener_id``'s published episode, or 404: a token opens only its own episodes."""
-    episode = (
-        conn.execute(_FEEDBACK_EPISODE, {"id": episode_id, "listener": listener_id})
-        .mappings()
-        .first()
-    )
-    if episode is None:
-        raise HTTPException(status_code=404)
-    return dict(episode)
+    try:
+        return episodes.published_episode(conn, episode_id, listener_id)
+    except episodes.NotFound:
+        raise HTTPException(status_code=404) from None
 
 
 # ── Player ─────────────────────────────────────────────────────────────────
@@ -890,7 +913,8 @@ def player_context(
     the player seeks to the same spans an app shows.
     """
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
-    ratings = dict(conn.execute(_EPISODE_RATINGS, {"id": episode["id"]}).tuples().all())
+    ratings = episodes.ratings(conn, episode["id"])
+    whys = segment_why(conn, listener_id=listener_id, episode_id=episode["id"])
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
@@ -910,6 +934,7 @@ def player_context(
                 "title": c.title,
                 "segment_id": s.id if s.kind == "story" else None,
                 "rating": ratings.get(s.id),
+                "why": whys.get(s.id) if s.kind == "story" else None,
             }
             for s, c in zip(segments, chapters(segments), strict=True)
         ],
@@ -963,33 +988,6 @@ def setup_context(conn: Connection, config: WebConfig, token: str, message: str 
 def _setup_redirect(token: str, message: str) -> RedirectResponse:
     query = urlencode({"t": token, "m": message})
     return RedirectResponse(f"/setup?{query}", status_code=303, headers=PRIVATE_HEADERS)
-
-
-async def _interpret_setup(
-    client: LLMClient | None,
-    text_raw: str,
-    known_topics: list[str],
-    arm_topics: list[str],
-    config: WebConfig,
-    shows: list[str],
-) -> tuple[preferences.Parsed, profiles.Seed | None] | None:
-    """The parsed setup answer and its seed, or None when it could not be parsed."""
-    if client is None:
-        return None
-    try:
-        return await profiles.interpret_setup(
-            client,
-            text_raw,
-            known_topics=known_topics,
-            arm_topics=arm_topics,
-            parse_model=config.preferences_model,
-            embed_model=config.embed_model,
-            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
-            shows=shows,
-        )
-    except Exception:
-        log.exception("setup: parse failed")
-        return None
 
 
 # ── Email-in ───────────────────────────────────────────────────────────────
@@ -1051,8 +1049,12 @@ def create_app(
         log.warning("MEDIA_SIGNING_KEY is unset: audio and chapters URLs are not signed")
 
     media.install_log_redaction()
-    app = FastAPI(title="earbrief", version=__version__)
+    # The framework's /openapi.json and /docs listed only /healthz; the API serves its own schema.
+    app = FastAPI(
+        title="earbrief", version=__version__, openapi_url=None, docs_url=None, redoc_url=None
+    )
     app.state.config = config
+    app.state.llm_client = llm_client
     app.state.engine = engine or create_engine(
         database_url(), poolclass=NullPool, hide_parameters=True
     )
@@ -1158,35 +1160,11 @@ def create_app(
         email: Annotated[str, Form()] = "",
     ) -> HTMLResponse:
         assert config.listen_salt and config.mailer and config.public_base_url
-        normalized = accounts.normalize_email(email)
-        # Limits come before any user lookup, so a limited, unknown and known address all
-        # get the same answer (EI-5). Keys are keyed hashes, never the raw value (EI-8).
-        keys = (
-            ("signin_email", normalized or email or "-", SIGNIN_EMAIL_LIMIT),
-            ("signin_ip", request.client.host if request.client else "-", SIGNIN_IP_LIMIT),
-        )
-        within = True
-        for scope, value, limit in keys:
-            key = listens.keyed_hash(config.listen_salt, value) or ""
-            ok = accounts.allow(conn, scope, key, limit=limit, window=SIGNIN_WINDOW, now=now)
-            within = within and ok
-        if not within:
+        host = request.client.host if request.client else "-"
+        if not request_signin_link(conn, config, email, host, now, background):
             return notice(request, "Too many attempts", "Too many attempts. Try again later.", 429)
-        if normalized is None:
+        if accounts.normalize_email(email) is None:
             return page(request, "signin.html", 400, error="Enter a valid email address.")
-        token = accounts.request_signin(conn, normalized, now=now)
-        if token is not None:
-            link = config.absolute("/signin/confirm?" + urlencode({"t": token}))
-            body = (
-                "Use this link to sign in to Earbrief:\n\n"
-                f"{link}\n\n"
-                "It works once and expires in 15 minutes. If you did not ask for it, "
-                "ignore this email.\n"
-            )
-            # After the commit, off the request: every address gets the same quick answer (EI-5).
-            background.add_task(
-                _send_link, config.mailer, normalized, body, accounts.find_user_id(conn, normalized)
-            )
         return page(request, "signin_sent.html")
 
     @app.get("/signin/confirm", include_in_schema=False, dependencies=signin_guard)
@@ -1484,29 +1462,30 @@ def create_app(
                 zone,
             )
         data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
-        shows: list[str] = []
-        if data:
-            try:
-                shows = opml.statements(opml.parse(data))
-            except opml.OPMLError as exc:
-                log.info("onboarding: OPML upload refused: %s", exc)
+        try:
+            token = onboarding.submit_about(
+                conn,
+                listener_id,
+                want=want,
+                dont_want=dont_want,
+                opml_data=data,
+                time_zone=zone,
+                llm=llm_client,
+                parse_model=config.preferences_model,
+                embed_model=config.embed_model,
+                first_episode_jobs=config.first_episode_jobs,
+                now=now,
+            )
+        except onboarding.OnboardingError as exc:
+            if exc.args[0] == "opml":
                 return about_page(
                     request, user, 400, "That file isn't an OPML export.", want, dont_want, zone
                 )
-        text_raw = onboarding.seed_text(chosen, want, dont_want)
-        result = anyio.from_thread.run(
-            _interpret_setup,
-            llm_client,
-            text_raw,
-            preferences.known_topics(conn),
-            profiles.arm_topics(conn, listener_id=listener_id),
-            config,
-            shows,
-        )
-        listener_zones.set_time_zone(conn, listener_id, zone)
-        token = onboarding.complete(conn, listener_id, text_raw, result, now=now)
-        if config.first_episode_jobs:
-            jobs.enqueue_first_episode(conn, listener_id, now=now)
+            if exc.args[0] == "time-zone":
+                return about_page(
+                    request, user, 400, "Pick a time zone from the list.", want, dont_want
+                )
+            return redirect_to(request, user, "/onboarding/topics")
         return subscribe_page(request, user, conn, token)
 
     @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
@@ -1834,6 +1813,10 @@ def create_app(
         response = page(request, "account_deleted.html")
         response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
         return response
+
+    from earbrief.web import api  # here: api.py imports this module's dependencies
+
+    api.install(app)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -2170,7 +2153,16 @@ def create_app(
                 return _setup_redirect(t, "no-shows")
         known = preferences.known_topics(conn)
         result = anyio.from_thread.run(
-            _interpret_setup, llm_client, text_raw, known, profiles.arm_topics(conn), config, shows
+            partial(
+                onboarding.interpret_setup,
+                llm_client,
+                text_raw,
+                known,
+                profiles.arm_topics(conn),
+                parse_model=config.preferences_model,
+                embed_model=config.embed_model,
+                shows=shows,
+            )
         )
         if result is None:
             # The answer is kept, but with no rules it must not retire the last

@@ -161,11 +161,52 @@ class Selection[C: Candidate]:
     left_out: dict[int, LeftOut]
     #: The score of every story given, picked or not, under the profile and rules.
     scores: dict[int, float]
+    #: Each story's weighted terms and ``rules`` (see :func:`score_terms`), by story id.
+    terms: dict[int, dict[str, float]] = field(default_factory=dict)
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     norm = math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
     return math.sumprod(a, b) / norm if norm else 0.0
+
+
+def _parts(
+    story: Candidate,
+    config: RankConfig,
+    *,
+    newest: dt.datetime,
+    profile: Sequence[float] | None,
+    rules: Sequence[Rule],
+) -> tuple[dict[str, float], float, float]:
+    """The weighted terms, the rules adjustment and the final score: one code path.
+
+    The total is summed in the order it always was, so scores are unchanged (EI-1).
+    """
+    weights = config.weights if profile is not None else config.weights.without_similarity()
+    age = max(newest - story.last_seen_at, dt.timedelta())
+    importance = weights.importance * (story.importance - 1) / 4
+    recency = weights.recency * 0.5 ** (age / RECENCY_HALF_LIFE)
+    trust = weights.trust * float(story.max_trust)
+    corroboration = weights.corroboration * min(
+        1.0,
+        math.log1p(story.independent_source_count) / math.log1p(FULL_CORROBORATION_SOURCES),
+    )
+    follow_up = weights.follow_up * (1 if story.follow_up else 0)
+    total = importance + recency + trust + corroboration + follow_up
+    similarity = 0.0
+    if profile is not None:
+        similarity = weights.similarity * cosine(story.embedding, profile)
+        total += similarity
+    terms = {
+        "similarity": similarity,
+        "importance": importance,
+        "recency": recency,
+        "trust": trust,
+        "corroboration": corroboration,
+        "follow_up": follow_up,
+    }
+    final = adjust(total, story, rules)
+    return terms, final - total, final
 
 
 def score(
@@ -184,22 +225,23 @@ def score(
     of a past day scores it exactly as that day did, whatever time the run starts.
     ``last_seen_at`` is the story's latest publication time, and is never null.
     """
-    weights = config.weights if profile is not None else config.weights.without_similarity()
-    age = max(newest - story.last_seen_at, dt.timedelta())
-    total = (
-        weights.importance * (story.importance - 1) / 4
-        + weights.recency * 0.5 ** (age / RECENCY_HALF_LIFE)
-        + weights.trust * float(story.max_trust)
-        + weights.corroboration
-        * min(
-            1.0,
-            math.log1p(story.independent_source_count) / math.log1p(FULL_CORROBORATION_SOURCES),
-        )
-        + weights.follow_up * (1 if story.follow_up else 0)
-    )
-    if profile is not None:
-        total += weights.similarity * cosine(story.embedding, profile)
-    return adjust(total, story, rules)
+    return _parts(story, config, newest=newest, profile=profile, rules=rules)[2]
+
+
+def score_terms(
+    story: Candidate,
+    config: RankConfig,
+    *,
+    newest: dt.datetime,
+    profile: Sequence[float] | None = None,
+    rules: Sequence[Rule] = (),
+) -> dict[str, float]:
+    """Each weighted term of :func:`score`, plus ``rules``, the adjustment the rules made.
+
+    ``score == sum(terms.values())`` up to rounding (EAR-B30, docs/specs/segment-why.md).
+    """
+    terms, adjustment, _ = _parts(story, config, newest=newest, profile=profile, rules=rules)
+    return {**terms, "rules": adjustment}
 
 
 def story_slots(target_seconds: int, config: RankConfig) -> int:
@@ -322,16 +364,18 @@ def select_with_reasons[C: Candidate](
     # Recency is measured from the newest story in the pool, so the stories left
     # out score on the same footing; an empty pool falls back to the whole window.
     newest = max((s.last_seen_at for s in pool or everyone), default=None)
-    scores = (
+    parts = (
         {
-            s.story_id: score(s, config, newest=newest, profile=profile, rules=rules)
+            s.story_id: _parts(s, config, newest=newest, profile=profile, rules=rules)
             for s in everyone
         }
         if newest is not None
         else {}
     )
+    scores = {story_id: final for story_id, (_, _, final) in parts.items()}
+    terms = {story_id: {**t, "rules": adj} for story_id, (t, adj, _) in parts.items()}
     if not pool:
-        return Selection([], left_out, scores)
+        return Selection([], left_out, scores, terms)
 
     slots = min(limit, story_slots(target_seconds, config))
     kept = {s.story_id for s in keep}
@@ -442,7 +486,7 @@ def select_with_reasons[C: Candidate](
     log.info("rank: %d picks by source: %s", len(picks), _by_source(p.story for p in picks))
     if len(covered) < MIN_TOPICS:
         log.info("rank: only %d topics in %d picks on a thin day", len(covered), len(picks))
-    return Selection(picks, left_out, scores)
+    return Selection(picks, left_out, scores, terms)
 
 
 def _fits_policy(stories: Sequence[Candidate], topic_floor: int) -> bool:

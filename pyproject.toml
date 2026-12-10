@@ -13,6 +13,7 @@ dependencies = [
     "jinja2>=3.1",
     "pgvector>=0.3",
     "psycopg[binary]>=3.2",
+    "pyjwt[crypto]>=2.15.1",
     "python-multipart>=0.0.18",
     "pyyaml>=6.0",
     "sqlalchemy>=2.0",

@@ -1,0 +1,4 @@
+// The API the Debug build talks to. `//` starts a comment in an xcconfig, so the URL's slashes
+// are written as `/$()/`. Put your own value in the git-ignored ios/Local.xcconfig (see README).
+EARBRIEF_API_BASE_URL = https:/$()/earbrief.peterho.dev
+#include? "../Local.xcconfig"
