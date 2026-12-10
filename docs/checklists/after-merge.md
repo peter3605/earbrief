@@ -124,3 +124,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       per episode (`/admin/metrics`), and episode length. Check that no event airs on two
       consecutive mornings. If episodes run short, set `CLUSTER_THRESHOLD=0.90` in
       `box/docker-compose.box.yml` (see the EAR-44 entry in `work/BLOCKED.md`).
+- [ ] EAR-47: to finish the story, add a test listener on the box
+      (`python -m earbrief.admin add-listener <name> --interests <file>`). After 3 mornings, take
+      a new snapshot for the loop. Decide on `GLOBAL_DAILY_SPEND_CENTS` (proposed 300; see
+      `work/BLOCKED.md`).

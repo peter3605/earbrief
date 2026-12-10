@@ -5,6 +5,20 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-47: the global spend cap, 300 cents? (2026-12-09)
+
+`README.md`, "Measured cost and run time (EAR-47)", has what the snapshot supports: 10 days, one
+listener. A run's median cost is 19.86 cents, at most 23.01. That covers the shared day plus one
+listener; the two cannot be split, because cost is one total per run. Run time: shared stages
+median 661 s, max 921 s; per-listener stages median 79 s, max 117 s; the whole run at most 1,038 s.
+The implied defaults keep `MAX_ACTIVE_LISTENERS` 10 and `LISTENER_CONCURRENCY` 1 in code and 2 on
+the box. No code default changed.
+
+Question: set `GLOBAL_DAILY_SPEND_CENTS=300` on the box? That is eleven runs at the measured
+maximum (253 cents) plus about 15% headroom. Under decision 0008 a day can pass the cap by up to
+`LISTENER_CONCURRENCY` per-listener caps (2 x 33 cents). It is unset today, which means no cap. The
+loop did not set it, because the value would come from one-listener data.
+
 ### EAR-44: confirm the clustering threshold 0.92, or choose 0.90 or lower (2026-12-09)
 
 Built and committed under EAR-44 with `DEFAULT_THRESHOLD = 0.92`, following your rule. Evidence:
@@ -453,6 +467,17 @@ Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the
 Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
 
 ## Blocked tasks
+
+### EAR-47: no second listener in the data (2026-12-09)
+
+The story needs a second listener on at least 3 of 7 days. The 2026-12-09 snapshot has 10 days
+and one listener on every day. The measurements and implied defaults are committed (README section
+above, `eval/run_costs.py`). To unblock:
+1. On the box, add a test listener: `python -m earbrief.admin add-listener <name> --interests <file>`.
+2. After 3 mornings, take a new snapshot into `var/snapshots/` and restore it as
+   `earbrief_snapshot`.
+3. Start a loop run for EAR-47. It reruns `uv run python -m eval.run_costs --snapshot-url ...` and
+   updates the README.
 
 - **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board. **Resolved 2026-12-09:** resumed at load 2-4, committed (see STATE Log); the stash entry was dropped.
   - Why it is blocked: the machine is too loaded to prove "every shard passes under 10 minutes".
