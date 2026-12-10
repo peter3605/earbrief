@@ -225,7 +225,9 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-B36 | Lint every scripts/*.sh with shellcheck in CI | | done |
-| EAR-44 | Tune the clustering threshold on a labelled sample from the snapshot | | todo |
+| EAR-44 | Tune the clustering threshold on a labelled sample from the snapshot | | done |
+| EAR-44a | (part of EAR-44) eval tooling, sample, worksheet; brief `work/tasks/EAR-44a.md` | | done |
+| EAR-44b | (part of EAR-44) labels, metrics, threshold, re-clustering check; brief `work/tasks/EAR-44b.md` | EAR-44a | done |
 | EAR-47 | Measure the real cost and run time of one more listener, from the snapshot's pipeline_runs | | todo |
 
 ## Notes

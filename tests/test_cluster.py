@@ -247,7 +247,7 @@ def test_threshold_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
     assert ClusterConfig.from_env().threshold == 0.9
 
     monkeypatch.delenv("CLUSTER_THRESHOLD")
-    assert ClusterConfig.from_env().threshold == 0.82
+    assert ClusterConfig.from_env().threshold == 0.92
 
 
 # ── Aggregates ─────────────────────────────────────────────────────────────

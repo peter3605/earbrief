@@ -5,6 +5,28 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-44: confirm the clustering threshold 0.92, or choose 0.90 or lower (2026-12-09)
+
+Built and committed under EAR-44 with `DEFAULT_THRESHOLD = 0.92`, following your rule. Evidence:
+`eval/cluster_pairs/` (198 cross-outlet pairs, blind double labels with 97.5% agreement,
+`metrics.md`, `recluster.md`). Population-weighted precision: 0.845 at today's 0.82, 0.936 at 0.86,
+0.930 at 0.88, 1.000 at 0.90 (18/18). The lowest threshold with precision of at least 0.95 is 0.90.
+Precision at 0.88 is 0.930, so the call is close, and the rule took the next step up, 0.92.
+Two things to weigh before this commit joins a merge:
+- **0.92 is outside the sampled range.** Pairs above 0.92 were never labelled. Recall within
+  0.70-0.92 is 0 at 0.92: no labelled `same` pair merges any more.
+- **Multi-source stories shrink a lot.** In memory over 24 Nov to 9 Dec there were 154
+  multi-source stories at 0.82. The other thresholds give 110 at 0.86, 85 at 0.88, 68 at 0.90 and 47
+  at 0.92. 92% of stories have only 0.80-trust outlets, below the 0.85 single-source bar, so they
+  air only when corroborated. Expect fewer eligible stories each morning. Also, a next-day item on
+  an event that already aired may now start a new story that the "recently aired" rule cannot see,
+  so the event may air twice.
+
+Question: keep 0.92, or set 0.90 (the rule's pick before the close-call step)? Either can be done
+without a code change: set `CLUSTER_THRESHOLD` in `box/docker-compose.box.yml`, or ask the loop to
+change the default. DESIGN.md lines 338 and 698 still say 0.82 and call it a guess; they are yours
+to update.
+
 ### Shellcheck for scripts/*.sh in CI? (2026-12-09, from EAR-B33's review)
 
 Only `box/deploy-box.sh` is linted in CI (`image.yml`). EAR-B33 added a pytest that runs shellcheck on

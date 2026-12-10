@@ -15,9 +15,9 @@ count how many outlets independently reported each one (section 3).
 - **Developing stories.** A new story similar to one last seen in the 7 days
   before the window gets it as ``parent_story_id``.
 
-The 0.82 threshold is a guess until it has seen real data (design open question
-2), so it is config, and every run logs the distribution of best-match
-similarities to tune it from.
+The 0.92 threshold was set from a labelled sample of real pairs (EAR-44; see
+``eval/cluster_pairs/metrics.md``). It also gates parent linking. It is config,
+and every run logs the distribution of best-match similarities.
 
 Items already in a story are left alone, which makes a re-run a no-op. That
 includes the single-item stories the script stage wrote before this stage
@@ -49,7 +49,7 @@ from earbrief.script import window
 
 log = logging.getLogger(__name__)
 
-DEFAULT_THRESHOLD = 0.82
+DEFAULT_THRESHOLD = 0.92
 #: How far back a new story looks for the story it continues.
 PARENT_LOOKBACK_DAYS = 7
 #: Label of the histogram bucket for everything too dissimilar to be interesting.

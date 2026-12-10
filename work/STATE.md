@@ -201,11 +201,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, ninth run: EAR-B36 done; EAR-44 next. Snapshot `earbrief_snapshot` present (alembic 0029, 6,619
-raw items, 10 pipeline_runs, 2026-11-30 to 12-09, one listener). EAR-44 goes ahead; EAR-47 will
-report what the snapshot supports and block on the second-listener gap, as the plan says.
-`origin/main` has 3fc3915 and a36636c (merges 1 and 2) and 5894444 (LC-32, `.claude/launch-control.json`
-views) that `loop/public` lacks; no task this run touches those files. Not merged, per the rules.
+2026-12-09, ninth run: EAR-B36 and EAR-44 done (EAR-44 needs Peter to confirm 0.92); EAR-47 next. Snapshot `earbrief_snapshot` present (alembic 0029, 10 pipeline_runs 2026-11-30 to 12-09, one listener).
 
 ## Log
 
@@ -354,3 +350,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-B30c done: the web sources line reads "Backed by N independent sources", "Backed by 1 source" for one, and no line for 0 (the spec's web bullet was clarified to match the iOS `sourcesLine`). The implementer's first pass narrowed an assertion to "Backed by "; it now checks the exact line per chapter count, which is stricter than before. Narrowed run `== all checks passed`. Tester and review PASS. No board story (a Needs Peter entry asks Peter to groom it).
 - 2026-12-09 EAR-69b done (resumed at load 2-4): stash 590ba47 re-applied; a conflict in tests/test_jobs.py with B34's new test was resolved by putting it in test_jobs_more.py (52=52 by AST). Tester's 9 shards took 106-182 s; fix round 2 gave test_schema's cleanup probe its own topic row (it depended on a leftover 'world' topic). 2486 passed. Review PASS. CLAUDE.md rule 14 now says 9 shards. conventions.md gained a layout row for `_more`/`_support` test files. Plan change: added EAR-69c for the review's two should-fix items (the `committed` wipe in test_run_concurrency.py; cleanup of users' sessions and sign-in links) plus B34's nits.
 - 2026-12-09 EAR-69c done: `clear_other_listeners` (tests/conftest.py) also clears leftover users' sessions and sign-in links, bounded so it never walks through raw_items, items or stories: round 1's recursive version deleted listener 1's rows on a shared story, and the tester caught it. The `committed` wipe uses it. The B34 Covers docstrings are updated, and `_blocked_signin` terminates its backend on timeout. Fix round 1 (brief Changes: the cycle test, written this task, expects a refusal). Tester: all 9 shards `== all checks passed` (109-181 s). Review PASS; a note says the test_schema.py:394 comment still says "recursive". No board story (Needs Peter).
+- 2026-12-09 EAR-44 done (split into 44a tooling and sample, 44b threshold, one commit). 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin. Two blind agent labellers agreed on 193; I settled 5 (analysis or follow-up beside a report counts as `different`). Weighted precision is 0.95 or more first at 0.90, and the pick is close (0.930 at 0.88), so `DEFAULT_THRESHOLD` is 0.92 under Peter's rule. Re-clustering in memory: multi-source stories 154 → 47 (110/85/68 at 0.86/0.88/0.90). Needs Peter: confirm 0.92 or choose 0.90. No paid calls; script replay unaffected. Tester PASS (added a random-fixture fidelity test and a committed-files guard); review PASS after a docs-only fix round. after-merge item added.
