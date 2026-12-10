@@ -5,6 +5,44 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Tenth run, finished 2026-12-10.** Phase F: both tasks done. EAR-47 stays blocked, as Peter
+decided. The loop merged nothing. origin/main gained f61b051 (merge 3 of 5), plus e3da501
+(ci-gate.yml) and 5894444 (launch-control.json), which touch no Phase F file. They were left
+untouched.
+
+- **EAR-44 (04be95c, on top of 24fb932), In Review. EI-1: `DEFAULT_THRESHOLD` is 0.86, Peter's
+  choice** (decision 0024).
+  - The eval's close-call step is gone. `metrics.md` reports the 0.95 rule's pick (0.90) as one
+    line and names the threshold in use.
+  - Re-clustering the snapshot gives 0.82 vs 0.86: multi-source stories 154 → 110.
+  - `eval/cluster_pairs/README.md` has a "Decision" section. DESIGN.md changed only at Stage 3
+    step 1 and open question 2.
+  - One fix round: a CLI help string still said "recommended". Tester PASS (157 passed), reviewer
+    PASS. No paid calls; replay unaffected.
+- **EAR-47 (fb52518), still Blocked.** `GLOBAL_DAILY_SPEND_CENTS: "300"` is set for `worker` and
+  `tick` in `box/docker-compose.box.yml`. The code default is unchanged: unset means no cap.
+  - The public-site test whose premise was "no cap on the box" is replaced. New tests require a
+    positive cap on both services and check that `run.py` reads it as 300.
+  - Tester PASS (187 passed), reviewer PASS.
+  - The review found that the `jobs` service reads the cap but does not set it. It is off today, so
+    nothing breaks; the after-merge EAR-59 item now says to give `jobs` the cap before turning on
+    `FIRST_EPISODE_JOBS`.
+- **Needs Peter:** nothing new beyond the after-merge items. Both Needs Peter entries for this run
+  are answered.
+- **After merge** (`docs/checklists/after-merge.md`):
+  - Watch the first three mornings at 0.86: stories, multi-source, eligible and segment counts,
+    episode length, and any event airing twice. If episodes run short, set
+    `CLUSTER_THRESHOLD=0.82`.
+  - Check the first morning shows no global-cap warning.
+  - Before turning on `FIRST_EPISODE_JOBS`, give `jobs` the cap.
+  - EAR-47: after launch, three mornings of real listeners, then a new snapshot.
+- **Merge 5:** 24fb932 through this summary commit. That is 24fb932, 16a87a5, 8e76f25, f6226d1,
+  04be95c, fb52518 and the summary commit; `git log bf0371e..<summary>` lists them.
+  - Merge it whole, so main never runs at 0.92.
+  - Merge it only once CI is green on the summary commit: `gh pr checks 60`.
+  - Runtime changes: the clustering default (0.86) and the box's spend cap (300). No migration,
+    no new secret, no infra change.
+
 **Ninth run, finished 2026-12-10.** Phase E: EAR-B36 and EAR-44 done; EAR-47's measurements are
 committed and the story is blocked. Nothing was merged by the loop. origin/main has 3fc3915,
 a36636c and 5894444, which loop/public lacks; it was left untouched.
@@ -235,7 +273,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-10, tenth run (Phase F). EAR-44 committed 04be95c, In Review. Plan commit f6226d1 pushed; CI green on 8e76f25. EAR-44f done. EAR-47c in progress (brief work/tasks/EAR-47c.md; two tests read the compose file, so tester too). Snapshot `earbrief_snapshot` present (10 pipeline_runs). origin/main gained f61b051 (merge 3 of 5), e3da501 (ci-gate.yml) and 5894444 (launch-control.json); neither LC commit touches a Phase F file; not merged.
+2026-12-10, tenth run (Phase F). EAR-44 committed 04be95c, In Review. Plan commit f6226d1 pushed; CI green on 8e76f25. EAR-44f and EAR-47c done; run finished. Snapshot `earbrief_snapshot` present (10 pipeline_runs). origin/main gained f61b051 (merge 3 of 5), e3da501 (ci-gate.yml) and 5894444 (launch-control.json); neither LC commit touches a Phase F file; not merged.
 
 ## Log
 
