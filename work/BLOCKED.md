@@ -16,6 +16,12 @@ Fix the billing or spending limit under GitHub "Billing & plans", then re-run th
 (`gh run rerun <id>` for CI, image and ci-gate, or push an empty commit) and check `gh pr checks 60`
 before merge 5.
 
+Answer (2026-12-10): moot. The repo is public now, so Actions minutes are free. Before going public
+its history was scrubbed (the Wrangler cache file and the box's IP) and republished: the old repo is
+the private, archived `peter3605/earbrief-archive`, and every commit hash changed. The draft PR is
+now **#1** (`gh pr checks 1`); PR #60 and its numbers live only in the archive. Merge points in the
+new hashes: merge 4 ends at cf1d5e2 (EAR-B36), and merge 5 runs from 5225398 (EAR-44) to the tip.
+
 ### EAR-47: the global spend cap, 300 cents? (2026-12-09)
 
 `README.md`, "Measured cost and run time (EAR-47)", has what the snapshot supports: 10 days, one

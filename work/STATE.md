@@ -5,6 +5,13 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Republished, 2026-12-10 (Peter, outside a run).** `peter3605/earbrief` is now public with a
+scrubbed history; the old repo is the private, archived `peter3605/earbrief-archive`. Every commit
+hash in this file before this note is from the old history; `git log --grep` finds the new one by
+message. The draft PR is now **#1** (`gh pr checks 1`), not #60. Merge 3 is on main as eb74780.
+Merge 4 ends at cf1d5e2 (EAR-B36); merge 5 runs from 5225398 (EAR-44) to the tip of `loop/public`.
+`email-worker/.wrangler/` is now in `.gitignore`.
+
 **Eleventh run, finished 2026-12-10.** Phase G: EAR-47d done. EAR-47 stays Blocked, as planned
 (only its "Last session" changed on the board). The loop merged nothing; origin/main has nothing
 new since the tenth run.
