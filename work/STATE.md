@@ -5,6 +5,31 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Eleventh run, finished 2026-12-10.** Phase G: EAR-47d done. EAR-47 stays Blocked, as planned
+(only its "Last session" changed on the board). The loop merged nothing; origin/main has nothing
+new since the tenth run.
+
+- **EAR-47d (b9b232f), committed as `EAR-47: ...`.** `GLOBAL_DAILY_SPEND_CENTS: "300"` now sits
+  once in the shared `*settings` block of `box/docker-compose.box.yml`, not on `worker` and `tick`.
+  So `jobs` (first episodes) has the same cap.
+  - Only the cap moved. `jobs.py` parses `LISTENER_CONCURRENCY` via `RunLimits` but never uses
+    it, and does not read `AUDIO_CLEANUP`; both stay on `worker` and `tick`, values unchanged.
+  - `web`, `check`, `check-tick` and `oneshot` (`worker --dry-run`) now receive the variable but
+    never read it.
+  - EAR-47c's two tests run for `worker`, `tick` and `jobs`. README updated.
+  - Implementer blocked once: its narrowed run was too wide for 600 s. Answered by narrowing to the
+    three compose test files (no `src/` change). Then 107 passed, `== all checks passed`. No tester,
+    per the plan; reviewer PASS (re-ran the same 107). No paid calls.
+- **Needs Peter:** nothing new.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-59 "give `jobs` the cap first"
+  warning is gone; the EAR-56 item says the cap is shared by every episode-building service.
+  The other tenth-run items stand (three mornings at 0.86, no global-cap warning).
+- **Merge 5:** 24fb932 through this run's summary commit: 24fb932, 16a87a5, 8e76f25, f6226d1,
+  04be95c, fb52518, ebd1018, df4ceb3, b9b232f and the summary commit (`git log bf0371e..<summary>`).
+  Merge it whole, once CI is green on the summary commit (`gh pr checks 60`). Runtime changes: the
+  clustering default 0.86 and the 300-cent cap for `worker`, `tick` and `jobs`. No migration, no
+  new secret, no infra change.
+
 **Tenth run, finished 2026-12-10.** Phase F: both tasks done. EAR-47 stays blocked, as Peter
 decided. The loop merged nothing. origin/main gained f61b051 (merge 3 of 5), plus e3da501
 (ci-gate.yml) and 5894444 (launch-control.json), which touch no Phase F file. They were left
@@ -273,7 +298,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-10, eleventh run (Phase G). Plan commit df4ceb3 pushed; CI green on ebd1018. EAR-47d in progress (brief work/tasks/EAR-47d.md). EAR-47 stays Blocked on the board (plan); only "Last session" changes. origin/main unchanged since the tenth run (f61b051, e3da501, 5894444; none touch Phase G files); not merged. jobs.py reads only GLOBAL_DAILY_SPEND_CENTS of the worker-only settings (it parses LISTENER_CONCURRENCY via RunLimits but never uses it; AUDIO_CLEANUP is not read), so only the cap moves.
+2026-12-10, eleventh run (Phase G). Plan commit df4ceb3 pushed; CI green on ebd1018. EAR-47d done (b9b232f); run finished. EAR-47 stays Blocked on the board (plan); only "Last session" changes. origin/main unchanged since the tenth run (f61b051, e3da501, 5894444; none touch Phase G files); not merged. jobs.py reads only GLOBAL_DAILY_SPEND_CENTS of the worker-only settings (it parses LISTENER_CONCURRENCY via RunLimits but never uses it; AUDIO_CLEANUP is not read), so only the cap moves.
 
 ## Log
 
