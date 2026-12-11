@@ -3,7 +3,8 @@ topics, rules, episodes, ratings and the feed link (EAR-B26b), then onboarding (
 
 ``docs/specs/api.md`` and decision 0016. Handlers parse JSON, call a service function and shape the
 reply; there is no SQL here. Auth is ``Authorization: Bearer <session token>`` and nothing else, so
-cookies are never read. A missing or bad token is 404 ``not_found``, as on the web (EI-4); sign-in
+cookies are never read. A missing or bad token is 401 ``unauthenticated`` with
+``WWW-Authenticate: Bearer`` (EI-4 as amended, EAR-B26d); another listener's object is 404; sign-in
 off means the whole API is 404. No token, link or identity token is logged or echoed (EI-8). The
 schema is served at ``/api/v1/openapi.json`` and committed at ``docs/api/openapi.json``;
 ``python -m earbrief.web.api --write-schema`` rewrites the copy.
@@ -341,7 +342,9 @@ class ApiAuth:
 
 def api_user(credentials: Annotated[object, Depends(_bearer)], conn: Tx, now: Now) -> ApiAuth:
     """The user the bearer token belongs to. Cookies are never read here."""
-    unauthorized = ApiError(404, "not_found")  # EI-4: a bad credential is a 404
+    # EI-4 as amended 2026-12-06: on /api/v1 a failed bearer is a 401, so the app can tell
+    # "sign in again" from "gone". Ownership failures stay 404 elsewhere.
+    unauthorized = ApiError(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
     token = getattr(credentials, "credentials", None)
     if not token or len(token) > _MAX_TOKEN:
         raise unauthorized
@@ -460,14 +463,14 @@ def create_apple_session(
     return SessionOut(token=token, expires_at=now + accounts.SESSION_TTL)
 
 
-@router.delete("/session", status_code=204, summary="Sign out", responses=_responses(404))
+@router.delete("/session", status_code=204, summary="Sign out", responses=_responses(401, 404))
 def end_session(auth: Auth, conn: Tx) -> Response:
     accounts.end_session(conn, auth.token)
     return Response(status_code=204)
 
 
 @router.get(
-    "/me", response_model=MeOut, summary="Who the token belongs to", responses=_responses(404)
+    "/me", response_model=MeOut, summary="Who the token belongs to", responses=_responses(401, 404)
 )
 def me(auth: Auth, conn: Tx) -> MeOut:
     summary = accounts.account_summary(conn, auth.user.user_id)
@@ -503,7 +506,7 @@ def link_apple(request: Request, body: AppleIn, auth: Auth, conn: Tx, now: Now) 
 
 
 @router.delete(
-    "/me", status_code=204, summary="Delete the account", responses=_responses(403, 404, 409)
+    "/me", status_code=204, summary="Delete the account", responses=_responses(401, 403, 404, 409)
 )
 def delete_me(auth: Auth, conn: Tx, now: Now) -> Response:
     try:
@@ -520,7 +523,10 @@ def delete_me(auth: Auth, conn: Tx, now: Now) -> Response:
 
 
 @router.get(
-    "/topics", response_model=TopicsOut, summary="The topics on offer", responses=_responses(404)
+    "/topics",
+    response_model=TopicsOut,
+    summary="The topics on offer",
+    responses=_responses(401, 404),
 )
 def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
     chosen = set(onboarding.saved_keys(conn, listener))
@@ -543,7 +549,7 @@ def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
     "/topics",
     response_model=KeysIO,
     summary="Replace the chosen topics",
-    responses=_responses(404, 422),
+    responses=_responses(401, 404, 422),
 )
 def put_topics(body: KeysIO, listener: Listener, conn: Tx, now: Now) -> KeysIO | JSONResponse:
     try:
@@ -554,7 +560,10 @@ def put_topics(body: KeysIO, listener: Listener, conn: Tx, now: Now) -> KeysIO |
 
 
 @router.get(
-    "/rules", response_model=RulesOut, summary="The listener's rules", responses=_responses(404)
+    "/rules",
+    response_model=RulesOut,
+    summary="The listener's rules",
+    responses=_responses(401, 404),
 )
 def get_rules(listener: Listener, conn: Tx) -> RulesOut:
     return RulesOut(
@@ -576,7 +585,7 @@ def get_rules(listener: Listener, conn: Tx) -> RulesOut:
     status_code=201,
     response_model=RuleAddedOut,
     summary="Add rules in the listener's own words",
-    responses=_responses(404, 422, 429),
+    responses=_responses(401, 404, 422, 429),
 )
 def post_rules(
     request: Request, body: RuleIn, auth: Auth, listener: Listener, conn: Tx, now: Now
@@ -611,7 +620,7 @@ def post_rules(
     "/rules/{preference_id}/{index}",
     status_code=204,
     summary="Turn one rule on or off",
-    responses=_responses(404),
+    responses=_responses(401, 404),
 )
 def patch_rule(
     preference_id: str, index: str, body: RuleActiveIn, listener: Listener, conn: Tx
@@ -631,7 +640,7 @@ def _seconds(duration_ms: int | None) -> int | None:
     "/episodes",
     response_model=EpisodesOut,
     summary="The listener's published episodes, newest first",
-    responses=_responses(404),
+    responses=_responses(401, 404),
 )
 def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
     return EpisodesOut(
@@ -656,7 +665,7 @@ def _media_url(
     "/episodes/{episode_id}",
     response_model=EpisodeDetailOut,
     summary="One episode: chapters, sources, ratings, signed audio",
-    responses=_responses(404),
+    responses=_responses(401, 404),
 )
 def get_episode(
     request: Request, episode_id: str, listener: Listener, conn: Tx
@@ -695,7 +704,7 @@ def get_episode(
     "/episodes/{episode_id}/segments/{segment_id}/rating",
     response_model=RatingOut,
     summary="Thumb a story up (1) or down (-1)",
-    responses=_responses(404, 422),
+    responses=_responses(401, 404, 422),
 )
 def put_rating(
     episode_id: str, segment_id: str, body: RatingIn, listener: Listener, conn: Tx
@@ -712,7 +721,7 @@ def put_rating(
     "/listen-events",
     response_model=ListenEventsOut,
     summary="Report what the app's player played, in batches",
-    responses=_responses(404, 422, 429),
+    responses=_responses(401, 404, 422, 429),
 )
 def post_listen_events(
     request: Request, body: ListenEventsIn, auth: Auth, listener: Listener, conn: Tx, now: Now
@@ -746,7 +755,7 @@ def post_listen_events(
     status_code=201,
     response_model=FeedLinkOut,
     summary="Issue a new feed link (shown once)",
-    responses=_responses(404),
+    responses=_responses(401, 404),
 )
 def new_feed_link(request: Request, listener: Listener, conn: Tx, now: Now) -> Response:
     config: WebConfig = request.app.state.config
@@ -766,7 +775,7 @@ def new_feed_link(request: Request, listener: Listener, conn: Tx, now: Now) -> R
     status_code=201,
     response_model=AboutOut,
     summary="Finish onboarding: what you want, an optional OPML export, a time zone",
-    responses=_responses(404, 409, 422, 429),
+    responses=_responses(401, 404, 409, 422, 429),
 )
 def post_about(
     request: Request, body: AboutIn, auth: Auth, listener: Listener, conn: Tx, now: Now
@@ -817,7 +826,7 @@ def post_about(
     "/onboarding/first-episode",
     response_model=FirstEpisodeOut,
     summary="Where the first episode stands",
-    responses=_responses(404),
+    responses=_responses(401, 404),
 )
 def get_first_episode(listener: Listener, conn: Tx) -> Response:
     state = jobs.first_episode_state(conn, listener)

@@ -2,7 +2,7 @@
 # Builds the iOS app and runs its unit tests on the first available iPhone simulator (EAR-B27,
 # decision 0017). It is not part of scripts/test.sh or CI: macOS runners cost money.
 #
-#   scripts/ios-test.sh
+#   scripts/ios-test.sh [extra xcodebuild test arguments, e.g. -only-testing:EarbriefTests/PlayerTests]
 #
 # The Xcode project is generated from ios/project.yml and git-ignored. No signing is needed.
 set -euo pipefail
@@ -28,6 +28,6 @@ fi
 
 step="xcodebuild test"
 xcodebuild test -quiet -project Earbrief.xcodeproj -scheme Earbrief \
-  -destination "id=${udid}" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+  -destination "id=${udid}" -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO "$@"
 
 echo "== ios checks passed"

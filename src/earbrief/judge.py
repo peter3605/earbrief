@@ -5,7 +5,9 @@ name and number is in the payload. The judge is the part code cannot do: a
 small model reads the whole draft and scores it 1-5 on four things,
 
 - **voice**: does it sound like one show, in the voice guide's register;
-- **transitions**: does it move from story to story rather than listing them;
+- **transitions**: does the episode flow when read with the section labels code
+  speaks before each story (code speaks them, so a draft is not marked down for
+  lacking bridges of its own);
 - **repetition**: does it retell what yesterday's episode already said;
 - **grounding**: does it claim more than its sources, or state analysis,
   opinion or a single-source report as plain fact.
@@ -39,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, text
 
+from earbrief import sections as section_map
 from earbrief.listeners import PRIMARY
 from earbrief.llm import (
     BudgetExhaustedError,
@@ -64,15 +67,22 @@ SYSTEM = """\
 You are the editor of a private daily news podcast. You read one episode's
 script before it is voiced and score it. You do not rewrite it.
 
-Input is JSON: {"date", "draft": {"open", "segments": [{"story_id", "text"}],
+Input is JSON: {"date", "draft": {"open", "segments": [{"story_id", "section", "text"}],
 "signoff"}, "stories": [{"story_id", "title", "summary", "entities",
 "claim_type", "source", "cites_source", "needs_attribution"}], "yesterday":
 ["..."]}. "stories" is everything the writer was allowed to say. "yesterday"
-is the previous episode's story segments, and may be empty.
+is the previous episode's story segments, and may be empty. A segment's "section"
+is the label code speaks aloud before it ("In sports"); the writer does not write
+it.
 
 Score each criterion from 1 (bad) to 5 (good), as an integer:
 - voice: one consistent, plain, spoken register, like one host on one show.
-- transitions: the episode moves from story to story; it is not a list read out.
+- transitions: code speaks each segment's "section" label before it, and those
+  labels are the episode's transitions. The writer was told not to write its own,
+  so do not mark a draft down for missing bridges between stories. Score whether
+  the episode flows when read with the labels: no segment restating its label
+  ("In sports, ..."), no list-like run of disconnected sentences inside a segment,
+  and a coherent open and signoff.
 - repetition: 5 if it repeats nothing from "yesterday" and nothing within itself;
   lower for each retold story or recycled phrase.
 - grounding: 5 if every claim is in that story's entry and attributed as its
@@ -154,12 +164,24 @@ def build_prompt(
     episode_date: dt.date, draft: Draft, picks: Sequence[Pick], yesterday: Sequence[str]
 ) -> str:
     sent = {segment.story_id for segment in draft.segments}
+    # The same wording the voicing path speaks, and the same fallback for a story
+    # with no pick (script._write), so the judge sees what the listener hears.
+    sections = {pick.story_id: pick.section for pick in picks}
     return json.dumps(
         {
             "date": episode_date.isoformat(),
             "draft": {
                 "open": draft.open,
-                "segments": [{"story_id": s.story_id, "text": s.text} for s in draft.segments],
+                "segments": [
+                    {
+                        "story_id": s.story_id,
+                        "section": section_map.spoken(
+                            sections.get(s.story_id, section_map.FALLBACK_SECTION)
+                        ),
+                        "text": s.text,
+                    }
+                    for s in draft.segments
+                ],
                 "signoff": draft.signoff,
             },
             "stories": [

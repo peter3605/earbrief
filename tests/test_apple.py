@@ -4,8 +4,8 @@ Covers: a well-formed token; each rejection (wrong audience, issuer, expiry past
 key, ``alg`` none and HS256, an unknown or missing ``kid``, a missing or wrong nonce, a missing
 ``sub``, missing required claims); the leeway on ``exp`` and ``iat``; ``email_verified`` and
 ``is_private_email`` as bool and as string; the private relay domain; and ``AppleKeys`` (one fetch,
-a cache, a refetch on an unknown ``kid`` only after 60 s, a fetch error). A locally generated RSA
-key and a stub fetch: no network.
+a cache, a refetch on an unknown ``kid`` only after 60 s, a fetch error, and its one warning with no
+token). A locally generated RSA key and a stub fetch: no network.
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import logging
 from typing import Any
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -213,3 +215,33 @@ def test_an_unknown_kid_refetches_only_when_the_last_fetch_is_over_a_minute_old(
 def test_a_fetch_error_or_bad_document_is_an_invalid_token(failure: Any) -> None:
     keys = AppleKeys(Fetch(failure), clock=Clock())
     assert reason(sign(), keys=keys) == "keys"
+
+
+# EAR-B34: a failed key fetch leaves one warning naming the cause, and never a token.
+
+
+@pytest.mark.parametrize(
+    ("failure", "cause"),
+    [
+        (OSError("down"), "OSError"),
+        ({"nope": 1}, "KeyError"),
+        (
+            httpx.HTTPStatusError(
+                "bad", request=httpx.Request("GET", "https://x.test"), response=httpx.Response(503)
+            ),
+            "HTTPStatusError (HTTP 503)",
+        ),
+    ],
+)
+def test_a_failed_key_fetch_logs_one_warning_with_the_cause(
+    failure: Any, cause: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    token = sign()
+    keys = AppleKeys(Fetch(failure), clock=Clock())
+    with caplog.at_level(logging.DEBUG):
+        assert reason(token, keys=keys) == "keys"
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].name == "earbrief.apple"
+    assert cause in warnings[0].getMessage()
+    assert token not in caplog.text and NONCE not in caplog.text

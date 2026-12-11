@@ -39,11 +39,39 @@ uses the new code.
 | `NTFY_TOPIC` | the ntfy topic alerts go to; the name is the secret | you, below |
 | `EMAIL_IN_SECRET` | the email Worker's bearer token, once EAR-B8 ships | EAR-B8 |
 | `DAILY_SPEND_CAP_CENTS` | optional; overrides the default 33 | you, if you decide to |
+| `staging/DATABASE_URL` | the `earbrief_staging` login. Its presence turns the staging check on; unset, deploys are as before. | apps-infra, `docs/checklists/apps-infra/EAR-64.md` |
+| `staging/FEED_TOKEN` | the token the staging probe fetches the feed with. Required when the check is on. | you, same checklist |
 | `MEDIA_SIGNING_KEY` | optional; signs audio and chapters URLs so an episode cannot be fetched by guessing its id. Changing it changes every URL. Not in `deploy-box.sh`'s required list. | you; see `docs/checklists/apps-infra/EAR-40.md` |
 
 `deploy-box.sh` refuses to deploy without the first seven. Anything else under
 `/earbrief/` is passed through as an environment variable, but a name that
 `box/docker-compose.box.yml` sets explicitly always wins over SSM.
+
+## Staging check
+
+When SSM has `/earbrief/staging/DATABASE_URL`, `deploy.sh` runs one fake-provider morning on the
+image being deployed before it touches production (`docs/specs/staging.md`, decision 0022). It
+resets the `earbrief_staging` database and audio volume, migrates from zero, runs the worker for
+today's UTC date, starts a staging web and probes its feed for that date's audio, then always
+removes the staging containers and volume. Providers are forced to `fake` and the worker has no
+ntfy topic, so it cannot spend or push. Production's `.env`, containers and database are not
+touched until it passes. Feeds are fetched live.
+
+On a failure the deploy stops, production keeps serving the previous image, and one ntfy push says
+which step failed for which SHA. To read it, open the workflow's "Print deploy output" step: it
+names the step (`render`, `reset`, `migrate`, `worker`, `web` or `probe`) and prints that step's
+last 40 lines; for `web` and `probe` it also prints the staging web's last 80 log lines, since
+the container is removed afterwards. A run where every feed is empty fails at `worker` (`stage=script`).
+
+- **Skip it once** (empty live feeds, staging database down, a fix must ship): on the box,
+  `sudo -u earbrief touch /opt/earbrief/staging/SKIP_ONCE`, then deploy. The next deploy prints a
+  `STAGING CHECK SKIPPED` banner and deletes the file.
+- **Turn it off:** delete the `/earbrief/staging/DATABASE_URL` parameter. The next deploy prints
+  `staging: not configured` and goes on as before.
+- An SSM read error for `/earbrief/staging` fails the deploy; it is never read as "off".
+
+The one-time setup (database, parameters, the document's 1800 s timeout) is in
+`docs/checklists/apps-infra/EAR-64.md`.
 
 ## One-time install
 

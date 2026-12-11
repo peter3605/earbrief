@@ -388,3 +388,119 @@ def test_metrics_chart_names_are_unique_and_hold_no_data_numbers(pages):
     for name in names:
         # The fixed 30-day window is part of the page's own wording; no other number is allowed.
         assert not re.search(r"[\d%$¢]", name.replace("30 days", "")), name
+
+
+# ── Chart colour and hover (EAR-B35) ───────────────────────────────────────
+
+
+def _oklab(value: str) -> tuple[float, float, float]:
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (lin(c) for c in hex_rgb(value))
+    lc = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * lc + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * lc - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * lc + 0.7827717662 * m - 0.8086757660 * s,
+    )
+
+
+def oklab_distance_and_hue_gap(a: str, b: str) -> tuple[float, float]:
+    import math
+
+    la, aa, ba = _oklab(a)
+    lb, ab, bb = _oklab(b)
+    dist = math.dist((la, aa, ba), (lb, ab, bb))
+    gap = abs(math.degrees(math.atan2(ba, aa)) - math.degrees(math.atan2(bb, ab))) % 360
+    return dist, min(gap, 360 - gap)
+
+
+def test_serious_is_amber_and_passes_3_to_1():
+    root_light, root_dark = token_blocks()
+    light, dark = metrics_tokens()
+    assert light["serious"] == "#b06f00"
+    for tokens, root in ((light, root_light), (dark, root_dark)):
+        for bg in ("bg", "surface"):
+            assert ratio(tokens["serious"], root[bg]) >= 3
+
+
+def test_serious_is_clearly_apart_from_critical():
+    light, dark = metrics_tokens()
+    for label, tokens in (("light", light), ("dark", dark)):
+        dist, gap = oklab_distance_and_hue_gap(tokens["serious"], tokens["critical"])
+        assert dist >= 0.12, (label, dist)
+        assert gap >= 30, (label, gap)
+    # The helper rejects the old colour.
+    dist, gap = oklab_distance_and_hue_gap("#d0642c", "#dc3c3d")
+    assert dist < 0.12 and gap < 30
+
+
+def test_chart_hover_draws_an_outline_and_changes_no_opacity():
+    css = CSS_PATH.read_text(encoding="utf-8")
+    root_light, root_dark = token_blocks()
+    hover_strokes = []
+    for selector, body in re.findall(r"^(svg\.chart[^{]*)\{([^}]*)\}", css, re.M):
+        if ":hover" in selector or ":focus" in selector:
+            assert "opacity" not in body, selector
+            m = re.search(r"\bstroke\s*:\s*var\(--([\w-]+)\)", body)
+            if m:
+                hover_strokes.append(m.group(1))
+    assert hover_strokes, "no hover rule sets a stroke"
+    for name in hover_strokes:
+        for root in (root_light, root_dark):
+            colour = root.get(name)
+            assert colour, name
+            for bg in ("bg", "surface"):
+                assert ratio(colour, root[bg]) >= 3, (name, bg)
+
+
+# ── EAR-B35, added by the tester ───────────────────────────────────────────
+
+PUBLISHING_STATUSES = {"on-time", "late", "missed", "not-yet"}
+
+
+def chart_hover_outline_targets(css: str) -> set[str]:
+    """Classes that an `svg.chart g.mark:hover` rule with a stroke outlines."""
+    targets: set[str] = set()
+    for selector, body in re.findall(r"^(svg\.chart[^{]*)\{([^}]*)\}", css, re.M):
+        if not re.search(r"\bstroke\s*:", body):
+            continue
+        for part in selector.split(",") if ":is(" not in selector else [selector]:
+            m = re.search(r"g\.mark:hover\s+(.*)$", part.strip())
+            if not m:
+                continue
+            target = m.group(1).strip()
+            inner = re.fullmatch(r":is\(([^)]*)\)", target)
+            items = inner.group(1).split(",") if inner else [target]
+            items = [i.strip() for i in items]
+            targets |= {i.lstrip(".") for i in items if re.fullmatch(r"\.[\w-]+", i)}
+    return targets
+
+
+def test_chart_hover_outline_covers_every_mark_shape(pages):
+    """The outline reaches the publishing chart's status cells, not only the plain bars."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    targets = chart_hover_outline_targets(css)
+    # Every status the publishing chart can draw, whether or not the seeded page shows it.
+    assert targets >= PUBLISHING_STATUSES, PUBLISHING_STATUSES - targets
+    # Every visible shape actually rendered inside a chart mark on the seeded page.
+    rendered: set[str] = set()
+    for group in re.findall(r'<g class="mark">(.*?)</g>', pages["metrics"], re.S):
+        for cls in re.findall(r'<(?:rect|path)\b[^>]*\bclass="([^"]+)"', group):
+            rendered |= set(cls.split()) - {"hit"}
+    assert {"bar"} <= rendered and rendered & PUBLISHING_STATUSES, rendered
+    assert rendered <= targets, rendered - targets
+
+
+def test_chart_hover_keeps_the_fill():
+    """The hover rule outlines the mark; it does not change its fill, filter or visibility."""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    for selector, body in re.findall(r"^(svg\.chart[^{]*)\{([^}]*)\}", css, re.M):
+        if ":hover" in selector or ":focus" in selector:
+            for prop in ("fill", "opacity", "fill-opacity", "filter", "visibility"):
+                assert not re.search(rf"(?<![\w-]){prop}\s*:", body), (selector, prop)
+            width = re.search(r"\bstroke-width\s*:\s*([\d.]+)(px)?\s*;", body)
+            assert width and 1 <= float(width.group(1)) <= 2, selector

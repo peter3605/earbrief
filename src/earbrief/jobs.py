@@ -415,18 +415,21 @@ async def _run_job(
             )
     except (JobTimeout, TimeoutError):
         conn.rollback()
-        _account_for_failed_run(
-            engine,
-            morning,
-            config=config,
-            listener=listener,
-            day=day,
-            started_at=started_at,
-            earlier=earlier,
-            tokens=tokens.used,
-            characters=chars.used,
-            outcome="timeout",
-        )
+        try:
+            _account_for_failed_run(
+                engine,
+                morning,
+                config=config,
+                listener=listener,
+                day=day,
+                started_at=started_at,
+                earlier=earlier,
+                tokens=tokens.used,
+                characters=chars.used,
+                outcome="timeout",
+            )
+        except Exception as acc:  # the job must still be settled at once, not left to the sweep
+            log.warning("job spend not recorded: %s", type(acc).__name__)
         _finish(engine, job_id, "failed", "timeout")
         print(f"jobs: job {job_id} timed out; nothing published", file=sys.stderr)
         return 0

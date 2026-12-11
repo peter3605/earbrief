@@ -10,13 +10,13 @@ enum Route: CaseIterable {
     case me, linkApple, deleteAccount, newFeedLink
     case topics, setTopics
     case rules, addRule, setRule
-    case episodes, episode, rate
+    case episodes, episode, rate, listenEvents
     case onboardingAbout, firstEpisode
 
     var method: String {
         switch self {
         case .requestSigninLink, .signIn, .signInWithApple, .linkApple, .newFeedLink, .addRule,
-             .onboardingAbout:
+             .onboardingAbout, .listenEvents:
             "POST"
         case .signOut, .deleteAccount: "DELETE"
         case .me, .topics, .rules, .episodes, .episode, .firstEpisode: "GET"
@@ -40,6 +40,7 @@ enum Route: CaseIterable {
         case .episodes: "/api/v1/episodes"
         case .episode: "/api/v1/episodes/{episode_id}"
         case .rate: "/api/v1/episodes/{episode_id}/segments/{segment_id}/rating"
+        case .listenEvents: "/api/v1/listen-events"
         case .onboardingAbout: "/api/v1/onboarding/about"
         case .firstEpisode: "/api/v1/onboarding/first-episode"
         }
@@ -60,7 +61,26 @@ enum Route: CaseIterable {
     }
 }
 
+/// One place to hear that the server no longer knows the session (401 `unauthenticated`, EAR-B26d).
+/// `APIClient` fires it after clearing the token store; `AuthModel` subscribes. The handler runs on
+/// the main actor and `fire()` returns after it ran, so a caller that awaited the failed call can
+/// rely on the state having changed.
+final class UnauthenticatedHook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: (@MainActor @Sendable () -> Void)?
+
+    func subscribe(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        lock.withLock { self.handler = handler }
+    }
+
+    func fire() async {
+        guard let handler = lock.withLock({ self.handler }) else { return }
+        await MainActor.run { handler() }
+    }
+}
+
 protocol EarbriefAPI: Sendable {
+    var unauthenticated: UnauthenticatedHook { get }
     func requestSigninLink(email: String) async throws
     @discardableResult func signIn(linkToken: String) async throws -> Date
     @discardableResult func signInWithApple(identityToken: String, nonce: String) async throws -> Date
@@ -80,6 +100,7 @@ protocol EarbriefAPI: Sendable {
     func episode(id: Int) async throws -> EpisodeDetail
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply
     func newFeedLink() async throws -> String
+    func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String?
     func firstEpisode() async throws -> FirstEpisodeState
@@ -89,6 +110,7 @@ struct APIClient: EarbriefAPI {
     let baseURL: URL
     let session: URLSession
     let tokens: any TokenStore
+    let unauthenticated = UnauthenticatedHook()
 
     init(baseURL: URL, tokens: any TokenStore, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -187,6 +209,10 @@ struct APIClient: EarbriefAPI {
             body: RatingBody(rating: rating))
     }
 
+    func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply {
+        try await fetch(.listenEvents, body: ListenEventsBody(events: events))
+    }
+
     func newFeedLink() async throws -> String {
         let reply: FeedLinkReply = try await fetch(.newFeedLink)
         return reply.feedURL
@@ -248,7 +274,14 @@ struct APIClient: EarbriefAPI {
         guard let http = response as? HTTPURLResponse else { throw APIError.transport }
         guard (200..<300).contains(http.statusCode) else {
             let code = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            throw APIError.from(status: http.statusCode, code: code)
+            let error = APIError.from(status: http.statusCode, code: code)
+            // A bearer the server no longer accepts: forget it and tell the app, whatever the call
+            // was. `invalid_token` and `invalid_link` mean the submitted token failed, not the session.
+            if route.needsBearer, error == .unauthorized("unauthenticated") {
+                tokens.clear()
+                await unauthenticated.fire()
+            }
+            throw error
         }
         return data
     }

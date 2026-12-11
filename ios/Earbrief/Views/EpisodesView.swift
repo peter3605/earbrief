@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EpisodesView: View {
     @State var model: EpisodesModel
+    let services: PlayerServices
 
     var body: some View {
         List {
@@ -9,9 +10,11 @@ struct EpisodesView: View {
                 Text(empty)
             }
             ForEach(model.episodes, id: \.id) { episode in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(episode.title)
-                    Text(episode.date).font(.footnote).foregroundStyle(.secondary)
+                NavigationLink(value: episode) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(episode.title)
+                        Text(episode.date).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             if let message = model.message {
@@ -19,6 +22,9 @@ struct EpisodesView: View {
             }
         }
         .navigationTitle("Episodes")
+        .navigationDestination(for: Episode.self) { episode in
+            PlayerView(model: services.makeModel(episodeID: episode.id), services: services)
+        }
         .refreshable { await model.load() }
         .task { await model.load() }
     }

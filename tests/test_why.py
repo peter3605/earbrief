@@ -485,6 +485,32 @@ def outlets_of(conn: Connection, episode_id: int) -> list[tuple[str, str]]:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("count", "line"),
+    [(1, "Backed by 1 source<"), (3, "Backed by 3 independent sources<"), (0, None)],
+)
+async def test_the_players_sources_line_follows_the_spec_wording(
+    conn: Connection, client: Any, episode: int, count: int, line: str | None
+) -> None:
+    conn.execute(
+        text(
+            "UPDATE candidate_outcomes "
+            "SET detail = jsonb_set(detail, '{sources}', CAST(:n AS jsonb))"
+        ),
+        {"n": str(count)},
+    )
+
+    page = client.get(f"/listen/{episode}", params={"t": TOKEN}).text
+
+    assert page.count("<summary>Sources and why</summary>") == 2
+    if line is None:
+        assert "Backed by" not in page and "<p></p>" not in page
+    else:
+        assert page.count(line) == 2
+        assert "independent source<" not in page
+
+
+@pytest.mark.anyio
 async def test_the_player_shows_each_stories_outlets_and_reasons(
     conn: Connection, client: Any, episode: int
 ) -> None:
@@ -493,7 +519,10 @@ async def test_the_player_shows_each_stories_outlets_and_reasons(
     assert page.count("<summary>Sources and why</summary>") == 2
     for name, url in outlets_of(conn, episode):
         assert f'<a href="{url}" rel="noopener noreferrer">{name}</a>' in page
-    assert "Backed by " in page and " independent source" in page
+    for found in segment_why(conn, listener_id=listeners.PRIMARY, episode_id=episode).values():
+        n = found.independent_sources
+        expected = "Backed by 1 source<" if n == 1 else f"Backed by {n} independent sources<"
+        assert n >= 1 and expected in page
     assert any(sentence in page for sentence in TERM_SENTENCES.values() if "{n}" not in sentence)
     assert "weren't recorded" not in page
 

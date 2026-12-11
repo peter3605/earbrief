@@ -80,14 +80,16 @@ def test_no_page_promises_a_first_episode_within_minutes_while_the_jobs_are_off(
     assert "queues their first episode" not in page
 
 
-@pytest.mark.parametrize("route", PAGES)
-def test_no_page_claims_a_global_spend_cap_while_the_box_sets_none(
-    client: TestClient, route: str
-) -> None:
-    if _box_sets("GLOBAL_DAILY_SPEND_CENTS"):
-        pytest.fail("GLOBAL_DAILY_SPEND_CENTS is now set on the box: drop this test's premise")
-    page = _text(client.get(route).text)
-    assert "global cap" not in page and "global one" not in page
+@pytest.mark.parametrize("service", ["worker", "tick", "jobs"])
+def test_the_box_sets_a_positive_global_daily_spend_cap(service: str) -> None:
+    # Peter, 2026-12-10: 300 cents. Pages may mention the cap; removing it from any service that
+    # builds an episode (or setting something run.py would ignore) fails here. EAR-47d: set once
+    # in the shared settings; yaml.safe_load resolves the merge keys.
+    import yaml
+
+    compose = yaml.safe_load(BOX_COMPOSE.read_text())
+    value = compose["services"][service]["environment"]["GLOBAL_DAILY_SPEND_CENTS"]
+    assert str(value).isdecimal() and int(value) > 0
 
 
 @pytest.mark.parametrize("route", PAGES)
@@ -347,3 +349,20 @@ async def test_the_script_stage_is_true_of_the_sign_off_when_a_later_open_fails_
     stage = _stage(client.get("/how-it-works").text, "Script, then check it")
     assert not re.search(r"fixed open\w* and sign-off[^.,;]*when the open fails", stage), stage
     assert re.search(r"fixed open\w* of its own when the open fails", stage), stage
+
+
+@pytest.mark.parametrize("service", ["worker", "tick", "jobs"])
+def test_the_box_spend_cap_is_300_cents_as_run_reads_it(
+    service: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EAR-47c: the value on the box, read by the morning run's own parser, is a 300-cent cap.
+    import yaml
+
+    from earbrief.run import RunLimits
+
+    compose = yaml.safe_load(BOX_COMPOSE.read_text())
+    env = compose["services"][service]["environment"]
+    monkeypatch.setenv("GLOBAL_DAILY_SPEND_CENTS", str(env["GLOBAL_DAILY_SPEND_CENTS"]))
+    assert RunLimits.from_env().global_cap_cents == 300
+    monkeypatch.delenv("GLOBAL_DAILY_SPEND_CENTS")
+    assert RunLimits.from_env().global_cap_cents is None  # EI-11: unset in code is still no cap

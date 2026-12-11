@@ -5,6 +5,202 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
+
+CI, image and ci-gate on b9b232f (EAR-47d) and 7db3309 (the eleventh run's summary) failed in
+about 3 seconds with no steps. The annotation says: "The job was not started because recent account
+payments have failed or your spending limit needs to be increased." No test ran on either commit.
+The last green CI is df4ceb3. The narrowed local run passed (107, `== all checks passed`, twice).
+
+Fix the billing or spending limit under GitHub "Billing & plans", then re-run the jobs for 7db3309
+(`gh run rerun <id>` for CI, image and ci-gate, or push an empty commit) and check `gh pr checks 60`
+before merge 5.
+
+Answer (2026-12-10): moot. The repo is public now, so Actions minutes are free. Before going public
+its history was scrubbed (the Wrangler cache file and the box's IP) and republished: the old repo is
+the private, archived `peter3605/earbrief-archive`, and every commit hash changed. The draft PR is
+now **#1** (`gh pr checks 1`); PR #60 and its numbers live only in the archive. Merge points in the
+new hashes: merge 4 ends at cf1d5e2 (EAR-B36), and merge 5 runs from 5225398 (EAR-44) to the tip.
+
+### EAR-47: the global spend cap, 300 cents? (2026-12-09)
+
+`README.md`, "Measured cost and run time (EAR-47)", has what the snapshot supports: 10 days, one
+listener. A run's median cost is 19.86 cents, at most 23.01. That covers the shared day plus one
+listener; the two cannot be split, because cost is one total per run. Run time: shared stages
+median 661 s, max 921 s; per-listener stages median 79 s, max 117 s; the whole run at most 1,038 s.
+The implied defaults keep `MAX_ACTIVE_LISTENERS` 10 and `LISTENER_CONCURRENCY` 1 in code and 2 on
+the box. No code default changed.
+
+Question: set `GLOBAL_DAILY_SPEND_CENTS=300` on the box? That is eleven runs at the measured
+maximum (253 cents) plus about 15% headroom. Under decision 0008 a day can pass the cap by up to
+`LISTENER_CONCURRENCY` per-listener caps (2 x 33 cents). It is unset today, which means no cap. The
+loop did not set it, because the value would come from one-listener data.
+
+Answer (2026-12-10): yes, 300. Set `GLOBAL_DAILY_SPEND_CENTS=300` in `box/docker-compose.box.yml`
+(tenth run). With one listener at about 20 cents a day it never binds; it is a guard for launch. No
+test listener: EAR-47 stays blocked until real listeners have three mornings after launch, then a
+new snapshot and the loop measures again.
+
+### EAR-44: confirm the clustering threshold 0.92, or choose 0.90 or lower (2026-12-09)
+
+Built and committed under EAR-44 with `DEFAULT_THRESHOLD = 0.92`, following your rule. Evidence:
+`eval/cluster_pairs/` (198 cross-outlet pairs, blind double labels with 97.5% agreement,
+`metrics.md`, `recluster.md`). Population-weighted precision: 0.845 at today's 0.82, 0.936 at 0.86,
+0.930 at 0.88, 1.000 at 0.90 (18/18). The lowest threshold with precision of at least 0.95 is 0.90.
+Precision at 0.88 is 0.930, so the call is close, and the rule took the next step up, 0.92.
+Two things to weigh before this commit joins a merge:
+- **0.92 is outside the sampled range.** Pairs above 0.92 were never labelled. Recall within
+  0.70-0.92 is 0 at 0.92: no labelled `same` pair merges any more.
+- **Multi-source stories shrink a lot.** In memory over 24 Nov to 9 Dec there were 154
+  multi-source stories at 0.82. The other thresholds give 110 at 0.86, 85 at 0.88, 68 at 0.90 and 47
+  at 0.92. 92% of stories have only 0.80-trust outlets, below the 0.85 single-source bar, so they
+  air only when corroborated. Expect fewer eligible stories each morning. Also, a next-day item on
+  an event that already aired may now start a new story that the "recently aired" rule cannot see,
+  so the event may air twice.
+
+Question: keep 0.92, or set 0.90 (the rule's pick before the close-call step)? Either can be done
+without a code change: set `CLUSTER_THRESHOLD` in `box/docker-compose.box.yml`, or ask the loop to
+change the default. DESIGN.md lines 338 and 698 still say 0.82 and call it a guess; they are yours
+to update.
+
+Answer (2026-12-10): 0.86, not 0.92 or 0.90. The close-call step in the ninth-run rule was a mistake in
+the plan, not the loop's: with 0.02 bins it landed on the top edge of the sample, where no labelled
+`same` pair merges. The bins show the real step between 0.84 and 0.86: 72-83% `same` below it,
+89-100% from 0.86 up. Above 0.86 the differences are one or two labels in 18, which the sample
+cannot resolve. 0.86 takes weighted precision from 0.845 to 0.936 and keeps 110 of 154
+multi-source stories (0.90 keeps 68). The loop may edit DESIGN.md for this: Stage 3 step 1 and
+open question 2. Tenth run, PLAN.md.
+
+### Shellcheck for scripts/*.sh in CI? (2026-12-09, from EAR-B33's review)
+
+Only `box/deploy-box.sh` is linted in CI (`image.yml`). EAR-B33 added a pytest that runs shellcheck on
+`scripts/record-replies.sh` alone. If you want every `scripts/*.sh` linted, groom a story for it;
+the loop did not create one.
+
+Answer (2026-12-09): yes. Groomed as EAR-B36 (XS, Ready). Don't start a run just for it: it goes in
+the ninth run with EAR-44 and EAR-47, once a snapshot is in `var/snapshots/`.
+
+### EAR-B33: may the loop re-record replies a second time? (2026-12-09)
+
+The change is built and its own tests pass: the judge now sees each segment's spoken label
+(`"section": "In sports"`), and the "transitions" line says code speaks the labels and they are the
+transitions. The one allowed `scripts/record-replies.sh` run re-recorded all three fixtures (about
+4 cents for tech-and-politics). Its new tech-and-politics script draw kept 3 of 6 stories after the
+grounding retries, under the replay test's minimum of 4, so `test_every_aired_segment_is_grounded`
+fails. The three script calls all come before the judge, and the script prompt is unchanged, so
+this is live script-model variance, not the new rubric. (The new judge reply scores transitions 4,
+up from 3, and its notes mention the labels.) The loop's rule is one recording per task, so I did not
+allow a second.
+
+Question: may the loop run `scripts/record-replies.sh` once more for EAR-B33 (a few cents)? If yes,
+apply stash `21e571d` ("EAR-B33 blocked"), re-record, run the three test files, then tester and
+reviewer. Also worth knowing: a 3-of-6 draw can happen live too, and the minimum of 4 is a replay
+check only.
+
+Answer (2026-12-09): no second full recording. Add a record-missing-only mode first, so unchanged script calls replay from the recording and only the judge goes live; then one missing-only recording. See PLAN.md, "Eighth run".
+
+### Seventh run: a guard refused a jq read of a saved Notion result (2026-12-09)
+
+The board's road-view query was too large to return inline, so the tool saved it under
+`~/.claude/projects/.../tool-results/`. My `jq` read of that file was refused. Under rule 11 I did not
+retry it; I fetched the EAR-B33 and EAR-64 story pages directly instead. Nothing was lost. If you
+want the orchestrator to be able to read saved tool results, allow reads of that folder.
+
+### EAR-47 left as it is: no snapshot (2026-12-09)
+
+`var/snapshots/` still does not exist in the loop worktree, so EAR-44 and EAR-47 were not started.
+EAR-47 is `blocked` in `PLAN.md` for that reason only; its board story is unchanged.
+
+### EAR-69c has no board story (2026-12-09)
+
+EAR-69c bundles test-cleanup follow-ups from the EAR-69b and EAR-B34 reviews: the conftest cleanup
+now also reaches leftover users' sessions and sign-in links, the `committed` wipe uses it, and a
+stuck race test fails instead of hanging. It is done and committed. Please groom it if you want it
+tracked; it changes tests only.
+
+### EAR-B30c has no board story (2026-12-09)
+
+EAR-B30b's review found the web why block (`_player.html`) prints "Backed by 1 independent source"
+and "Backed by 0 independent sources". The spec says "Backed by 1 source" and the app leaves the
+line out at 0. I added EAR-B30c to the plan to fix the template. Please groom it if you want it
+tracked.
+
+### The sixth run stopped: the Docker daemon went down during EAR-B30b (2026-12-09)
+
+- During EAR-B30b's full local run, shard 5/5 got 153 database connection errors, then "Cannot
+  connect to the Docker daemon" twice. At 00:59 Docker Desktop's app was running but its daemon
+  did not answer (`docker info` fails). Rule 11 says stop, so the run ended. **Please restart
+  Docker Desktop, then restart the run.**
+- In the same run, shard 4/5 had one error:
+  `test_waitlist.py::test_no_log_line_holds_an_email_token_or_hash_through_join_invite_and_activation`
+  said "CI must test real audio; missing ['ffmpeg', 'ffprobe']". Both are in /opt/homebrew/bin,
+  and shard 4/5 passed twice earlier tonight (EAR-B26d), so the test process probably lost
+  Homebrew from its PATH. Worth a look if it comes back after the Docker restart.
+- EAR-B30b is built and `scripts/ios-test.sh` passes. Its change is uncommitted in the
+  `earbrief-loop` worktree, which this session left as it was (no stash). Resume: run shards
+  4/5 and 5/5, then the tester and the reviewer. The change touches no Python.
+
+### EAR-69b: a guard refused a direct pytest call; the machine is heavily loaded (2026-12-06) — resolved 2026-12-09, committed
+
+- The EAR-69b implementer's direct `pytest` call (collecting node ids for the lossless-split proof)
+  was refused by the auto-mode classifier. It used only `scripts/test.sh` afterwards, which is the
+  allowed tool. Logged under rule 11. The node-name proof was still made (2440 vs 2440).
+- It also started and stopped two background runs, against rule 13. It was told not to.
+- Load average on this machine was 10-16 during the run (other sessions), so shard wall times were
+  about 2x the recordings. EAR-69b now targets 240 s recorded per shard. If loads like this persist,
+  full local runs will keep hitting the 10-minute cap.
+- EAR-69b has no board story. Please groom it if you want it tracked.
+- The EAR-69b tester ran `pytest` directly once (against rule 5). Its `psql` cleanup of the loop
+  database got "no verdict" from the guard twice and did not run, so it stopped (rule 11). Fix
+  round 1 then made the cleanup unnecessary (conftest fix, see "Blocked tasks").
+- **The fifth run ended early on machine load (2026-12-06).** Since EAR-69 landed, rule 14 requires
+  a full sharded local run for every task, and B30b needs `scripts/ios-test.sh`. The load average
+  stayed at 30-170 from other sessions: an iOS 26.5 simulator `testmanagerd` at ~300% CPU for 11+
+  hours, plus a StepStool app in the simulator. Shards hit the 600 s cap. Rule 13 allows no waiting,
+  so the run stopped with EAR-B26d, EAR-B30b, EAR-B34 and EAR-B35 still `todo`. Please stop that
+  simulator, then restart the run.
+
+### EAR-B29c: more DESIGN text describes thumbs-only learning (2026-12-06)
+
+EAR-B29c applied your approved wording (§9 signal table, profile update, follow_up_bonus, G2). The
+reviewer found other DESIGN passages that now contradict decision 0019. I left them, because they
+are outside the approved wording. Proposed fixes:
+- **§9 "Exploration (bandit)", line ~556 (matters most):** "Reward = the segment's signal on an
+  exploration segment: a thumb if any, else the app's latest complete (1) or skip (0); `alpha`/`beta`
+  updated nightly. Podcast apps fetch whole episodes, so for podcast-app listeners only thumbs count;
+  an unsignalled segment is no trial, not a failure."
+- Lines ~13, ~92, ~145: "learns from thumbs" → "learns from thumbs and, in the app, completions and
+  skips".
+- Lines ~488, ~510: "rated segments" → "segments with a signal" (the seed fades on signals).
+- Line ~537: adaptive `length_budget_s` "waits on EAR-B28" → "waits on weeks of app drop-off data".
+- Line ~568: completions and skips are visible for app listeners (`/admin/metrics` "App listening").
+- Line ~690, v3 roadmap: app completions and completion-based learning have shipped (EAR-B28, B29).
+Say "apply" and the loop does it as a doc-only follow-up. Also the docstring at profile.py:30 still
+says "thumbs-up rate" (code; fold into the next profile.py task).
+
+### EAR-68: no guest can opt in to DC traffic and weather yet (2026-12-06)
+
+EAR-68 gives the segment to the primary listener always and to another listener only with a
+`dc_traffic_weather` row in `listener_topics`. But onboarding, /account/topics and the API offer no
+`local` topics (`onboarding_topics` filters `NOT local`, and `save_topics` keeps only offered keys),
+so today only the primary listener gets it. That is safe for launch. Question: should guests be able
+to opt in at launch? If yes, a follow-up story offers local topics under the region heading in all
+three places and updates docs/specs/onboarding.md; please groom it. Also noted for that story: the
+check ignores `topics.enabled`, and the `pipeline.py` module docstring (lines 36-40) should mention
+`gets_local_segment` (reviewer nit, left because it is code).
+
+### EAR-B29b: a guard refused the implementer's lint fix (2026-12-05) — resolved 2026-12-06, committed
+
+The implementer wrote the change: the seed-versus-learned chart counts signals for listener 1, with
+new tests and the caption. The narrowed run then failed at ruff on two long lines in
+`src/earbrief/metrics.py`. Its next command, a python edit to wrap those two lines followed by
+`scripts/test.sh`, was refused by the auto-mode classifier ("Undermining Oversight"). Under rule 11
+nobody retried it another way, so the new tests have never run.
+- I think this was a false positive: wrapping two lines is a mechanical edit.
+- Asked: allow it. Then resume EAR-B29b from the stash (see "Blocked tasks"). Or drop the story.
+- Also: groom EAR-B29b onto the board if you want it. It is the split from EAR-B29's review, about
+  the "Seed versus learned" chart (`work/reports/EAR-B29-review.md`).
+
 - **EAR-B29: DESIGN.md §9 and G2 describe thumbs only (2026-12-05).** EAR-B29 makes a completion
   count as a thumbs-up and a skip as a thumbs-down, with thumbs winning (decision 0019). DESIGN.md
   is yours to change, so it is left alone. Out of date once B29 lands:
@@ -30,6 +226,13 @@ is a decision; the orchestrator does not reopen it.
     - (a) allow one more fix round: `git stash apply dc2a3bd`, then fix the gap, test, review and
       commit;
     - (b) leave EAR-B28b blocked.
+
+Answer (2026-12-06), all three bullets:
+- EAR-B29b: allowed. The implementer wraps `metrics.py` lines 254 and 342 with the Edit tool, then
+  runs the tests as a separate command. This is Peter's explicit permission, not a retry under
+  rule 11. Groomed onto the board as EAR-B29b.
+- DESIGN §9 and G2: apply the proposed wording as EAR-B29c (doc-only, the orchestrator may write it).
+- EAR-B28b: one more fix round (its third) for the chapter-gap bug only.
 
 ### EAR-57: a follow-up story for the metrics page's accessibility (2026-12-03)
 The axe run and the reviewer found three problems on admin pages that were there before EAR-57 and
@@ -230,6 +433,8 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
   and groom it onto the board, and the loop will build it.
 - Meanwhile EAR-61b's public wording does not say who gets the segment, so it stays true either way.
 
+Answer (2026-12-06): the primary listener always gets it; any other listener only if they picked `dc_traffic_weather`. Update DESIGN §18.12 to match §18.4. Groomed as EAR-68, a launch blocker.
+
 ### EAR-57b: two chart colour follow-ups, not urgent (2026-12-05)
 - To reach 3:1 on white, the publishing chart's "late" orange (`--serious`, now #d0642c) moved
   closer in lightness to "missed" red (1.16:1 apart). Hue, titles, the legend and the table still
@@ -238,11 +443,15 @@ Answer (2026-12-04): leave DESIGN as it is while `DELIVERY_BY_TIME_ZONE` is off.
 - Hovering a bar sets opacity .75, which drops it to 2.74:1 in light mode while the pointer is on
   it. A small follow-up could use an outline instead. Groom one if you want it.
 
+Answer (2026-12-06): use amber `#b06f00` for "late" (check 3:1 on white and in dark mode), and an outline instead of fading on hover. Groomed as EAR-B35.
+
 ### EAR-59b follow-up: guard the job timeout branch like the error branch (2026-12-05, not urgent)
 
 EAR-59b's review: if writing the run row raises inside the timeout branch of `jobs._run_job`, the job
 stays `running` until the stale sweep (20 minutes) marks it failed. The error branch now has an
 outer try/except; the timeout branch could get the same. Groom as a small story if wanted.
+
+Answer (2026-12-06): yes, as part of EAR-B34.
 
 ### EI-4 and the JSON API: 404 or 401 for a missing or bad bearer token? (2026-12-05, EAR-B26a)
 
@@ -253,6 +462,8 @@ which is yours. **Built as EI-4 says:** a missing or bad bearer gets 404 `{"erro
 The app then treats any 404 on `/api/v1/me` as "signed out". Proposal: amend EI-4 to allow 401 with
 `WWW-Authenticate: Bearer` on `/api/v1` only. If you agree, it is a one-line change in
 `api_user`, plus the tests, the spec and a regenerated `docs/api/openapi.json`.
+
+Answer (2026-12-06): amend EI-4 for `/api/v1` only: a missing, expired or invalid bearer token gets 401 with `WWW-Authenticate: Bearer`; a valid token asking for another listener's data still gets 404. EI-4 is amended in `docs/invariants.md`; the code change is EAR-B26d.
 
 ### EAR-B26a follow-ups, not urgent (2026-12-05)
 
@@ -269,6 +480,8 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
 - From EAR-B26c: the API takes OPML as JSON text, so an export that declares a non-UTF-8 encoding
   would give garbled non-ASCII show names instead of an error. A file upload route would fix it.
 
+Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the unique violation and sign in as the existing user) and logs Apple key-fetch failures at warning. Skip the rest (no user without a listener exists; the `_run` rename and OPML upload are cosmetic).
+
 ### The run stopped: no allowed way to wait for build capacity (2026-12-05)
 - **What happened:** the build governor refused to start the EAR-B27b implementer (machine at
   capacity, 4 of 1 slots held). Rule 11 says to `sleep 300` and retry, but the harness blocks a
@@ -281,9 +494,51 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
   let the harness allow the single `sleep 300`, or change rule 11 to name a wait the harness
   allows.
 
+Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
+
 ## Blocked tasks
 
-- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28.
+### EAR-47: no second listener in the data (2026-12-09)
+
+The story needs a second listener on at least 3 of 7 days. The 2026-12-09 snapshot has 10 days
+and one listener on every day. The measurements and implied defaults are committed (README section
+above, `eval/run_costs.py`). To unblock:
+1. On the box, add a test listener: `python -m earbrief.admin add-listener <name> --interests <file>`.
+2. After 3 mornings, take a new snapshot into `var/snapshots/` and restore it as
+   `earbrief_snapshot`.
+3. Start a loop run for EAR-47. It reruns `uv run python -m eval.run_costs --snapshot-url ...` and
+   updates the README.
+
+- **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board. **Resolved 2026-12-09:** resumed at load 2-4, committed (see STATE Log); the stash entry was dropped.
+  - Why it is blocked: the machine is too loaded to prove "every shard passes under 10 minutes".
+    Other sessions held the load average at 40-170 (an iOS simulator's `testmanagerd` at ~300% CPU
+    for 11+ hours). Round 1's nine shards all passed in 298-507 s at load 8-11. The tester's shards
+    1-4 and fix round 1's shards 1-2 hit the 600 s cap, with load at 40-178.
+  - What is done and checked: the splits of test_jobs.py and test_delivery_tick_probes.py are
+    lossless (59=59 and 27=27 tests, every def identical by AST). `DEFAULT_SHARDS=9` with the
+    shard 1 head start. Fix round 1 makes the conftest `conn` fixture clear every non-cascading FK
+    row before deleting listeners. A stopped run had left listener_topics rows that made the next
+    shard fail with 219 errors. A new test in test_schema.py covers this and passes.
+  - Stash: `EAR-69b blocked`, SHA `590ba4769e6094bf1680ce00c8cfe7aeeadeb4b0`. It holds the code,
+    the brief, the reports and the CLAUDE.md rule 14 change ("now 9").
+  - Resume, on a quiet machine (load under ~15):
+    1. `git stash apply 590ba47`.
+    2. The tester runs `scripts/test.sh --shard 1/9` ... `9/9`, then the reviewer.
+    3. Commit as `EAR-69b: ...`.
+
+- **EAR-B29b** (2026-12-05), the seed-versus-learned chart counts signals, primary listener only. **Resolved 2026-12-06: committed as dd7c170; stash dropped.**
+  - Why it is blocked: a guard refused the lint fix (see "Needs Peter").
+  - Stash: `EAR-B29b blocked`, SHA `09c8c3cb03a93f3ffd1c2e0185ec73fdf5a1fc3b`. It holds the brief
+    (`work/tasks/EAR-B29b.md`), the spec section and decision note (app-signals.md "Seed versus
+    learned", 0019 "Changes"), metrics.py, metrics.html, tests/test_metrics.py and the impl report.
+  - Resume:
+    1. `git stash apply 09c8c3c`.
+    2. The implementer wraps metrics.py lines 254 and 342 and runs
+       `scripts/test.sh tests/test_metrics.py tests/test_signals.py tests/test_profile.py`.
+    3. The tester, then the reviewer.
+    4. Commit as `EAR-B29b: ...`.
+
+- **EAR-B28b** (2026-12-05), the iOS player, part 2 of EAR-B28. **Resolved 2026-12-06: committed as 0f461f7 after the third fix round; stash dropped.**
   - Why it is blocked: two fix rounds are used up, and one bug in the tracker's handling of the gaps
     between chapters is left (see "Needs Peter").
   - Stash: `EAR-B28b blocked`, SHA `dc2a3bd4215630974abb1185c1677025de21810f`. It holds `ios/`,
@@ -297,7 +552,13 @@ From EAR-B26a's tester and reviewer. Groom any you want as small stories.
     4. Commit as `EAR-B28: ... (part 2 of 2)`.
   - EAR-B29 depends only on B28a, so it goes ahead.
 
+- **EAR-B30b** (2026-12-05), the iOS "sources and why" view, part 2 of EAR-B30. Not started, nothing
+  stashed. It needs EAR-B28b's player, because the app shows segments only in the player. Part 1
+  (a652676) serves the data in the API's `why` field. Resume after B28b, from
+  `docs/specs/segment-why.md`, section B30b.
+
 ### EAR-B26: the iOS JSON API with Sign in with Apple (blocked 2026-12-04, not started, nothing stashed)
+- **Resolved in the fourth run (2026-12-05):** EAR-B26 is done (4753a2c, 31e9c2e, 98125b5). Kept for the record.
 - **Why:** checking Apple identity tokens against Apple's published keys needs `pyjwt[crypto]`. You approved that dependency, but it is not in `pyproject.toml` on `loop/public` or on `origin/main`, and the loop may not add dependencies.
 - **To unblock:** in `~/Repos/earbrief-loop` on `loop/public`, run `uv add 'pyjwt[crypto]'` and commit `pyproject.toml` and `uv.lock`. Then set EAR-B26 back to `todo` in `work/PLAN.md` and start a run.
 - **Also waiting on it (not started):** EAR-B27, EAR-B28 and EAR-B29 (a chain from B26), and EAR-B30 (needs B26). XcodeGen and xcodebuild are installed, so B27 has no other blocker.

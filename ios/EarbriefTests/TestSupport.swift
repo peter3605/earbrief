@@ -63,6 +63,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 /// A fake EarbriefAPI for view-model tests. Only `me`, `signIn`, `signOut` and friends used by
 /// AuthModel are configurable; the rest fail the test if called.
 final class FakeAPI: EarbriefAPI, @unchecked Sendable {
+    let unauthenticated = UnauthenticatedHook()
     var meResult: Result<Me, Error> = .failure(APIError.notFound)
     var signInResult: Result<Void, Error> = .success(())
     var requestLinkResult: Result<Void, Error> = .success(())
@@ -119,9 +120,28 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         try setRuleResult.get()
     }
     func episodes() async throws -> [Episode] { try episodesResult.get() }
-    func episode(id: Int) async throws -> EpisodeDetail { fatalError("unused") }
+    var episodeResult: Result<EpisodeDetail, Error> = .failure(APIError.notFound)
+    var episodeCalls: [Int] = []
+    func episode(id: Int) async throws -> EpisodeDetail {
+        episodeCalls.append(id)
+        return try episodeResult.get()
+    }
+    var rateResult: Result<Void, Error> = .success(())
+    var rateSent: [(episodeID: Int, segmentID: Int, rating: Int)] = []
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply {
-        fatalError("unused")
+        rateSent.append((episodeID, segmentID, rating))
+        try rateResult.get()
+        return RatingReply(segmentID: segmentID, rating: rating)
+    }
+    /// Results for successive `sendListenEvents` calls; the last repeats.
+    var listenResults: [Result<ListenEventsReply, Error>] = [.success(ListenEventsReply(accepted: 0, duplicates: 0, rejected: 0))]
+    var listenSent: [[ListenEvent]] = []
+    var listenHook: (() async -> Void)?
+    func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply {
+        let i = min(listenSent.count, listenResults.count - 1)
+        listenSent.append(events)
+        await listenHook?()
+        return try listenResults[i].get()
     }
     func newFeedLink() async throws -> String {
         newFeedLinkCalls += 1

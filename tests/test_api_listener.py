@@ -132,14 +132,14 @@ ROUTES = [
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES)
-def test_no_bearer_a_bad_one_or_a_web_token_is_404(
+def test_no_bearer_a_bad_one_or_a_web_token_is_401(
     world: World, method: str, path: str, body: object
 ) -> None:
     web = accounts.create_session(world.conn, world.ada_user, kind="web", now=NOW)
     for headers in ({}, world.site.bearer("nope"), world.site.bearer(web), {"Authorization": "x"}):
         r = world.client.request(method, API + path, json=body, headers=headers)
-        assert r.status_code == 404 and r.json() == {"error": "not_found"}, headers
-        assert "www-authenticate" not in r.headers
+        assert r.status_code == 401 and r.json() == {"error": "unauthenticated"}, headers
+        assert r.headers["www-authenticate"] == "Bearer"
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES)
@@ -446,12 +446,14 @@ async def test_a_second_listener_cannot_see_rate_or_toggle_the_firsts_things(
     eid = await story_episode(world, new_source)
     first, _ = segment_ids(world.conn, eid)
     pid = add_rule(world, "less celebrity news").json()["preference_id"]
-    assert world.get(f"/episodes/{eid}", "bea").status_code == 404
-    assert rate(world, eid, first, 1, "bea").status_code == 404
+    other_episode = world.get(f"/episodes/{eid}", "bea")
+    assert other_episode.status_code == 404 and "www-authenticate" not in other_episode.headers
+    other_rating = rate(world, eid, first, 1, "bea")
+    assert other_rating.status_code == 404 and "www-authenticate" not in other_rating.headers
     toggle = world.client.patch(
         f"{API}/rules/{pid}/0", json={"active": False}, headers=world.hdr("bea")
     )
-    assert toggle.status_code == 404
+    assert toggle.status_code == 404 and "www-authenticate" not in toggle.headers
     assert world.get("/episodes", "bea").json() == {"episodes": []}
     assert world.get("/rules", "bea").json() == {"groups": []}
     assert world.conn.execute(text("SELECT count(*) FROM segment_ratings")).scalar_one() == 0

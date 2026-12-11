@@ -1,0 +1,88 @@
+# The staging check (EAR-64, decision 0022, docs/specs/staging.md): one
+# fake-provider morning on the image being deployed, against the
+# earbrief_staging database, before deploy-box.sh touches production.
+#
+# Always run by deploy-box.sh as
+#   docker compose -f /opt/earbrief/docker-compose.staging.yml \
+#     --project-directory /opt/earbrief/staging \
+#     --env-file /opt/earbrief/staging/.env ...
+# so neither ${VAR} interpolation nor env_file can read production's
+# /opt/earbrief/.env. That .env holds /earbrief/staging/* from SSM plus
+# EARBRIEF_IMAGE, and nothing else.
+#
+# Nothing here can spend: `environment` beats env_file, so no SSM value can turn
+# a real provider on (EI-3, EI-9). No container_name and no `edge` network: it
+# can neither collide with production's containers nor be reached by the shared
+# Caddy. The web service runs only for the probe; `down -v` removes it and the
+# audio volume afterwards.
+name: earbrief-staging
+
+x-staging: &staging
+  image: ${EARBRIEF_IMAGE:?EARBRIEF_IMAGE must be set (deploy-box.sh writes it into the staging .env)}
+  env_file:
+    - path: .env
+      required: true
+  environment: &settings
+    DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in the staging .env}
+    LLM_PROVIDER: fake
+    TTS_PROVIDER: fake
+    LLM_FALLBACK_PROVIDER: ""
+    LOCAL_SEGMENT: "off"
+    # A staging run never pushes; the failure alert is a plain `docker run` in deploy-box.sh.
+    NTFY_TOPIC: ""
+    EARBRIEF_STAGING: "1"
+    PUBLIC_BASE_URL: http://localhost:8000
+    AUDIO_DIR: /data/audio
+  volumes:
+    # The image creates /data/audio owned by uid 10001, so a fresh volume is writable.
+    - staging-audio:/data/audio
+  restart: "no"
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "2"
+
+services:
+  # Started by `up -d --wait web`; the one-shot services below sit behind a
+  # profile so `up` never starts them.
+  web:
+    <<: *staging
+    command: ["web"]
+    environment:
+      <<: *settings
+      PORT: "8000"
+    mem_limit: 160m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Empties the staging schema and audio volume (refuses unless it is staging).
+  reset:
+    <<: *staging
+    profiles: ["oneshot"]
+    command: ["python", "-m", "earbrief.staging", "reset"]
+    mem_limit: 160m
+
+  migrate:
+    <<: *staging
+    profiles: ["oneshot"]
+    command: ["alembic", "upgrade", "head"]
+    mem_limit: 384m
+
+  # Today's morning run on fake providers and live feeds.
+  worker:
+    <<: *staging
+    profiles: ["oneshot"]
+    command: ["worker"]
+    mem_limit: 384m
+
+volumes:
+  staging-audio:

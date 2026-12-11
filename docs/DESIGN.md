@@ -23,7 +23,7 @@ The system learns what I want to hear from two signals: a thumbs up or down on e
 | # | Goal | How it's measured |
 |---|------|-------------------|
 | G1 | A 5–8 minute episode published by 6:00am local, every day | Publish success rate ≥ 99% over 30 days |
-| G2 | Content I actually want | Thumbs-up share of rated story segments ≥ 70% after v1 |
+| G2 | Content I actually want | Thumbs-up share of rated story segments ≥ 70% after v1; for app listeners, also segment completion rate by story position (`/admin/metrics`) |
 | G3 | Every factual claim traces to a source | Grounding validation pass rate ≥ 95%, zero unsourced entities in published scripts |
 | G4 | Credible sources only | 100% of items come from the allowlist; no story runs on a single low-trust source |
 | G5 | Cheap and unattended | < $10/month all-in, no manual steps on a normal day |
@@ -335,7 +335,7 @@ Then embed each item's `title + summary` (one batched embeddings call).
 
 Within a rolling 48-hour window:
 
-1. Greedy agglomerative clustering on cosine similarity, threshold ~0.82 (tune on real data).
+1. Greedy agglomerative clustering on cosine similarity, threshold 0.86 (tuned on a labelled sample of real pairs, EAR-44).
 2. Collapse citation chains: items sharing a `cites_source` and an entity set count as one independent source.
 3. `independent_source_count` = distinct **originating** outlets in the cluster.
 4. Canonical item = highest `trust_score`, tie-broken by longest `summary`.
@@ -359,11 +359,11 @@ score = 0.30 · cosine(story.embedding, profile.embedding)
       + 0.15 · recency_decay(published_at, half_life=12h)
       + 0.15 · max_trust
       + 0.10 · log1p(independent_source_count) / log(5)
-      + 0.10 · follow_up_bonus          -- 1 when I thumbed up the parent story (completions once the app player reports them)
+      + 0.10 · follow_up_bonus          -- 1 when the parent story's segment has a positive signal (thumb up, or completed in the app)
       +        preference_adjustments   -- from parsed_rules, additive/multiplicative
 ```
 
-Until the app's own player reports completions (EAR-B28), `follow_up_bonus` is earned by the listener's latest rating on the parent story's segment being a thumbs-up.
+`follow_up_bonus` is earned when the parent story's segment has a positive signal: the listener's latest thumb on it is up, or, with no thumb, the app reported it completed. A thumbs-down blocks it even if the segment was completed (decision 0019).
 
 **Select** with maximal marginal relevance to avoid five angles on one story:
 
@@ -516,19 +516,22 @@ seed_weight = max(0, 1 − rated_segment_count / 60)
 | Typed preference | Feedback page | Highest — becomes a rule, not a weight |
 | Thumbs down on a segment | `/listen` or feedback page | Strong negative |
 | Thumbs up on a segment | `/listen` or feedback page | Strong positive |
+| Segment completed in the app | App player (`app_listen_events`) | Strong positive; a thumb on the same segment wins |
+| Segment skipped in the app | App player (`app_listen_events`) | Strong negative; a thumb on the same segment wins |
 | Segment not rated | — | Neutral: no signal, never a negative |
 | Episode fetched | Audio request, logged per episode | Ignored (apps auto-download) |
 
-Completions and skips are not signals today. They wait on the app's own player reporting them (EAR-B28).
+Each story segment gives at most one signal per listener: its thumb if it has one, otherwise the latest completion or skip the app reported. Starts and stops on their own give nothing, and the open and close are never signals (decision 0019).
 
 ### Nightly profile update
 
 ```
-up    = embeddings of segments thumbed up   in last 60d, time-decayed (half-life 21d)
-down  = embeddings of segments thumbed down in last 60d, same decay
+up    = embeddings of segments with a positive signal in last 60d, time-decayed (half-life 21d)
+down  = embeddings of segments with a negative signal in last 60d, same decay
+        -- signal: the thumb if any, else the app's latest complete (+) or skip (−)
 learned = normalize( mean(up) − 0.5 · mean(down) )          -- then blended with the seed (9.0)
 
-topic_weights[t] = smoothed thumbs-up rate for topic t   (Beta(1,1) prior)
+topic_weights[t] = smoothed positive-signal rate for topic t   (Beta(1,1) prior)
 ```
 
 `length_budget_s` is a fixed setting (`SCRIPT_LENGTH_S`); adapting it needs drop-off data, which waits on EAR-B28. Topic weights are stored as plain readable JSON so the profile can be inspected — "tactical_analysis: 0.81, transfer_rumors: 0.12" — and hand-corrected.
@@ -692,7 +695,7 @@ Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a 
 ## 16. Open questions
 
 1. **Byte-offset precision.** *Answered:* it does not matter. Byte ranges cannot show what was played (EAR-25), so per-segment thumbs replaced them and nothing depends on byte→time precision.
-2. **Clustering threshold.** 0.82 is a guess; tune on two weeks of real data before trusting `independent_source_count`.
+2. **Clustering threshold.** *Answered (2026-12-10):* 0.86, from a blind-labelled sample of 198 production pairs in `eval/cluster_pairs/`.
 3. **Prefetch filtering.** *Answered:* all of it, in Apple Podcasts (EAR-25: the whole file within two seconds of play). Per-segment thumbs replaced range-derived listening data.
 4. **Trust score maintenance.** Hand-set scores drift. Worth a quarterly review, or just leave them?
 5. **Follow-up fatigue.** A developing story can dominate for days. Does the 7-day re-air rule handle it, or is an explicit per-storyline cap needed? The follow-up bonus (decision 0002) can make it worse: one thumbs-up on a parent adds up to 0.10 to every follow-up, on every later day, until it is rated down.
@@ -907,9 +910,13 @@ Peter's decision before EAR-B26.
 ### 18.12 What stays Peter-only
 
 - `/admin` and the metrics page, source management, invites, and the listeners view (EAR-66).
-- Email-in, the DC local segment (weather and traffic), and ntfy alerts.
+- Email-in and ntfy alerts.
 - Trust scores, credibility rules and the catalog's sources (EAR-52).
 - Anything in AWS: SES sending, SSM settings, timers and the S3 rules.
+
+The DC local segment (traffic and weather) is not Peter-only: the primary listener always gets it,
+and any other listener gets it only after choosing the opt-in "DC traffic and weather" topic
+(`dc_traffic_weather`, §18.4). With `LOCAL_SEGMENT=off` nobody gets it (EAR-68).
 
 ### 18.13 Privacy
 
