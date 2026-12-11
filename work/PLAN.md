@@ -155,6 +155,24 @@ never runs at 0.92. Never rebase, merge or reset.
   the EAR-56 item in after-merge.md that asks Peter to set it. Reviewer only, unless a test reads the
   compose file.
 
+**Eleventh run (Peter, 2026-12-10).** One task (Phase G), from EAR-47c's review. Peter merges
+prefixes of `loop/public`: merge 4 ends at bf0371e, and merge 5 takes 24fb932 through this run's
+last commit, so the threshold, the cap and this fix reach main together. Never rebase, merge or
+reset.
+- **EAR-47d, commit as `EAR-47: ...`; the story stays blocked.** The `jobs` service checks
+  `GLOBAL_DAILY_SPEND_CENTS` (`src/earbrief/jobs.py`), but in `box/docker-compose.box.yml` only
+  `worker` and `tick` set it. Once `FIRST_EPISODE_JOBS` is on, first episodes would skip the cap.
+  - Move `GLOBAL_DAILY_SPEND_CENTS: "300"` into the shared `*settings` block, so every service that
+    builds an episode gets it from one place, and remove it from `worker` and `tick`.
+  - Widen the test that requires `worker` and `tick` to match: every service that reads the cap
+    (`worker`, `tick`, `jobs`) must resolve it to 300.
+  - Check what else `jobs.py` reads. Another setting that `worker` sets and `jobs` lacks (for
+    example `LISTENER_CONCURRENCY`) gets the same value the same way; say so in the commit. Anything
+    that would change a value goes under "Needs Peter".
+  - Remove the "Before you do (EAR-47c review)" warning from the EAR-59 item in
+    `docs/checklists/after-merge.md`.
+  - Reviewer. Tester too if the change goes beyond the compose file and its test.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -260,6 +278,12 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 |---|---|---|---|
 | EAR-44f | Threshold 0.86 per Peter's answer: default, eval choice and Decision, recluster.md, DESIGN.md, after-merge | | done |
 | EAR-47c | Set GLOBAL_DAILY_SPEND_CENTS=300 in the box compose file (EAR-47 stays blocked) | | done |
+
+## Phase G: eleventh run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-47d | Give the `jobs` service the global spend cap (move it into `*settings`; EAR-47 stays blocked) | | todo |
 
 ## Notes
 
