@@ -80,10 +80,11 @@ def test_no_page_promises_a_first_episode_within_minutes_while_the_jobs_are_off(
     assert "queues their first episode" not in page
 
 
-@pytest.mark.parametrize("service", ["worker", "tick"])
+@pytest.mark.parametrize("service", ["worker", "tick", "jobs"])
 def test_the_box_sets_a_positive_global_daily_spend_cap(service: str) -> None:
-    # Peter, 2026-12-10: 300 cents. Pages may mention the cap; removing it from either service
-    # (or setting something run.py would ignore) fails here.
+    # Peter, 2026-12-10: 300 cents. Pages may mention the cap; removing it from any service that
+    # builds an episode (or setting something run.py would ignore) fails here. EAR-47d: set once
+    # in the shared settings; yaml.safe_load resolves the merge keys.
     import yaml
 
     compose = yaml.safe_load(BOX_COMPOSE.read_text())
@@ -350,7 +351,7 @@ async def test_the_script_stage_is_true_of_the_sign_off_when_a_later_open_fails_
     assert re.search(r"fixed open\w* of its own when the open fails", stage), stage
 
 
-@pytest.mark.parametrize("service", ["worker", "tick"])
+@pytest.mark.parametrize("service", ["worker", "tick", "jobs"])
 def test_the_box_spend_cap_is_300_cents_as_run_reads_it(
     service: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

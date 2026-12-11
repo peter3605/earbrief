@@ -62,6 +62,11 @@ x-app: &app
     PUBLIC_BASE_URL: https://earbrief.peterho.dev
     # The image's default, restated because the bind mount below relies on it.
     AUDIO_DIR: /data/audio
+    # 300 cents a date across all listeners (Peter, 2026-12-10), from EAR-47's
+    # one-listener numbers (about 20 cents a run). A launch guard, re-measured
+    # after launch. Shared so every service that builds an episode (worker,
+    # tick, jobs) has the same cap; the others never read it.
+    GLOBAL_DAILY_SPEND_CENTS: "300"
   logging:
     driver: json-file
     options:
@@ -122,10 +127,6 @@ services:
       # listener fits before 06:00 (DESIGN 18.8); raise only from EAR-47's
       # numbers.
       LISTENER_CONCURRENCY: "2"
-      # 300 cents a date across all listeners (Peter, 2026-12-10), from EAR-47's
-      # one-listener numbers (about 20 cents a run). A launch guard, re-measured
-      # after launch.
-      GLOBAL_DAILY_SPEND_CENTS: "300"
     volumes:
       - ./audio:/data/audio
     restart: "no"
@@ -155,8 +156,6 @@ services:
       <<: *settings
       AUDIO_CLEANUP: "1"
       LISTENER_CONCURRENCY: "2"
-      # Same cap as worker (300 cents a date, Peter 2026-12-10).
-      GLOBAL_DAILY_SPEND_CENTS: "300"
     volumes:
       - ./audio:/data/audio
     restart: "no"

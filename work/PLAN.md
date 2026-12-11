@@ -283,7 +283,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-47d | Give the `jobs` service the global spend cap (move it into `*settings`; EAR-47 stays blocked) | | todo |
+| EAR-47d | Give the `jobs` service the global spend cap (move it into `*settings`; EAR-47 stays blocked) | | done |
 
 ## Notes
 
