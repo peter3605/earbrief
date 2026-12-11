@@ -5,6 +5,17 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
+
+CI, image and ci-gate on b9b232f (EAR-47d) and 7db3309 (the eleventh run's summary) failed in
+about 3 seconds with no steps. The annotation says: "The job was not started because recent account
+payments have failed or your spending limit needs to be increased." No test ran on either commit.
+The last green CI is df4ceb3. The narrowed local run passed (107, `== all checks passed`, twice).
+
+Fix the billing or spending limit under GitHub "Billing & plans", then re-run the jobs for 7db3309
+(`gh run rerun <id>` for CI, image and ci-gate, or push an empty commit) and check `gh pr checks 60`
+before merge 5.
+
 ### EAR-47: the global spend cap, 300 cents? (2026-12-09)
 
 `README.md`, "Measured cost and run time (EAR-47)", has what the snapshot supports: 10 days, one

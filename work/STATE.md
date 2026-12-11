@@ -20,7 +20,9 @@ new since the tenth run.
   - Implementer blocked once: its narrowed run was too wide for 600 s. Answered by narrowing to the
     three compose test files (no `src/` change). Then 107 passed, `== all checks passed`. No tester,
     per the plan; reviewer PASS (re-ran the same 107). No paid calls.
-- **Needs Peter:** nothing new.
+- **CI: not run.** GitHub Actions refused to start any job on b9b232f and 7db3309 (billing:
+  failed payment or spending limit). The last green CI is df4ceb3. **Needs Peter:** fix billing,
+  re-run CI on the summary commit (`work/BLOCKED.md`). Merge 5 waits for that green run.
 - **After merge** (`docs/checklists/after-merge.md`): the EAR-59 "give `jobs` the cap first"
   warning is gone; the EAR-56 item says the cap is shared by every episode-building service.
   The other tenth-run items stand (three mornings at 0.86, no global-cap warning).
