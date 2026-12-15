@@ -522,7 +522,7 @@ uv run pytest tests/test_cluster.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CLUSTER_THRESHOLD` | `0.82` | Cosine similarity needed to join a story or link a parent |
+| `CLUSTER_THRESHOLD` | `0.86` | Cosine similarity needed to join a story or link a parent |
 
 ### Stage 5: script
 
@@ -717,6 +717,73 @@ uv run pytest tests/test_replay.py
 - `configs/candidate.yaml` starts as a copy of `config/ranking.yaml`. The v2
   exit criterion is that the ranking beats the baselines here; meaningful
   numbers need a few weeks of thumbs.
+
+### Clustering-threshold eval (EAR-44)
+
+`eval/cluster_threshold.py` picks `DEFAULT_THRESHOLD` from labelled data instead of a guess. It is
+not in the image, and the only database it reads is a restore of production whose name ends
+`_snapshot`, given with `--snapshot-url` (no default, no environment fallback; any other name
+exits 2), through read-only transactions.
+
+```sh
+uv run python -m eval.cluster_threshold sample --snapshot-url URL --from 2026-11-22 --to 2026-12-10 --per-bin 18 --seed 44
+uv run python -m eval.cluster_threshold metrics
+uv run python -m eval.cluster_threshold recluster --snapshot-url URL --from 2026-11-24 --to 2026-12-10 --old 0.82 --new 0.86
+uv run pytest tests/test_cluster_threshold_eval.py
+```
+
+- **`sample`** draws a seeded, binned sample of cross-outlet pairs (the only merges that change a
+  story's independent source count; private items never) into `eval/cluster_pairs/`, and writes
+  a labelling worksheet to `var/eval/` with no similarity or bin and in shuffled order, so
+  labellers cannot anchor on the score.
+- **`metrics`** reads the labelled `pairs.csv` and reports precision per threshold, each bin
+  weighted by how many pairs it held (the equal-per-bin sample over-represents the rare high bins,
+  so unweighted precision is optimistic), recall, and, as one line, the lowest threshold that
+  reaches weighted precision 0.95. That line is reported, not the choice.
+- **`recluster`** re-runs the greedy stage in memory at two thresholds and reports story counts and
+  how many labelled `same` and `different` pairs end up together. Parent links are not simulated,
+  and the same threshold links parent stories, so changing it moves those too.
+
+**Result (`DEFAULT_THRESHOLD` is 0.86, was 0.82; Peter's choice).** 198 pairs were labelled blind by two agents
+(97.5% agreement; method in `eval/cluster_pairs/labelling.md`). Weighted precision, from
+`eval/cluster_pairs/metrics.md`:
+
+| t | n | false merges | P weighted | R weighted |
+|---|---|---|---|---|
+| 0.78 | 126 | 19 | 0.818 | 0.568 |
+| 0.80 | 108 | 16 | 0.813 | 0.423 |
+| 0.82 | 90 | 11 | 0.845 | 0.327 |
+| 0.84 | 72 | 8 | 0.850 | 0.228 |
+| 0.86 | 54 | 3 | 0.936 | 0.149 |
+| 0.88 | 36 | 2 | 0.930 | 0.082 |
+| 0.90 | 18 | 0 | 1.000 | 0.033 |
+
+A false merge counts an outlet as corroboration of an event it did not report, which is worse
+than a missed merge. The 0.95 rule (the lowest threshold with weighted precision of at least 0.95)
+picks 0.90, but Peter chose 0.86 on 2026-12-10: the bins step between 0.84 and 0.86 (72-83% `same`
+below, 89-100% from 0.86 up), above 0.86 the differences are one or two labels in 18, which the
+sample cannot resolve, and weighted precision goes from 0.845 to 0.936 while 110 of 154
+multi-source stories stay (68 at 0.90). The reasons are in `eval/cluster_pairs/README.md`,
+"Decision" (decision 0024). Pairs above 0.92 were not sampled; they are assumed to merge. If
+episodes run short, `CLUSTER_THRESHOLD=0.82` restores the old behaviour.
+
+Re-clustering the snapshot's episode days 2026-11-24 to 2026-12-10 in memory (greedy stage only;
+`eval/cluster_pairs/recluster.md`):
+
+| | 0.82 | 0.86 |
+|---|---|---|
+| stories | 3518 | 3639 |
+| multi-source stories | 154 | 110 |
+| mean source count | 1.06 | 1.04 |
+| labelled `same` pairs in one story | 73 | 46 |
+| labelled `different` pairs in one story | 8 | 0 |
+
+Multi-source stories fall from 154 to 110. A higher threshold means more single-source stories,
+which the single-source credibility rule then holds out unless a second independent outlet
+corroborates them. Raising the threshold splits 27 labelled `same` pairs and all 8 labelled
+`different` pairs, so the move trades some missed merges for no false ones in the sample. Watch the
+first mornings' story counts.
+
 
 ### Traffic and weather
 
@@ -1393,7 +1460,7 @@ and 2 when `NTFY_TOPIC` is unset.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
-| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. Not set on the box until EAR-47 measures |
+| `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. The box sets 300 once, in the shared settings, so every service that builds an episode (`worker`, `tick`, `jobs`) has it (Peter, 2026-12-10) |
 | `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
@@ -1407,6 +1474,67 @@ source, best effort (`NTFY_TOPIC` unset or ntfy down is logged and ingest carrie
 on). Tests: `tests/test_ingest.py -k disable`.
 
 To receive alerts, install the ntfy app and subscribe to the topic.
+
+### Measured cost and run time (EAR-47)
+
+`eval/run_costs.py` aggregates `pipeline_runs` on a restore of production (read-only, through the
+same `_snapshot` guard as `eval/cluster_threshold.py`; only aggregates are printed):
+
+```
+uv run python -m eval.run_costs --snapshot-url postgresql+psycopg://earbrief:earbrief@localhost:5433/earbrief_snapshot
+uv run pytest tests/test_run_costs.py
+```
+
+**What was measured** (snapshot of 2026-12-09: 10 days, 2026-11-30 to 2026-12-09, 10 runs, all
+`published`, one listener, one run per day). Seconds unless stated; median / p90 / max:
+
+| | Median | p90 | Max |
+|---|---|---|---|
+| ingest (shared) | 2.9 | 3.1 | 3.4 |
+| normalize (shared) | 653 | 727 | 913 |
+| cluster (shared) | 4.6 | 4.9 | 4.9 |
+| shared stages, summed | 661 | 734 | 921 |
+| script | 25 | 33 | 60 |
+| tts | 29 | 32 | 34 |
+| publish | 22 | 25 | 26 |
+| per-listener stages, summed (script, tts, publish, local, sessionize, profile; no run recorded a `rank` stage) | 79 | 87 | 117 |
+| whole run, start to finish | 740 | 820 | 1,038 |
+| tokens per run | 114,676 | 122,255 | 127,035 |
+| TTS characters per run | 6,191 | 6,750 | 6,869 |
+| cost per run, cents | 19.86 | 22.35 | 23.01 |
+
+Run time splits cleanly into shared and per-listener stages, because `stage_ms` is recorded per
+stage. Normalize is about 88% of the run. **Cost does not split**: tokens, characters and cost are
+one total per run, and with one listener every run built the shared stories, so the shared cost per
+day and the per-listener cost (script, judge, TTS) cannot be told apart. The 19.86 cents is the
+shared day plus one listener. Cost is priced at the rates in force when the run was recorded.
+
+**The gap.** The story's bar is 7 days with a second listener on at least 3 of them. The snapshot
+has 10 days and no day with a second listener. Not measured: the marginal cost and run time of a
+second listener, whether a listener who reuses the day's stories really skips normalize, and any
+effect of `LISTENER_CONCURRENCY` above 1 (database, provider rate limits). To fill it: add a test
+listener on the box (`python -m earbrief.admin add-listener`), take a new snapshot after 3 mornings
+and rerun the command.
+
+**Defaults the numbers imply** (implied by one-listener data; none is measured with two):
+
+- `MAX_ACTIVE_LISTENERS`: keep 10. The cap leaves out the primary, so ten capped listeners mean at
+  least eleven runs (`add-listener` listeners come on top). The primary's run ends by 1,038 s at
+  worst; each further listener added at most 117 s of their own stages on the measured days (and no
+  shared stages, once the day's stories are built). The primary plus ten listeners at concurrency 1
+  end by about 1,038 + 10 x 117 = 2,210 s, inside the 3,600 s between 05:00 and 06:00, with about
+  39% to spare. The 117 s sums every per-listener stage, including `local`, which only the primary
+  runs, so it likely overstates a later listener. Concurrency 2 would roughly halve the listener part.
+- `LISTENER_CONCURRENCY`: keep 1 in code and 2 on the box. At 117 s per listener, even concurrency 1
+  fits about 20 listeners before 06:00, so 2 is headroom, not need. A higher value is unmeasured.
+- `GLOBAL_DAILY_SPEND_CENTS`: set to 300 on the box, once for every service that builds an episode (Peter, 2026-12-10); unset in code (no cap). Eleven runs at the whole-run median of 19.9 cents is about 218 cents, and at the most
+  expensive measured day (23.0) about 253; this is an upper estimate because each listener after the
+  first does not repeat the shared cost. 300 covers eleven runs at the measured maximum with about
+  15% headroom. Under decision 0008 a day can still pass the cap by up to `LISTENER_CONCURRENCY`
+  per-listener caps (2 x 33 cents on the box), since episodes already running finish. Revisit once
+  the gap is filled.
+
+No code default was changed: the implied values are not more conservative than today's.
 
 ### Delivery by time zone (EAR-B32b)
 

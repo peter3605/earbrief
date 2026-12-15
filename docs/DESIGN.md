@@ -335,7 +335,7 @@ Then embed each item's `title + summary` (one batched embeddings call).
 
 Within a rolling 48-hour window:
 
-1. Greedy agglomerative clustering on cosine similarity, threshold ~0.82 (tune on real data).
+1. Greedy agglomerative clustering on cosine similarity, threshold 0.86 (tuned on a labelled sample of real pairs, EAR-44).
 2. Collapse citation chains: items sharing a `cites_source` and an entity set count as one independent source.
 3. `independent_source_count` = distinct **originating** outlets in the cluster.
 4. Canonical item = highest `trust_score`, tie-broken by longest `summary`.
@@ -695,7 +695,7 @@ Provider-specific code lives behind `LLMClient` and `TTSClient` interfaces so a 
 ## 16. Open questions
 
 1. **Byte-offset precision.** *Answered:* it does not matter. Byte ranges cannot show what was played (EAR-25), so per-segment thumbs replaced them and nothing depends on byte→time precision.
-2. **Clustering threshold.** 0.82 is a guess; tune on two weeks of real data before trusting `independent_source_count`.
+2. **Clustering threshold.** *Answered (2026-12-10):* 0.86, from a blind-labelled sample of 198 production pairs in `eval/cluster_pairs/`.
 3. **Prefetch filtering.** *Answered:* all of it, in Apple Podcasts (EAR-25: the whole file within two seconds of play). Per-segment thumbs replaced range-derived listening data.
 4. **Trust score maintenance.** Hand-set scores drift. Worth a quarterly review, or just leave them?
 5. **Follow-up fatigue.** A developing story can dominate for days. Does the 7-day re-air rule handle it, or is an explicit per-storyline cap needed? The follow-up bonus (decision 0002) can make it worse: one thumbs-up on a parent adds up to 0.10 to every follow-up, on every later day, until it is rated down.

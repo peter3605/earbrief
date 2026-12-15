@@ -1,0 +1,199 @@
+pair_id,item_a,item_b,outlet_a,outlet_b,headline_a,headline_b,similarity,bin,label
+p001,2317,2622,The Guardian World,BBC News World,Zelenskyy says Ukraine responsible for sinking Russian warship in Libya,Ukraine shares video of strikes on Russian ships near Libya,0.7027,0.70,same
+p002,2382,2589,MarketWatch Top Stories,The Guardian World,Stocks gain after Jensen Huang returns to Nvidia,Trump Nvidia and power could we be nearing the end of techs gilded age,0.7026,0.70,different
+p003,2410,3111,CNBC Top News,BBC News World,U.S. court allows Army to proceed with ammunition detonation in Iowa,US Army reports success in controlled explosives blast in Iowa,0.7199,0.70,different
+p004,2412,2975,CNBC Top News,BBC News World,Trump says administration assured Nvidia board on Jensen Huang's security risk,Jensen Huang's return to Nvidia offers no guarantee of relief for China,0.7097,0.70,different
+p005,2429,2625,The Verge,BBC News World,Nvidia CEO Jensen Huang returns after resignation amid scandal,Cheers as Jensen Huang returns to Nvidia office after deal brokered by Trump,0.7192,0.70,same
+p006,2562,2619,WTOP Local,BBC News World,US stocks recover half of last week's losses after Jensen Huang returns as Nvidia CEO,The rise and fall and rise again of Jensen Huang,0.7158,0.70,different
+p007,2595,3096,The Guardian World,MarketWatch Top Stories,Nvidia shares fall amid backlash over Jensen Huang's return as CEO,MarketWatch questions Nvidia CEO Jensen Huang's influence on 401(k) balances,0.7023,0.70,different
+p008,3013,3083,CNBC Top News,BBC News World,US tariff threats pressure partners to sign trade deals,US announces new tariffs on multiple countries including China,0.7101,0.70,same
+p009,3084,3603,BBC News World,WTOP Local,Macys postpones Thanksgiving parade due to severe weather,Macy's Thanksgiving Day Parade date change leads to early return for Maryland musician,0.7101,0.70,same
+p010,4166,4310,BBC News World,NPR Science,Anthropic identifies theoretical weaknesses in encryption technology,Anthropic Finds Theoretical Method to Crack Advanced Encryption,0.7103,0.70,same
+p011,4294,4306,PBS NewsHour Politics,The Guardian World,Nvidia scandal raises scrutiny on Chinese access to US chip technology,US warns companies of risks in China amid Nvidia scandal,0.7041,0.70,different
+p012,4764,4848,CNBC Top News,MarketWatch Top Stories,Salesforce shares fall 10 percent after weak quarterly forecast,Salesforce beats earnings estimates but warns of AI growth slowdown,0.7103,0.70,same
+p013,4827,5397,MarketWatch Top Stories,BBC News World,Warren Buffett's approach led to three key financial independence strategies,Key lessons from Warren Buffett's approach to money,0.7027,0.70,different
+p014,4836,5452,The Guardian World,Ars Technica,Trump's attorney general praises Nvidia before public hearing involving Jensen Huang,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,0.7158,0.70,different
+p015,4969,5035,NPR News,The Guardian World,Heavy Rain Causes Flooding and Mudslides in Southern California,Record rainfall causes flooding and mudslides in California,0.7045,0.70,same
+p016,5438,5693,PBS NewsHour Politics,MarketWatch Top Stories,Fact-checking Jensen Huang's Senate testimony against past statements,Jensen Huang's Senate performance noted for demeanor over answers,0.7134,0.70,same
+p017,5486,5654,BBC Sport Football,ESPN Soccer,Pochettino says Manchester United fans will trust him after wins,Pochettino aims to build relationship with Man United fans after protests,0.7067,0.70,different
+p018,5601,5610,The Guardian World,NPR News,Former soldier identified among hostages killed by militants in Pakistan mine attack,Barrick suspends Pakistan mining operations after militant attack kills eight,0.7018,0.70,different
+p019,2402,2748,CNBC Top News,The Verge,Congress criticizes Nvidia's decision to reinstate Jensen Huang,Nvidia CEO Jensen Huang denies Trump involvement in his rehiring,0.7377,0.72,different
+p020,2402,2938,CNBC Top News,BBC News World,Congress criticizes Nvidia's decision to reinstate Jensen Huang,Trump's intervention reinstates Nvidia CEO Jensen Huang,0.7324,0.72,same
+p021,2417,2695,CNBC Top News,NPR News,Investors cautious as Nvidia stock surges with CEO's return,Some women in tech express concerns about Jensen Huang's return to Nvidia,0.7224,0.72,different
+p022,2419,2695,CNBC Top News,NPR News,Questions remain on Nvidia board's reversal and CEO's return,Some women in tech express concerns about Jensen Huang's return to Nvidia,0.7315,0.72,same
+p023,2562,2589,WTOP Local,The Guardian World,US stocks recover half of last week's losses after Jensen Huang returns as Nvidia CEO,Trump Nvidia and power could we be nearing the end of techs gilded age,0.7220,0.72,different
+p024,3913,4670,BBC News World,PBS NewsHour Politics,Nvidia CEO Jensen Huang to appear before US Congress,Nvidia CEO Jensen Huang Tells Lawmakers He Did Not Believe Affair Partner Was Spy,0.7219,0.72,different
+p025,4003,4320,The Guardian World,BBC News World,Rightwing leaders hail Spain election results as sign of European nationalist wave,Spain's Election Could Influence European Political Trends,0.7216,0.72,different
+p026,4211,4339,The Guardian World,The Guardian World,Far-right Vox party outlines plans including mass deportations and prioritizing Spaniards,Far right Vox party aims to influence Spain government after election,0.7249,0.72,different
+p027,4214,4586,BBC Sport Football,BBC Sport Football,Wales prepares to face Norway in Women's World Cup playoff,Rhian Wilkinson confident Wales can still qualify for Women's World Cup,0.7375,0.72,different
+p028,4263,4965,PBS NewsHour Politics,BBC News World,Nvidia CEO to testify as Congress faces government shutdown deadline,Republicans Criticize Nvidia CEO Huang's Testimony on China Spy Scandal,0.7234,0.72,different
+p029,4453,4496,ESPN MLB,CNBC Top News,MLB locks out players as Manfred and union clash over salary cap,Major League Baseball begins player lockout after labor deal failure,0.7382,0.72,same
+p030,4507,4830,BBC News World,CNBC Top News,Republicans accuse Nvidia CEO Jensen Huang of wilful blindness in Chinese spy scandal,Jensen Huang denies chip diversion to China ahead of public hearing,0.7397,0.72,same
+p031,4561,4597,PBS NewsHour Politics,CNBC Top News,Nvidia CEO testifies before Congress on AI chip trust,New era for Nvidia as Jensen Huang testifies during company conference,0.7225,0.72,different
+p032,5079,5133,BBC News World,The Guardian World,Nvidia CEO testifies on AI chip smuggling and national security in Senate hearing,Elizabeth Warren accuses Nvidia CEO Jensen Huang of lying to Congress,0.7393,0.72,same
+p033,5808,6221,BBC Sport Football,BBC Sport Football,Young Lionesses have chance to impress before Brazil 2027 Women's World Cup,Changes in the Lionesses squad as 2027 World Cup approaches,0.7262,0.72,different
+p034,5808,6222,BBC Sport Football,BBC Sport Football,Young Lionesses have chance to impress before Brazil 2027 Women's World Cup,Changes in the Lionesses squad as 2027 World Cup approaches,0.7262,0.72,different
+p035,6131,6161,ESPN Soccer,BBC Sport Football,Omar Artan to make UEFA history after US denies him World Cup entry,Somali referee Omar Artan appointed to officiate Conference League game,0.7330,0.72,same
+p036,6342,6408,MarketWatch Top Stories,CNBC Top News,Trump reportedly emailed Federal Reserve board members about interest rates,Trump aide Natalie Harp emailed Fed board members demanding interest rate cuts,0.7226,0.72,same
+p037,2402,2585,CNBC Top News,PBS NewsHour Politics,Congress criticizes Nvidia's decision to reinstate Jensen Huang,Trump Intervenes to Reinstate Jensen Huang as Nvidia CEO,0.7430,0.74,same
+p038,2403,2429,CNBC Top News,The Verge,Asian tech stocks rebound after Nvidia CEO Jensen Huang reinstated,Nvidia CEO Jensen Huang returns after resignation amid scandal,0.7445,0.74,different
+p039,2403,2581,CNBC Top News,PBS NewsHour Politics,Asian tech stocks rebound after Nvidia CEO Jensen Huang reinstated,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.7528,0.74,different
+p040,2403,2876,CNBC Top News,WAMU,Asian tech stocks rebound after Nvidia CEO Jensen Huang reinstated,Mixed reactions to Jensen Huang's return as Nvidia CEO,0.7512,0.74,different
+p041,2430,2581,The Verge,PBS NewsHour Politics,Donald Trump supports Jensen Huang despite Nvidia resignation,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.7579,0.74,different
+p042,2439,2975,Ars Technica,BBC News World,Jensen Huang reinstated as Nvidia CEO and board chair,Jensen Huang's return to Nvidia offers no guarantee of relief for China,0.7554,0.74,different
+p043,2581,2693,PBS NewsHour Politics,NPR News,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,Trump endorses Jensen Huang's return to Nvidia as CEO,0.7412,0.74,same
+p044,3099,3126,ESPN Soccer,BBC Sport Football,Liverpool coach praises Alexander Isak after brace in club's 3-0 win over Club Brugge,Isak scoring form rewards Liverpool's investment,0.7553,0.74,same
+p045,3099,3147,ESPN Soccer,BBC Sport Football,Liverpool coach praises Alexander Isak after brace in club's 3-0 win over Club Brugge,Isak scores twice as Liverpool defeat Brugge,0.7549,0.74,same
+p046,4263,4582,PBS NewsHour Politics,The Verge,Nvidia CEO to testify as Congress faces government shutdown deadline,Nvidia CEO Jensen Huang faces congressional questioning on AI chip export controls,0.7483,0.74,different
+p047,4339,4664,The Guardian World,BBC News World,Far right Vox party aims to influence Spain government after election,Spain's conservatives win election but lack majority without Vox,0.7502,0.74,same
+p048,4516,4640,The Guardian World,PBS NewsHour Politics,Top Republican accuses Nvidia CEO Jensen Huang of wilful blindness after congressional hearing,Nvidia CEO denies suspicion about Alice Huang in closed-door testimony,0.7512,0.74,same
+p049,4582,4670,The Verge,PBS NewsHour Politics,Nvidia CEO Jensen Huang faces congressional questioning on AI chip export controls,Nvidia CEO Jensen Huang Tells Lawmakers He Did Not Believe Affair Partner Was Spy,0.7483,0.74,same
+p050,4632,4965,Ars Technica,BBC News World,Nvidia CEO Jensen Huang denies sharing secret information with Alice Huang,Republicans Criticize Nvidia CEO Huang's Testimony on China Spy Scandal,0.7458,0.74,same
+p051,4840,5220,The Verge,BBC News World,Nvidia general counsel's testimony raises questions about national security,Nvidia CEO Jensen Huang questioned in US Senate hearing over chip diversion,0.7534,0.74,different
+p052,5133,5151,The Guardian World,PBS NewsHour Politics,Elizabeth Warren accuses Nvidia CEO Jensen Huang of lying to Congress,Key points from Nvidia CEO Jensen Huang's Senate testimony,0.7492,0.74,same
+p053,5452,5771,Ars Technica,CNBC Top News,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,Nvidia CEO Jensen Huang scandal raises concerns among open source AI developers,0.7445,0.74,different
+p054,5452,5796,Ars Technica,CNBC Top News,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,Jensen Huang faces increased departure speculation after congressional testimony,0.7487,0.74,different
+p055,2430,2639,The Verge,BBC News World,Donald Trump supports Jensen Huang despite Nvidia resignation,Trump faces criticism over claim of influencing Nvidia CEO reinstatement,0.7687,0.76,different
+p056,2595,2759,The Guardian World,Ars Technica,Nvidia shares fall amid backlash over Jensen Huang's return as CEO,Trump influences Nvidia board to reinstate CEO Jensen Huang,0.7769,0.76,different
+p057,3746,4342,The Guardian World,BBC News World,Spain to vote in election that could put far right in power for first time since Franco,Spain's People's Party wins snap election opening way for far right power share,0.7767,0.76,different
+p058,3934,4689,ESPN Soccer,BBC Sport Football,Manchester City demands answers over Arsenal VAR controversy,Enzo Maresca says entire world needs VAR explanation after Arsenal draw,0.7739,0.76,different
+p059,4281,4965,CNBC Top News,BBC News World,Democrats criticize House panel leadership exclusion from Nvidia CEO interview,Republicans Criticize Nvidia CEO Huang's Testimony on China Spy Scandal,0.7603,0.76,different
+p060,4290,4385,ESPN Soccer,BBC Sport Football,Manchester City upset over Pro Ref's lack of apology after Arsenal draw,Manchester City to lodge complaint over officiating in Arsenal draw,0.7655,0.76,different
+p061,4326,4507,Ars Technica,BBC News World,Nvidia faces pressure over Trump transcript before CEO's congressional hearing,Republicans accuse Nvidia CEO Jensen Huang of wilful blindness in Chinese spy scandal,0.7799,0.76,different
+p062,4516,5220,The Guardian World,BBC News World,Top Republican accuses Nvidia CEO Jensen Huang of wilful blindness after congressional hearing,Nvidia CEO Jensen Huang questioned in US Senate hearing over chip diversion,0.7688,0.76,different
+p063,4582,4846,The Verge,The Guardian World,Nvidia CEO Jensen Huang faces congressional questioning on AI chip export controls,US lawmakers say Nvidia lawyer contradicted CEO in testimony,0.7704,0.76,different
+p064,4640,4846,PBS NewsHour Politics,The Guardian World,Nvidia CEO denies suspicion about Alice Huang in closed-door testimony,US lawmakers say Nvidia lawyer contradicted CEO in testimony,0.7765,0.76,different
+p065,4679,4987,The Guardian World,NPR News,India's parliament passes bill to increase MPs and redraw electoral boundaries,India plans to expand Parliament and redraw districts,0.7740,0.76,different
+p066,4840,5433,The Verge,CNBC Top News,Nvidia general counsel's testimony raises questions about national security,Nvidia CEO Jensen Huang to testify at House Intelligence hearing,0.7760,0.76,different
+p067,4942,5133,The Verge,The Guardian World,Jensen Huang's Capitol Hill testimony raises concerns among lawmakers,Elizabeth Warren accuses Nvidia CEO Jensen Huang of lying to Congress,0.7718,0.76,different
+p068,5133,5159,The Guardian World,BBC News World,Elizabeth Warren accuses Nvidia CEO Jensen Huang of lying to Congress,Jensen Huang faces Senate questions on chip smuggling and personal conduct,0.7666,0.76,same
+p069,5133,5179,The Guardian World,The Verge,Elizabeth Warren accuses Nvidia CEO Jensen Huang of lying to Congress,Jensen Huang addresses Senate committee in first public hearing since affair revelations,0.7626,0.76,same
+p070,5147,5171,PBS NewsHour Politics,CNBC Top News,Nvidia CEO questioned on chip smuggling and national security ties,Nvidia CEO Faces Tough Senate Hearing Amid Bipartisan Criticism,0.7691,0.76,same
+p071,5154,5392,The Verge,BBC News World,Criticism of Jensen Huang's Senate testimony questions his leadership knowledge,Nvidia CEO Jensen Huang questioned extensively by lawmakers in Washington,0.7614,0.76,same
+p072,5174,5796,The Verge,CNBC Top News,Nvidia CEO Jensen Huang faces Senate Banking Committee hearing,Jensen Huang faces increased departure speculation after congressional testimony,0.7607,0.76,different
+p073,2239,2679,ESPN Soccer,BBC Sport Football,Mauricio Pochettino's Manchester United debut ends in heavy Liverpool defeat,Mauricio Pochettino's Manchester United tenure begins with difficult start,0.7814,0.78,same
+p074,2243,2540,Baltimore Ravens,ESPN NFL,Ravens suffer sixth straight defeat in challenging situation,Ravens hold NFL's longest losing streak with six games,0.7817,0.78,same
+p075,2394,2429,CNBC Top News,The Verge,Jensen Huang's return expected to halt Nvidia market sell-off for now,Nvidia CEO Jensen Huang returns after resignation amid scandal,0.7882,0.78,different
+p076,2429,2876,The Verge,WAMU,Nvidia CEO Jensen Huang returns after resignation amid scandal,Mixed reactions to Jensen Huang's return as Nvidia CEO,0.7907,0.78,same
+p077,2576,2748,PBS NewsHour Politics,The Verge,Trump declines to comment on Nvidia CEO Jensen Huang before reinstatement,Nvidia CEO Jensen Huang denies Trump involvement in his rehiring,0.7906,0.78,different
+p078,2622,2691,BBC News World,NPR News,Ukraine shares video of strikes on Russian ships near Libya,Ukraine attacks Russian warship docked in Libya,0.7856,0.78,same
+p079,2955,3207,BBC News World,Ars Technica,Huawei found guilty of stealing US trade secrets acquitted of racketeering,Huawei convicted of stealing T-Mobile and Cisco trade secrets,0.7895,0.78,same
+p080,3042,3092,NPR News,CNBC Top News,"FCC approves SpaceX plan for 1 million satellites, scientists express skepticism",SpaceX receives FCC approval for 1 million orbital data center satellites,0.7801,0.78,same
+p081,4176,4516,BBC News World,The Guardian World,Nvidia CEO questioned by Congress over China spying allegations,Top Republican accuses Nvidia CEO Jensen Huang of wilful blindness after congressional hearing,0.7818,0.78,same
+p082,4507,4984,BBC News World,WAMU,Republicans accuse Nvidia CEO Jensen Huang of wilful blindness in Chinese spy scandal,Nvidia CEO Jensen Huang questioned by lawmakers on Capitol Hill,0.7931,0.78,same
+p083,4912,5199,CNBC Top News,Ars Technica,NSA Urges Accelerated Encryption Upgrades Amid AI Security Concerns,NSA advises immediate transition to quantum-safe cryptography,0.7904,0.78,same
+p084,4934,4943,NPR News,CNBC Top News,Second Epstein transparency bill unanimously passes Senate and heads to Trump,Senate unanimously passes expanded Epstein Transparency Act and sends it to Trump,0.7911,0.78,same
+p085,4965,5159,BBC News World,BBC News World,Republicans Criticize Nvidia CEO Huang's Testimony on China Spy Scandal,Jensen Huang faces Senate questions on chip smuggling and personal conduct,0.7850,0.78,different
+p086,5033,5151,NPR News,PBS NewsHour Politics,Nvidia CEO questioned at Senate hearing as NSA warns of AI encryption threat,Key points from Nvidia CEO Jensen Huang's Senate testimony,0.7919,0.78,same
+p087,5093,5487,The Guardian World,The Verge,Trump willing to support Nvidia CEO amid concerns over Chinese ties,Trump Stands by Nvidia CEO Jensen Huang After Senate Hearings,0.7846,0.78,same
+p088,5361,5776,CNBC Top News,BBC News World,Trump names Michael Waltz as White House press secretary,Mike Waltz named new White House press secretary starting January,0.7855,0.78,same
+p089,6337,6342,The Guardian World,MarketWatch Top Stories,Trump aide emailed Federal Reserve officials urging interest rate cuts,Trump reportedly emailed Federal Reserve board members about interest rates,0.7913,0.78,same
+p090,6438,6481,PBS NewsHour Politics,The Guardian World,DOJ charges Chinese CEO with smuggling Nvidia AI chips into China,US charges three with conspiring to divert Nvidia AI servers to China,0.7830,0.78,same
+p091,2301,2410,The Guardian World,CNBC Top News,US Army to Detonate Bomb-Making Chemicals Despite Safety Concerns,U.S. court allows Army to proceed with ammunition detonation in Iowa,0.8071,0.80,different
+p092,2395,2581,CNBC Top News,PBS NewsHour Politics,Jensen Huang reinstated as Nvidia CEO following U.S. government input,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.8186,0.80,same
+p093,2412,2759,CNBC Top News,Ars Technica,Trump says administration assured Nvidia board on Jensen Huang's security risk,Trump influences Nvidia board to reinstate CEO Jensen Huang,0.8186,0.80,same
+p094,2417,2595,CNBC Top News,The Guardian World,Investors cautious as Nvidia stock surges with CEO's return,Nvidia shares fall amid backlash over Jensen Huang's return as CEO,0.8191,0.80,different
+p095,2419,2759,CNBC Top News,Ars Technica,Questions remain on Nvidia board's reversal and CEO's return,Trump influences Nvidia board to reinstate CEO Jensen Huang,0.8041,0.80,same
+p096,2581,2876,PBS NewsHour Politics,WAMU,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,Mixed reactions to Jensen Huang's return as Nvidia CEO,0.8089,0.80,same
+p097,2585,2876,PBS NewsHour Politics,WAMU,Trump Intervenes to Reinstate Jensen Huang as Nvidia CEO,Mixed reactions to Jensen Huang's return as Nvidia CEO,0.8121,0.80,same
+p098,2693,2759,NPR News,Ars Technica,Trump endorses Jensen Huang's return to Nvidia as CEO,Trump influences Nvidia board to reinstate CEO Jensen Huang,0.8184,0.80,same
+p099,2882,3137,WTOP Local,PBS NewsHour Politics,Kilmar Abrego Garcia self-deports to Spain after mistaken deportation to El Salvador,Salvadoran Kilmar Ábrego García Temporarily Goes to Spain After Mistaken US Deportation,0.8114,0.80,same
+p100,3727,3837,NPR News,BBC News World,New balloons introduced for delayed 100th Macy's Thanksgiving Day Parade,Macy's Thanksgiving Day Parade returns for 100th year after historic postponement,0.8151,0.80,different
+p101,4326,4968,Ars Technica,PBS NewsHour Politics,Nvidia faces pressure over Trump transcript before CEO's congressional hearing,Nvidia's Top Lawyer Faces House Questions After CEO's Interview,0.8057,0.80,different
+p102,4425,4875,The Guardian World,BBC News World,Risk of Ukraine war spreading grows says Rubio Nato urges help for Ukraine during difficult winter,U.S. Secretary of State Rubio warns Ukraine war risks spreading to other countries,0.8049,0.80,same
+p103,4561,4942,PBS NewsHour Politics,The Verge,Nvidia CEO testifies before Congress on AI chip trust,Jensen Huang's Capitol Hill testimony raises concerns among lawmakers,0.8162,0.80,same
+p104,4840,5126,The Verge,CNBC Top News,Nvidia general counsel's testimony raises questions about national security,Jensen Huang testimony emphasizes national security commitment Nvidia says,0.8040,0.80,different
+p105,4871,4876,NPR News,PBS NewsHour Politics,Supreme Court hears arguments on states banning AR-15 style weapons,Supreme Court justices appear divided on government authority to restrict AR-15 bans,0.8009,0.80,same
+p106,5154,5452,The Verge,Ars Technica,Criticism of Jensen Huang's Senate testimony questions his leadership knowledge,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,0.8071,0.80,same
+p107,5159,5171,BBC News World,CNBC Top News,Jensen Huang faces Senate questions on chip smuggling and personal conduct,Nvidia CEO Faces Tough Senate Hearing Amid Bipartisan Criticism,0.8009,0.80,same
+p108,5383,5387,BBC News World,The Guardian World,Ex-Trump adviser John Bolton jailed for mishandling classified material,John Bolton arrives for sentencing in classified information case,0.8042,0.80,same
+p109,2395,2429,CNBC Top News,The Verge,Jensen Huang reinstated as Nvidia CEO following U.S. government input,Nvidia CEO Jensen Huang returns after resignation amid scandal,0.8377,0.82,same
+p110,2395,2585,CNBC Top News,PBS NewsHour Politics,Jensen Huang reinstated as Nvidia CEO following U.S. government input,Trump Intervenes to Reinstate Jensen Huang as Nvidia CEO,0.8221,0.82,same
+p111,2402,2581,CNBC Top News,PBS NewsHour Politics,Congress criticizes Nvidia's decision to reinstate Jensen Huang,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.8289,0.82,same
+p112,3003,3191,BBC News World,Ars Technica,SpaceX plan approved to launch million data satellites,FCC approves SpaceX plan to deploy 1 million satellites,0.8275,0.82,same
+p113,3085,3430,CNBC Top News,The Verge,Judge blocks FCC early renewal process for Disney ABC stations,Judge blocks FCC from early review of ABC licenses in ongoing legal dispute,0.8217,0.82,same
+p114,4326,4561,Ars Technica,PBS NewsHour Politics,Nvidia faces pressure over Trump transcript before CEO's congressional hearing,Nvidia CEO testifies before Congress on AI chip trust,0.8254,0.82,different
+p115,4517,4561,CNBC Top News,PBS NewsHour Politics,Nvidia CEO Jensen Huang denies believing Alice Huang was a Chinese spy,Nvidia CEO testifies before Congress on AI chip trust,0.8210,0.82,same
+p116,4561,4984,PBS NewsHour Politics,WAMU,Nvidia CEO testifies before Congress on AI chip trust,Nvidia CEO Jensen Huang questioned by lawmakers on Capitol Hill,0.8345,0.82,same
+p117,4577,4871,PBS NewsHour Politics,NPR News,Supreme Court hears arguments on constitutionality of AR-15 bans,Supreme Court hears arguments on states banning AR-15 style weapons,0.8225,0.82,same
+p118,4582,5202,The Verge,NPR News,Nvidia CEO Jensen Huang faces congressional questioning on AI chip export controls,Nvidia CEO Jensen Huang testifies on AI chip smuggling to China,0.8260,0.82,different
+p119,4942,5079,The Verge,BBC News World,Jensen Huang's Capitol Hill testimony raises concerns among lawmakers,Nvidia CEO testifies on AI chip smuggling and national security in Senate hearing,0.8307,0.82,different
+p120,5147,5543,PBS NewsHour Politics,The Verge,Nvidia CEO questioned on chip smuggling and national security ties,Nvidia CEO Jensen Huang faces tough questioning in Washington hearing,0.8333,0.82,same
+p121,5151,5159,PBS NewsHour Politics,BBC News World,Key points from Nvidia CEO Jensen Huang's Senate testimony,Jensen Huang faces Senate questions on chip smuggling and personal conduct,0.8315,0.82,same
+p122,5429,5437,The Verge,CNBC Top News,TSMC breaks ground on fifth chipmaking plant in Arizona,TSMC increases Arizona chipmaking investment by 100 billion dollars,0.8237,0.82,same
+p123,5931,6549,NPR News,WAMU,Gadi Eisenkot set to become Israel's next prime minister,Gadi Eisenkot appointed to form new Israeli government,0.8388,0.82,same
+p124,6151,6176,PBS NewsHour Politics,NPR News,Trump administration used TikTok settlement funds for Washington makeover,Trump administration plans to fund DC arch with TikTok settlement money,0.8265,0.82,same
+p125,6151,6479,PBS NewsHour Politics,WAMU,Trump administration used TikTok settlement funds for Washington makeover,Trump administration plans to use TikTok settlement funds for D C arch project,0.8322,0.82,same
+p126,6460,6481,WTOP Local,The Guardian World,US DOJ indicts Chinese CEO for diverting Nvidia AI chips to China,US charges three with conspiring to divert Nvidia AI servers to China,0.8260,0.82,same
+p127,2428,2938,The Verge,BBC News World,Jensen Huang returns as Nvidia CEO amid political intervention,Trump's intervention reinstates Nvidia CEO Jensen Huang,0.8429,0.84,same
+p128,2429,2581,The Verge,PBS NewsHour Politics,Nvidia CEO Jensen Huang returns after resignation amid scandal,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.8443,0.84,same
+p129,2454,2986,Formula 1,Formula 1,Timeline of Verstappen and Russell’s rivalry in Formula 1,Max Verstappen and George Russell rivalry highlights,0.8505,0.84,different
+p130,2559,2581,WAMU,PBS NewsHour Politics,Nvidia reinstates Jensen Huang as CEO amid investigation,Reinstatement of Nvidia CEO Jensen Huang Raises Concerns in Congress,0.8565,0.84,same
+p131,3312,3347,The Guardian World,BBC News World,Heavy rain and flooding disrupt US Thanksgiving travel and power,Thanksgiving storm brings flooding and flight delays across US,0.8596,0.84,same
+p132,3741,3746,NPR News,The Guardian World,Spaniards vote in election that could lead to far right gains,Spain to vote in election that could put far right in power for first time since Franco,0.8443,0.84,same
+p133,3922,3925,The Guardian World,NPR News,Kim Jong-un to visit China for state visit hosted by Xi Jinping,China's Xi Jinping to host North Korea's Kim Jong Un in state visit,0.8507,0.84,same
+p134,4039,4079,The Verge,The Guardian World,Nvidia CEO Jensen Huang to Testify Before Congress This Week,Nvidia CEO to face House committee over information shared with Alice Huang,0.8523,0.84,same
+p135,4176,4326,BBC News World,Ars Technica,Nvidia CEO questioned by Congress over China spying allegations,Nvidia faces pressure over Trump transcript before CEO's congressional hearing,0.8566,0.84,different
+p136,4326,4942,Ars Technica,The Verge,Nvidia faces pressure over Trump transcript before CEO's congressional hearing,Jensen Huang's Capitol Hill testimony raises concerns among lawmakers,0.8415,0.84,different
+p137,4933,4935,Ars Technica,The Verge,Google introduces Gemini 4 Live and Live Translate models with speed improvements,Google's Gemini 4 Live voice model offers faster responses and proactive video,0.8429,0.84,same
+p138,5099,5116,NPR News,BBC News World,Venezuelan election winner Edmundo González returns from exile in Spain,Opposition leader Edmundo González returns to Venezuela amid election dispute,0.8511,0.84,same
+p139,5110,5535,WTOP Local,PBS NewsHour Politics,Ex-Trump adviser John Bolton to be sentenced for sending classified material,Ex-Trump adviser Bolton sentenced to six months for mishandling classified information,0.8418,0.84,different
+p140,5220,5543,BBC News World,The Verge,Nvidia CEO Jensen Huang questioned in US Senate hearing over chip diversion,Nvidia CEO Jensen Huang faces tough questioning in Washington hearing,0.8462,0.84,same
+p141,5889,6000,ESPN Soccer,BBC Sport Football,Avram Glazer does not blame Manchester United fans for protests,Man Utd co-chair Avi Glazer addresses fan protests delaying match,0.8530,0.84,same
+p142,5889,6300,ESPN Soccer,BBC Sport Football,Avram Glazer does not blame Manchester United fans for protests,Man Utd co-chair Avi Glazer addresses fan protests delaying match,0.8530,0.84,same
+p143,5962,5996,BBC News World,NPR News,Democratic Senate leader Chuck Schumer will not seek reelection in 2028,Democratic leader Chuck Schumer announces retirement for end of 2028,0.8558,0.84,same
+p144,6407,6462,The Guardian World,PBS NewsHour Politics,Nancy Pelosi delivers farewell speech urging Democrats to pursue transformational action,Nancy Pelosi to deliver farewell speech on House floor,0.8467,0.84,different
+p145,2236,3270,ESPN Soccer,BBC Sport Football,Liverpool defeat 10-man Manchester United 4-0 in Pochettino's debut,Liverpool thrash 10-man Manchester United as Pochettino's reign starts badly,0.8724,0.86,same
+p146,2408,2586,CNBC Top News,The Guardian World,U.S. adds Megaspeed and six companies to trade blacklist amid Nvidia dispute,US Adds Megaspeed to Trade Blacklist Over Nvidia Chip Scandal,0.8677,0.86,same
+p147,2431,3196,The Verge,Ars Technica,Ladybird browser with new engine available for testing,Ladybird browser releases first downloadable alpha version,0.8771,0.86,same
+p148,2585,2938,PBS NewsHour Politics,BBC News World,Trump Intervenes to Reinstate Jensen Huang as Nvidia CEO,Trump's intervention reinstates Nvidia CEO Jensen Huang,0.8786,0.86,same
+p149,2617,2629,The Guardian World,BBC News World,Trump impersonator mocks president at Canada press dinner,Comedian Mark Critch impersonates Trump at Canada press dinner,0.8704,0.86,same
+p150,3913,4079,BBC News World,The Guardian World,Nvidia CEO Jensen Huang to appear before US Congress,Nvidia CEO to face House committee over information shared with Alice Huang,0.8667,0.86,same
+p151,3925,3987,NPR News,CNBC Top News,China's Xi Jinping to host North Korea's Kim Jong Un in state visit,Kim Jong Un to visit China at invitation of Xi Jinping,0.8718,0.86,same
+p152,4506,4542,BBC News World,CNBC Top News,Warren Buffett has died at age 96,Warren Buffett dies at age 96,0.8781,0.86,same
+p153,4517,4670,CNBC Top News,PBS NewsHour Politics,Nvidia CEO Jensen Huang denies believing Alice Huang was a Chinese spy,Nvidia CEO Jensen Huang Tells Lawmakers He Did Not Believe Affair Partner Was Spy,0.8693,0.86,same
+p154,4622,4663,CNBC Top News,PBS NewsHour Politics,Chuck Schumer Elected Senate Majority Leader,Schumer reelected as Senate majority leader,0.8675,0.86,same
+p155,5110,5783,WTOP Local,BBC News World,Ex-Trump adviser John Bolton to be sentenced for sending classified material,Ex-Trump adviser John Bolton jailed for mishandling classified material,0.8610,0.86,different
+p156,5159,5179,BBC News World,The Verge,Jensen Huang faces Senate questions on chip smuggling and personal conduct,Jensen Huang addresses Senate committee in first public hearing since affair revelations,0.8777,0.86,same
+p157,5355,5370,The Guardian World,BBC News World,Trump names Mike Waltz as next White House press secretary,US Ambassador to UN Mike Waltz named as new White House press secretary,0.8650,0.86,same
+p158,5393,5422,The Guardian World,PBS NewsHour Politics,Donald Trump posthumously pardons jazz singer Billie Holiday,Trump awards posthumous pardon to Billie Holiday for 1940s drug conviction,0.8788,0.86,same
+p159,5656,5701,BBC News World,The Guardian World,Nidal Hasan executed by US military firing squad,US executes Fort Hood shooter by military firing squad,0.8705,0.86,same
+p160,5898,6176,The Verge,NPR News,Trump administration used TikTok settlement funds for DC projects,Trump administration plans to fund DC arch with TikTok settlement money,0.8792,0.86,same
+p161,5965,5977,CNBC Top News,PBS NewsHour Politics,Senate Democratic leader Chuck Schumer will not seek reelection in 2028,Senate Democratic leader Chuck Schumer announces he will not seek reelection in 2028,0.8765,0.86,same
+p162,6421,6506,ESPN Soccer,BBC Sport Football,Robbie Keane top candidate for NYCFC head coach job,Robbie Keane in Talks for New York City FC Head Coach Position,0.8797,0.86,same
+p163,2395,2439,CNBC Top News,Ars Technica,Jensen Huang reinstated as Nvidia CEO following U.S. government input,Jensen Huang reinstated as Nvidia CEO and board chair,0.8953,0.88,same
+p164,2703,2716,MarketWatch Top Stories,CNBC Top News,Anthropic stock falls below IPO price less than a week after debut,Anthropic stock closes below IPO price amid steady decline since listing,0.8894,0.88,same
+p165,2801,2816,BBC Sport Football,ESPN Soccer,Senegal reinstated as Africa Cup of Nations 2025 champions by court ruling,Court of Arbitration for Sport reinstates Senegal as Africa Cup of Nations winners,0.8971,0.88,same
+p166,2930,2982,The Guardian World,NPR News,Kilmar Ábrego García leaves US voluntarily for Spain after legal battle,Kilmar Abrego Garcia voluntarily leaves US for Spain,0.8958,0.88,same
+p167,4176,4984,BBC News World,WAMU,Nvidia CEO questioned by Congress over China spying allegations,Nvidia CEO Jensen Huang questioned by lawmakers on Capitol Hill,0.8824,0.88,same
+p168,4193,4216,NPR News,Baltimore Ravens,Former Ravens player Haloti Ngata dies at age 42,Ravens announce passing of Haloti Ngata at age 42,0.8902,0.88,same
+p169,4194,4236,NPR News,The Guardian World,Canadian government detects suspected AI-assisted cyberattack,Canada detects AI-driven cyber attacks and issues warning,0.8815,0.88,same
+p170,4259,4645,PBS NewsHour Politics,Ars Technica,RFK Jr. appoints Dr. Sara Brenner as temporary FDA head,RFK Jr. appoints Sara Brenner as acting FDA commissioner,0.8881,0.88,same
+p171,4492,4756,ESPN Soccer,ESPN Soccer,Women's World Cup in Brazil sells 450000 tickets in opening sales,More than 500000 tickets sold in one day for 2027 Women's World Cup,0.8976,0.88,same
+p172,4749,4984,BBC News World,WAMU,Nvidia CEO Jensen Huang to appear at US lawmakers' public hearing,Nvidia CEO Jensen Huang questioned by lawmakers on Capitol Hill,0.8813,0.88,different
+p173,4984,5174,WAMU,The Verge,Nvidia CEO Jensen Huang questioned by lawmakers on Capitol Hill,Nvidia CEO Jensen Huang faces Senate Banking Committee hearing,0.8831,0.88,different
+p174,5079,5202,BBC News World,NPR News,Nvidia CEO testifies on AI chip smuggling and national security in Senate hearing,Nvidia CEO Jensen Huang testifies on AI chip smuggling to China,0.8989,0.88,same
+p175,5122,5128,MarketWatch Top Stories,CNBC Top News,Anthropic is getting fast tracked into the Nasdaq 100 after its market debut,Anthropic to join Nasdaq 100 Index under fast entry rules,0.8883,0.88,same
+p176,5159,5452,BBC News World,Ars Technica,Jensen Huang faces Senate questions on chip smuggling and personal conduct,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,0.8892,0.88,same
+p177,5171,5452,CNBC Top News,Ars Technica,Nvidia CEO Faces Tough Senate Hearing Amid Bipartisan Criticism,Nvidia CEO Jensen Huang faces scrutiny during Senate hearing,0.8959,0.88,same
+p178,5383,5535,BBC News World,PBS NewsHour Politics,Ex-Trump adviser John Bolton jailed for mishandling classified material,Ex-Trump adviser Bolton sentenced to six months for mishandling classified information,0.8900,0.88,same
+p179,5478,5783,NPR News,BBC News World,John Bolton sentenced to six months in prison for sharing classified materials,Ex-Trump adviser John Bolton jailed for mishandling classified material,0.8899,0.88,same
+p180,5692,5776,NPR News,BBC News World,Mike Waltz appointed new White House press secretary,Mike Waltz named new White House press secretary starting January,0.8851,0.88,same
+p181,2428,2585,The Verge,PBS NewsHour Politics,Jensen Huang returns as Nvidia CEO amid political intervention,Trump Intervenes to Reinstate Jensen Huang as Nvidia CEO,0.9159,0.90,same
+p182,3414,3472,WAMU,NPR News,Chef Alon Shaya collects WWII food stories in new cookbook,Chef Alon Shaya publishes WWII cookbook sharing food resilience stories,0.9107,0.90,same
+p183,3589,3647,ESPN Soccer,BBC Sport Football,Chelsea fans boo Wesley Fofana amid controversy and he gets booked,Chelsea fans boo Fofana during defeat at Nottingham Forest,0.9012,0.90,same
+p184,3668,3673,BBC News World,The Guardian World,Canada's top court largely upholds Quebec ban on religious symbols for public servants,Canada’s top court upholds Quebec law limiting religious symbols for public workers,0.9028,0.90,same
+p185,4243,4645,The Guardian World,Ars Technica,Sara Brenner named acting FDA commissioner,RFK Jr. appoints Sara Brenner as acting FDA commissioner,0.9089,0.90,same
+p186,4360,4591,Google AI Blog,The Verge,Google introduces opt-out for AI training while retaining search history,Google allows users to opt out of AI training without losing search history,0.9014,0.90,same
+p187,4663,4692,PBS NewsHour Politics,WAMU,Schumer reelected as Senate majority leader,Senate Democrats reelect Chuck Schumer as majority leader,0.9089,0.90,same
+p188,5099,5550,NPR News,The Guardian World,Venezuelan election winner Edmundo González returns from exile in Spain,Venezuela opposition figure Edmundo González returns from exile after fleeing crackdown,0.9107,0.90,same
+p189,5355,5369,The Guardian World,NPR News,Trump names Mike Waltz as next White House press secretary,Trump picks UN Ambassador Mike Waltz as White House press secretary,0.9185,0.90,same
+p190,5478,5535,NPR News,PBS NewsHour Politics,John Bolton sentenced to six months in prison for sharing classified materials,Ex-Trump adviser Bolton sentenced to six months for mishandling classified information,0.9034,0.90,same
+p191,5962,5977,BBC News World,PBS NewsHour Politics,Democratic Senate leader Chuck Schumer will not seek reelection in 2028,Senate Democratic leader Chuck Schumer announces he will not seek reelection in 2028,0.9041,0.90,same
+p192,6149,6170,The Verge,NPR Science,NASA releases first images from Roman Space Telescope,NASA releases first images from Nancy Grace Roman Space Telescope,0.9142,0.90,same
+p193,6149,6174,The Verge,BBC News World,NASA releases first images from Roman Space Telescope,NASA releases first images from Nancy Grace Roman space telescope,0.9065,0.90,same
+p194,6149,6284,The Verge,NPR News,NASA releases first images from Roman Space Telescope,NASA releases first images from Nancy Grace Roman Space Telescope,0.9142,0.90,same
+p195,6149,6577,The Verge,BBC News World,NASA releases first images from Roman Space Telescope,NASA releases first images from Nancy Grace Roman space telescope,0.9065,0.90,same
+p196,6218,6238,The Guardian World,BBC News World,Belgian woman serving murder sentence escapes prison by swapping clothes with daughter,Belgian murderer swaps clothes with daughter to escape prison,0.9172,0.90,same
+p197,6438,6460,PBS NewsHour Politics,WTOP Local,DOJ charges Chinese CEO with smuggling Nvidia AI chips into China,US DOJ indicts Chinese CEO for diverting Nvidia AI chips to China,0.9075,0.90,same
+p198,6493,6521,The Verge,PBS NewsHour Politics,DOJ alleges Megaspeed aided Nvidia chip smuggling to China,Chinese CEO working on behalf of Megaspeed diverted Nvidia AI chips to China US indictment alleges,0.9027,0.90,same

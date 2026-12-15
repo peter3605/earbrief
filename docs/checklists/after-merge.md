@@ -43,7 +43,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
 - [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
 - [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
-- [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing.
+- [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing. The `jobs` service already has the 300-cent global cap (EAR-47d, shared `*settings`), so first-episode jobs respect it.
 - [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your feed" and the episode appears in a real podcast app within about five minutes.
 - [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
 - [ ] EAR-60: sign in on a phone and use each account page: play and rate today's episode on `/account`, change topics, add a rule in your own words and switch one off, get a new feed link and update the podcast app with it (the old link keeps working for 7 days).
@@ -69,7 +69,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-55: set `MAX_ACTIVE_LISTENERS` in `box/docker-compose.box.yml` from EAR-47's measured cost per listener (default 10 until then).
 
 - [ ] EAR-38: on the first Monday after deploy, `python -m earbrief.admin why --date <that Monday> --grep <an NFL team>` shows at least one eligible NFL game story (outcome not `single_source`).
-- [ ] EAR-56: from EAR-47's per-listener cost and run times, set `GLOBAL_DAILY_SPEND_CENTS` in `box/docker-compose.box.yml` (unset means no global cap), and raise `LISTENER_CONCURRENCY` above 2 only if a morning with `MAX_ACTIVE_LISTENERS` listeners at 2 ends after about 05:50 ET and memory and the TTS rate limits leave room.
+- [ ] EAR-56 / EAR-47c / EAR-47d: `GLOBAL_DAILY_SPEND_CENTS` is 300 in the shared `*settings` block of `box/docker-compose.box.yml` (Peter, 2026-12-10), so every service that builds an episode (`worker`, `tick`, `jobs`) has it; nothing to set. After merge 5, check the first morning's run log shows no global-cap warning and no skipped listener.
+- [ ] EAR-56: raise `LISTENER_CONCURRENCY` above 2 only if a morning with `MAX_ACTIVE_LISTENERS` listeners at 2 ends after about 05:50 ET and memory and the TTS rate limits leave room.
 - [ ] **EAR-60b:** apply `docs/checklists/apps-infra/EAR-60b.md` (`--delete` on the audio sync). Then sign up a test account, let it get an episode, delete it at `/account/delete`, and check that its files leave `/opt/earbrief/audio` (within a minute with the jobs timer, else after the next morning run) and S3 (within the next hourly sync), and that the day's spend on `/admin` did not drop.
 - [ ] **EAR-61:** record a new sample episode from a real morning run after EAR-43, picked by hand (varied topics, no listicles, no two stories from one source), and install it with `python -m earbrief.web.sample` (see README). Then run Lighthouse (mobile) on https://earbrief.peterho.dev/ and `/how-it-works`: performance and accessibility should be 90 or more. Paste the site link into a messaging app and check the preview shows the title, description and image.
 
@@ -119,3 +120,11 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       - the next deploy's log shows the staging morning publishing and the probe passing before step 1;
       - no staging containers or volume are left on the box;
       - one deliberate failure (the login set NOLOGIN) fails the deploy at `reset`, sends an ntfy push and leaves production on the previous image.
+- [ ] EAR-44: once `DEFAULT_THRESHOLD = 0.86` deploys (merge 5), watch the first three mornings
+      against the week before. Compare stories clustered, multi-source stories, eligible stories
+      and segments per episode (`/admin/metrics`), and episode length. Check that no event airs
+      on two consecutive mornings. If episodes run short, set `CLUSTER_THRESHOLD=0.82` in
+      `box/docker-compose.box.yml` to restore the old behaviour (decision 0024).
+- [ ] EAR-47: the story stays blocked until real listeners have had three mornings after launch.
+      Then take a new snapshot (as for the ninth run) and the loop measures again; revisit the
+      300-cent cap from those numbers.

@@ -5,6 +5,72 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
+
+CI, image and ci-gate on b9b232f (EAR-47d) and 7db3309 (the eleventh run's summary) failed in
+about 3 seconds with no steps. The annotation says: "The job was not started because recent account
+payments have failed or your spending limit needs to be increased." No test ran on either commit.
+The last green CI is df4ceb3. The narrowed local run passed (107, `== all checks passed`, twice).
+
+Fix the billing or spending limit under GitHub "Billing & plans", then re-run the jobs for 7db3309
+(`gh run rerun <id>` for CI, image and ci-gate, or push an empty commit) and check `gh pr checks 60`
+before merge 5.
+
+Answer (2026-12-10): moot. The repo is public now, so Actions minutes are free. Before going public
+its history was scrubbed (the Wrangler cache file and the box's IP) and republished: the old repo is
+the private, archived `peter3605/earbrief-archive`, and every commit hash changed. The draft PR is
+now **#1** (`gh pr checks 1`); PR #60 and its numbers live only in the archive. Merge points in the
+new hashes: merge 4 ends at cf1d5e2 (EAR-B36), and merge 5 runs from 5225398 (EAR-44) to the tip.
+
+### EAR-47: the global spend cap, 300 cents? (2026-12-09)
+
+`README.md`, "Measured cost and run time (EAR-47)", has what the snapshot supports: 10 days, one
+listener. A run's median cost is 19.86 cents, at most 23.01. That covers the shared day plus one
+listener; the two cannot be split, because cost is one total per run. Run time: shared stages
+median 661 s, max 921 s; per-listener stages median 79 s, max 117 s; the whole run at most 1,038 s.
+The implied defaults keep `MAX_ACTIVE_LISTENERS` 10 and `LISTENER_CONCURRENCY` 1 in code and 2 on
+the box. No code default changed.
+
+Question: set `GLOBAL_DAILY_SPEND_CENTS=300` on the box? That is eleven runs at the measured
+maximum (253 cents) plus about 15% headroom. Under decision 0008 a day can pass the cap by up to
+`LISTENER_CONCURRENCY` per-listener caps (2 x 33 cents). It is unset today, which means no cap. The
+loop did not set it, because the value would come from one-listener data.
+
+Answer (2026-12-10): yes, 300. Set `GLOBAL_DAILY_SPEND_CENTS=300` in `box/docker-compose.box.yml`
+(tenth run). With one listener at about 20 cents a day it never binds; it is a guard for launch. No
+test listener: EAR-47 stays blocked until real listeners have three mornings after launch, then a
+new snapshot and the loop measures again.
+
+### EAR-44: confirm the clustering threshold 0.92, or choose 0.90 or lower (2026-12-09)
+
+Built and committed under EAR-44 with `DEFAULT_THRESHOLD = 0.92`, following your rule. Evidence:
+`eval/cluster_pairs/` (198 cross-outlet pairs, blind double labels with 97.5% agreement,
+`metrics.md`, `recluster.md`). Population-weighted precision: 0.845 at today's 0.82, 0.936 at 0.86,
+0.930 at 0.88, 1.000 at 0.90 (18/18). The lowest threshold with precision of at least 0.95 is 0.90.
+Precision at 0.88 is 0.930, so the call is close, and the rule took the next step up, 0.92.
+Two things to weigh before this commit joins a merge:
+- **0.92 is outside the sampled range.** Pairs above 0.92 were never labelled. Recall within
+  0.70-0.92 is 0 at 0.92: no labelled `same` pair merges any more.
+- **Multi-source stories shrink a lot.** In memory over 24 Nov to 9 Dec there were 154
+  multi-source stories at 0.82. The other thresholds give 110 at 0.86, 85 at 0.88, 68 at 0.90 and 47
+  at 0.92. 92% of stories have only 0.80-trust outlets, below the 0.85 single-source bar, so they
+  air only when corroborated. Expect fewer eligible stories each morning. Also, a next-day item on
+  an event that already aired may now start a new story that the "recently aired" rule cannot see,
+  so the event may air twice.
+
+Question: keep 0.92, or set 0.90 (the rule's pick before the close-call step)? Either can be done
+without a code change: set `CLUSTER_THRESHOLD` in `box/docker-compose.box.yml`, or ask the loop to
+change the default. DESIGN.md lines 338 and 698 still say 0.82 and call it a guess; they are yours
+to update.
+
+Answer (2026-12-10): 0.86, not 0.92 or 0.90. The close-call step in the ninth-run rule was a mistake in
+the plan, not the loop's: with 0.02 bins it landed on the top edge of the sample, where no labelled
+`same` pair merges. The bins show the real step between 0.84 and 0.86: 72-83% `same` below it,
+89-100% from 0.86 up. Above 0.86 the differences are one or two labels in 18, which the sample
+cannot resolve. 0.86 takes weighted precision from 0.845 to 0.936 and keeps 110 of 154
+multi-source stories (0.90 keeps 68). The loop may edit DESIGN.md for this: Stage 3 step 1 and
+open question 2. Tenth run, PLAN.md.
+
 ### Shellcheck for scripts/*.sh in CI? (2026-12-09, from EAR-B33's review)
 
 Only `box/deploy-box.sh` is linted in CI (`image.yml`). EAR-B33 added a pytest that runs shellcheck on
@@ -431,6 +497,17 @@ Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the
 Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
 
 ## Blocked tasks
+
+### EAR-47: no second listener in the data (2026-12-09)
+
+The story needs a second listener on at least 3 of 7 days. The 2026-12-09 snapshot has 10 days
+and one listener on every day. The measurements and implied defaults are committed (README section
+above, `eval/run_costs.py`). To unblock:
+1. On the box, add a test listener: `python -m earbrief.admin add-listener <name> --interests <file>`.
+2. After 3 mornings, take a new snapshot into `var/snapshots/` and restore it as
+   `earbrief_snapshot`.
+3. Start a loop run for EAR-47. It reruns `uv run python -m eval.run_costs --snapshot-url ...` and
+   updates the README.
 
 - **EAR-69b** (2026-12-06), give every test shard 2x headroom under the 10-minute cap. Not on the board. **Resolved 2026-12-09:** resumed at load 2-4, committed (see STATE Log); the stash entry was dropped.
   - Why it is blocked: the machine is too loaded to prove "every shard passes under 10 minutes".

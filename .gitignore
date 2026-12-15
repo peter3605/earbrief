@@ -18,3 +18,7 @@ var/
 ios/*.xcodeproj/
 ios/build/
 ios/Local.xcconfig
+
+# Wrangler's local cache for the email Worker: it holds the Cloudflare account ID and the
+# owner's email. It was committed once by mistake and scrubbed from history (2026-12-10).
+email-worker/.wrangler/

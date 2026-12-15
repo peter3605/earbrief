@@ -5,6 +5,112 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Republished, 2026-12-10 (Peter, outside a run).** `peter3605/earbrief` is now public with a
+scrubbed history; the old repo is the private, archived `peter3605/earbrief-archive`. Every commit
+hash in this file before this note is from the old history; `git log --grep` finds the new one by
+message. The draft PR is now **#1** (`gh pr checks 1`), not #60. Merge 3 is on main as eb74780.
+Merge 4 ends at cf1d5e2 (EAR-B36); merge 5 runs from 5225398 (EAR-44) to the tip of `loop/public`.
+`email-worker/.wrangler/` is now in `.gitignore`.
+
+**Eleventh run, finished 2026-12-10.** Phase G: EAR-47d done. EAR-47 stays Blocked, as planned
+(only its "Last session" changed on the board). The loop merged nothing; origin/main has nothing
+new since the tenth run.
+
+- **EAR-47d (b9b232f), committed as `EAR-47: ...`.** `GLOBAL_DAILY_SPEND_CENTS: "300"` now sits
+  once in the shared `*settings` block of `box/docker-compose.box.yml`, not on `worker` and `tick`.
+  So `jobs` (first episodes) has the same cap.
+  - Only the cap moved. `jobs.py` parses `LISTENER_CONCURRENCY` via `RunLimits` but never uses
+    it, and does not read `AUDIO_CLEANUP`; both stay on `worker` and `tick`, values unchanged.
+  - `web`, `check`, `check-tick` and `oneshot` (`worker --dry-run`) now receive the variable but
+    never read it.
+  - EAR-47c's two tests run for `worker`, `tick` and `jobs`. README updated.
+  - Implementer blocked once: its narrowed run was too wide for 600 s. Answered by narrowing to the
+    three compose test files (no `src/` change). Then 107 passed, `== all checks passed`. No tester,
+    per the plan; reviewer PASS (re-ran the same 107). No paid calls.
+- **CI: not run.** GitHub Actions refused to start any job on b9b232f and 7db3309 (billing:
+  failed payment or spending limit). The last green CI is df4ceb3. **Needs Peter:** fix billing,
+  re-run CI on the summary commit (`work/BLOCKED.md`). Merge 5 waits for that green run.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-59 "give `jobs` the cap first"
+  warning is gone; the EAR-56 item says the cap is shared by every episode-building service.
+  The other tenth-run items stand (three mornings at 0.86, no global-cap warning).
+- **Merge 5:** 24fb932 through this run's summary commit: 24fb932, 16a87a5, 8e76f25, f6226d1,
+  04be95c, fb52518, ebd1018, df4ceb3, b9b232f and the summary commit (`git log bf0371e..<summary>`).
+  Merge it whole, once CI is green on the summary commit (`gh pr checks 60`). Runtime changes: the
+  clustering default 0.86 and the 300-cent cap for `worker`, `tick` and `jobs`. No migration, no
+  new secret, no infra change.
+
+**Tenth run, finished 2026-12-10.** Phase F: both tasks done. EAR-47 stays blocked, as Peter
+decided. The loop merged nothing. origin/main gained f61b051 (merge 3 of 5), plus e3da501
+(ci-gate.yml) and 5894444 (launch-control.json), which touch no Phase F file. They were left
+untouched.
+
+- **EAR-44 (04be95c, on top of 24fb932), In Review. EI-1: `DEFAULT_THRESHOLD` is 0.86, Peter's
+  choice** (decision 0024).
+  - The eval's close-call step is gone. `metrics.md` reports the 0.95 rule's pick (0.90) as one
+    line and names the threshold in use.
+  - Re-clustering the snapshot gives 0.82 vs 0.86: multi-source stories 154 → 110.
+  - `eval/cluster_pairs/README.md` has a "Decision" section. DESIGN.md changed only at Stage 3
+    step 1 and open question 2.
+  - One fix round: a CLI help string still said "recommended". Tester PASS (157 passed), reviewer
+    PASS. No paid calls; replay unaffected.
+- **EAR-47 (fb52518), still Blocked.** `GLOBAL_DAILY_SPEND_CENTS: "300"` is set for `worker` and
+  `tick` in `box/docker-compose.box.yml`. The code default is unchanged: unset means no cap.
+  - The public-site test whose premise was "no cap on the box" is replaced. New tests require a
+    positive cap on both services and check that `run.py` reads it as 300.
+  - Tester PASS (187 passed), reviewer PASS.
+  - The review found that the `jobs` service reads the cap but does not set it. It is off today, so
+    nothing breaks; the after-merge EAR-59 item now says to give `jobs` the cap before turning on
+    `FIRST_EPISODE_JOBS`.
+- **Needs Peter:** nothing new beyond the after-merge items. Both Needs Peter entries for this run
+  are answered.
+- **After merge** (`docs/checklists/after-merge.md`):
+  - Watch the first three mornings at 0.86: stories, multi-source, eligible and segment counts,
+    episode length, and any event airing twice. If episodes run short, set
+    `CLUSTER_THRESHOLD=0.82`.
+  - Check the first morning shows no global-cap warning.
+  - Before turning on `FIRST_EPISODE_JOBS`, give `jobs` the cap.
+  - EAR-47: after launch, three mornings of real listeners, then a new snapshot.
+- **Merge 5:** 24fb932 through this summary commit. That is 24fb932, 16a87a5, 8e76f25, f6226d1,
+  04be95c, fb52518 and the summary commit; `git log bf0371e..<summary>` lists them.
+  - Merge it whole, so main never runs at 0.92.
+  - Merge it only once CI is green on the summary commit: `gh pr checks 60`.
+  - Runtime changes: the clustering default (0.86) and the box's spend cap (300). No migration,
+    no new secret, no infra change.
+
+**Ninth run, finished 2026-12-10.** Phase E: EAR-B36 and EAR-44 done; EAR-47's measurements are
+committed and the story is blocked. Nothing was merged by the loop. origin/main has 3fc3915,
+a36636c and 5894444, which loop/public lacks; it was left untouched.
+
+- **EAR-B36 (bf0371e), In Review.** Every `scripts/*.sh` and `box/deploy-box.sh` is shellchecked in
+  CI through `tests/test_shell_scripts.py`; CI fails if shellcheck is missing. CI is green on bf0371e.
+- **EAR-44 (24fb932), In Review. EI-1 threshold change: `DEFAULT_THRESHOLD` 0.82 → 0.92.**
+  - 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin, with private items excluded. Two
+    blind agent labellers agreed on 193; I settled 5. Precision is weighted by bin population.
+  - Precision is 0.95 or more first at 0.90; 0.88 gives 0.930, so the call is close and the rule
+    took 0.92.
+  - Re-clustering in memory: multi-source stories 154 → 47 (110, 85 and 68 at 0.86, 0.88 and 0.90).
+  - No paid calls; replay unaffected.
+  - **Needs Peter:** confirm 0.92, or take 0.90. 0.92 is outside the sampled range, and 92% of
+    stories need a second outlet to air.
+- **EAR-47 (16a87a5), Blocked.**
+  - What the snapshot supports, from 10 days and one listener: run cost median 19.86 cents, max 23.01
+    (shared and per-listener cannot be split); per-listener stages median 79 s, max 117 s; whole run
+    at most 1,038 s.
+  - No code default changed.
+  - Blocked: no day has a second listener (the story needs 3).
+  - **Needs Peter:** add a test listener, take a new snapshot after 3 mornings, and decide on
+    `GLOBAL_DAILY_SPEND_CENTS` (300 proposed).
+- **After merge** (`docs/checklists/after-merge.md`): watch the first three mornings at 0.92 (story,
+  eligible and segment counts, episode length, an event airing twice), and the EAR-47 listener step.
+- **Merge 5:**
+  - Safe: 2a08284 (plan) and bf0371e (EAR-B36, tests and docs only).
+  - 24fb932 (EAR-44) changes production clustering. Merge it on its own, only after Peter answers
+    the 0.92 question, and only once CI is green on it. Setting `CLUSTER_THRESHOLD` in
+    `box/docker-compose.box.yml` overrides it without a code change.
+  - 16a87a5 (EAR-47) is an eval script, tests and README only, with no runtime change; it can join
+    with bf0371e once CI is green.
+  - Check `gh pr checks 60` for 24fb932, 16a87a5 and the summary commit before merging.
+
 **Eighth run, finished 2026-12-09.** One task, EAR-B33, done. Nothing merged by the loop.
 
 - **EAR-B33 (5043803), In Review on the board.**
@@ -201,14 +307,13 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-09, ninth run: EAR-B36 done; EAR-44 next. Snapshot `earbrief_snapshot` present (alembic 0029, 6,619
-raw items, 10 pipeline_runs, 2026-11-30 to 12-09, one listener). EAR-44 goes ahead; EAR-47 will
-report what the snapshot supports and block on the second-listener gap, as the plan says.
-`origin/main` has 3fc3915 and a36636c (merges 1 and 2) and 5894444 (LC-32, `.claude/launch-control.json`
-views) that `loop/public` lacks; no task this run touches those files. Not merged, per the rules.
+2026-12-10, eleventh run (Phase G). Plan commit df4ceb3 pushed; CI green on ebd1018. EAR-47d done (b9b232f); run finished. EAR-47 stays Blocked on the board (plan); only "Last session" changes. origin/main unchanged since the tenth run (f61b051, e3da501, 5894444; none touch Phase G files); not merged. jobs.py reads only GLOBAL_DAILY_SPEND_CENTS of the worker-only settings (it parses LISTENER_CONCURRENCY via RunLimits but never uses it; AUDIO_CLEANUP is not read), so only the cap moves.
 
 ## Log
 
+- 2026-12-10 eleventh run: EAR-47d done. GLOBAL_DAILY_SPEND_CENTS "300" moved into the shared *settings block (once), removed from worker and tick; jobs now has it. Only the cap moved: jobs.py never uses limits.concurrency and does not read AUDIO_CLEANUP. web, check, check-tick and oneshot (worker --dry-run) receive it but never read it. EAR-47c's two tests parametrized over worker, tick, jobs. Implementer BLOCKED once (narrowed run too wide for 600 s; answered by narrowing to 3 files, no src change); then DONE, 107 passed. No tester (plan); reviewer PASS. after-merge EAR-59 warning removed, EAR-56 item reworded. No paid calls.
+- 2026-12-10 tenth run: EAR-47c done. GLOBAL_DAILY_SPEND_CENTS "300" on worker and tick; the public-claims premise test replaced by one requiring a positive cap on both, plus the tester's 300-through-RunLimits test. Tester PASS (187 passed, narrowed), reviewer PASS. Review note: the jobs service reads the cap but does not set it (off today); logged in after-merge.md under EAR-59. EAR-47 stays blocked.
+- 2026-12-10 tenth run: EAR-44f done. DEFAULT_THRESHOLD 0.86 (decision 0024); choose_threshold reports the 0.95 pick (0.90) only; recluster 0.82 vs 0.86: multi-source 154 -> 110. Fix round 1: metrics CLI help still said "recommended". Tester PASS (157 passed, narrowed), reviewer PASS. No paid calls; replay unaffected.
 - 2026-12-09 ninth run: EAR-B36 done: tests/test_shell_scripts.py shellchecks every scripts/*.sh and box/deploy-box.sh (globbed); old record-replies-only test removed. Tester PASS (59 passed, narrowed), reviewer PASS; one small fix round (SC1091 reason comment, path ids) checked by me.
 - 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.
 
@@ -354,3 +459,5 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-B30c done: the web sources line reads "Backed by N independent sources", "Backed by 1 source" for one, and no line for 0 (the spec's web bullet was clarified to match the iOS `sourcesLine`). The implementer's first pass narrowed an assertion to "Backed by "; it now checks the exact line per chapter count, which is stricter than before. Narrowed run `== all checks passed`. Tester and review PASS. No board story (a Needs Peter entry asks Peter to groom it).
 - 2026-12-09 EAR-69b done (resumed at load 2-4): stash 590ba47 re-applied; a conflict in tests/test_jobs.py with B34's new test was resolved by putting it in test_jobs_more.py (52=52 by AST). Tester's 9 shards took 106-182 s; fix round 2 gave test_schema's cleanup probe its own topic row (it depended on a leftover 'world' topic). 2486 passed. Review PASS. CLAUDE.md rule 14 now says 9 shards. conventions.md gained a layout row for `_more`/`_support` test files. Plan change: added EAR-69c for the review's two should-fix items (the `committed` wipe in test_run_concurrency.py; cleanup of users' sessions and sign-in links) plus B34's nits.
 - 2026-12-09 EAR-69c done: `clear_other_listeners` (tests/conftest.py) also clears leftover users' sessions and sign-in links, bounded so it never walks through raw_items, items or stories: round 1's recursive version deleted listener 1's rows on a shared story, and the tester caught it. The `committed` wipe uses it. The B34 Covers docstrings are updated, and `_blocked_signin` terminates its backend on timeout. Fix round 1 (brief Changes: the cycle test, written this task, expects a refusal). Tester: all 9 shards `== all checks passed` (109-181 s). Review PASS; a note says the test_schema.py:394 comment still says "recursive". No board story (Needs Peter).
+- 2026-12-09 EAR-44 done (split into 44a tooling and sample, 44b threshold, one commit). 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin. Two blind agent labellers agreed on 193; I settled 5 (analysis or follow-up beside a report counts as `different`). Weighted precision is 0.95 or more first at 0.90, and the pick is close (0.930 at 0.88), so `DEFAULT_THRESHOLD` is 0.92 under Peter's rule. Re-clustering in memory: multi-source stories 154 → 47 (110/85/68 at 0.86/0.88/0.90). Needs Peter: confirm 0.92 or choose 0.90. No paid calls; script replay unaffected. Tester PASS (added a random-fixture fidelity test and a committed-files guard); review PASS after a docs-only fix round. after-merge item added.
+- 2026-12-09 EAR-47 measured, then blocked. `eval/run_costs.py` (read-only, reusing the EAR-44 guard) and a README section with what 10 one-listener days support. Median run cost is 19.86 cents (max 23.01); cost cannot be split into shared and per-listener. Per-listener stages take median 79 s (max 117 s); the whole run takes at most 1,038 s. No code default changed. `GLOBAL_DAILY_SPEND_CENTS` 300 is proposed under Needs Peter. Blocked: no second listener on any day. Fix rounds: 1 (tester: a false "no run reused" sentence, plus empty-stage and unfinished runs) and 2 (review: the primary is outside `MAX_ACTIVE_LISTENERS`, so the figures are for eleven runs).
