@@ -177,6 +177,35 @@ uv run ruff format --check .
 uv run pytest            # tests
 ```
 
+### Running the whole suite locally
+
+The suite no longer fits one 10-minute call, so `scripts/test.sh` can run it in shards of whole
+test files, balanced by the seconds recorded in `tests/durations.json`:
+
+```sh
+scripts/test.sh --shard 1/9     # lint, format, migrations, its files, the email Worker's tests
+scripts/test.sh --shard 2/9     # ... through 9/9: pytest on their files only
+scripts/test.sh --shard 3/9 -x  # extra arguments go to pytest
+```
+
+Run shard 1 first: shards 2 and up stop if the loop database is not at the migration head. The
+default M is `DEFAULT_SHARDS` in `scripts/shards.py` (9): the smallest M for which every shard's
+recorded total is at most 240 s, 2.5x headroom under the 10-minute cap when the machine is loaded.
+Shard 1's total includes `SHARD1_EXTRA_S` (10 s) for its extra steps, so it gets fewer files. No
+recorded file may exceed 240 s: a bigger one is split by moving whole tests into a `_more` file
+(`tests/test_jobs_more.py`, `tests/test_delivery_tick_probes_more.py`; helpers both halves use are
+in `tests/jobs_support.py` and `tests/delivery_probes_support.py`), and `tests/test_shards.py` checks
+both limits. `python scripts/shards.py N/M` lists a shard's files. A test file with no recorded
+duration is weighted by its size, so a new file needs no recording. To re-record, run each shard with
+`RECORD_DURATIONS=1 scripts/test.sh --shard N/M` (existing entries for other files are kept; a
+recording changes the weights, so restore `tests/durations.json` between shards, or the later shards
+split differently and files can be missed). `scripts/test.sh` with no arguments or with pytest
+arguments works as before, and CI runs the whole suite unsharded.
+
+Every `scripts/*.sh` and `box/deploy-box.sh` is shellchecked by `tests/test_shell_scripts.py`, one case
+per file, found by glob so a new script is covered with no edit. Locally the cases skip if
+`shellcheck` is not installed; with `CI` set (as `scripts/test.sh` does) a missing shellcheck fails.
+
 ### The database
 
 Postgres with pgvector, in Docker. It publishes on **5433**, not 5432, to stay
@@ -558,7 +587,10 @@ uv run pytest tests/test_script.py
 - **The judge** (`earbrief/judge.py`) then scores the draft that would air.
   One small-model call (`JUDGE_MODEL`) rates voice (against the voice guide),
   transitions, repetition against yesterday's segments, and grounding, each
-  1-5. `episodes.judge_score` is their mean to one decimal, and
+  1-5. Each segment in its input carries the section label code will speak
+  before it (`"In sports"`), and the rubric tells the judge those labels are the
+  transitions: a draft is not marked down for lacking bridges of its own, only
+  for restating a label or a list-like segment (EAR-B33). `episodes.judge_score` is their mean to one decimal, and
   `judge_detail` holds the four scores and the judge's notes.
   `uv run pytest tests/test_judge.py`
   - **One regeneration per episode, shared.** An unusable draft or a grounding
@@ -648,6 +680,10 @@ Each recorded call is keyed by a hash of what was sent, so after a change to
 the script or judge prompt, `prompts/voice.md`, a payload or grounding, replay
 fails naming the call with no reply. Run the live check with
 `EARBRIEF_RECORD_REPLIES=1` and commit the new replies with the change.
+`scripts/record-replies.sh --missing-only` (`EARBRIEF_RECORD_REPLIES=missing`) instead keeps each
+recorded reply whose call (task, model, prompt hash) still matches at the same position and
+sends only the rest to the provider, so a judge prompt change does not re-draw the script
+replies. It prints `missing-only <payload>: <r> replayed, <l> live` per payload.
 
 ### Offline replay (EAR-B3)
 
@@ -709,7 +745,7 @@ uv run pytest tests/test_local.py
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOCAL_SEGMENT` | `on` | `off` leaves the segment out |
+| `LOCAL_SEGMENT` | `on` | `off` leaves the segment out for everyone. On, the primary listener always gets it and any other listener only if they chose the `dc_traffic_weather` topic |
 | `NWS_CONTACT` | *(none)* | A contact (email or URL) added to the User-Agent the NWS asks for |
 
 ### Stage 6: TTS
@@ -770,6 +806,28 @@ uv run pytest tests/test_tts.py
 | `TTS_BITRATE_KBPS` | `128` | CBR bitrate |
 | `TTS_CHARACTER_CAP` | `60000` | Characters one run may send to TTS |
 | `AUDIO_CLEANUP` | *(unset: off)* | `1` or `true` removes old episode files and segment audio after the run (see Cleanup above) |
+
+### Staging check (EAR-64)
+
+`box/deploy-box.sh` runs one fake-provider morning against a separate `earbrief_staging` database
+before it touches production, and deploys only if it published and the feed serves the episode
+(decision 0022, `docs/specs/staging.md`, `docs/shared-box.md`). The commands it runs inside the
+staging containers:
+
+- `python -m earbrief.staging reset` empties the `public` schema and `AUDIO_DIR`. It exits 2
+  unless `EARBRIEF_STAGING=1` and the database name ends in `_staging`.
+- `python -m earbrief.staging probe --date YYYY-MM-DD [--base-url ...]` waits up to 60 s for
+  `/healthz`, then needs a feed item for the date whose enclosure answers 200 as non-empty audio.
+  Exit 1 with one line on failure; the `FEED_TOKEN` is never printed.
+- `python -m earbrief.staging alert --sha SHA --step STEP` sends one ntfy push (exit 2 without
+  `NTFY_TOPIC`).
+
+| SSM parameter | Meaning |
+|---|---|
+| `/earbrief/staging/DATABASE_URL` | Turns the check on. Unset: no check, deploy as before. |
+| `/earbrief/staging/FEED_TOKEN` | The feed token the probe uses. Required when the check is on. |
+
+`uv run pytest tests/test_staging.py tests/test_deploy_box.py`
 
 ### The web service: feed, audio and admin
 
@@ -936,7 +994,7 @@ uv run pytest tests/test_web.py
   player sends no play or skip events of its own.
   Each story chapter also has a "Sources and why" `<details>` (no script), shared with
   `/account`: the main reasons it was chosen in plain words, "Backed by N independent
-  sources", and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
+  sources" ("Backed by 1 source" for one, no line for none), and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
   URL that is not http or https is plain text). Outlets are the story's items this
   listener can see, so another listener's private newsletter never shows (EI-4); an
   episode made before the reasons were recorded says so. No raw scores are shown, and
@@ -1186,11 +1244,16 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   of kind `api`: 30 days, renewed on use, stored only as a hash. Cookies are never read under
   `/api/v1`, so there is no CSRF to guard, and an `api` token sent as the web cookie opens no page
   (and a `web` cookie is no bearer token).
-- **A missing, malformed, unknown or expired token, a `web` cookie used as a bearer token, and a
-  user who is not active all answer 404** `{"error": "not_found"}` with no `WWW-Authenticate`
-  header, as every private web route does (EI-4). 401 is only for a bad identity token
-  (`invalid_token`) or link token (`invalid_link`) on the sign-in routes. With sign-in off (the
-  web's switch), the whole API is 404.
+- **A missing, malformed, over-long, unknown, expired or ended token, a `web` cookie used as a
+  bearer token, and a user who is not active all answer 401** `{"error": "unauthenticated"}` with
+  `WWW-Authenticate: Bearer` (EI-4 as amended 2026-12-06, `/api/v1` only; EAR-B26d). The app signs
+  out on that code and on no other. The other 401s mean the *submitted* token failed, not the
+  session: `invalid_token` (a bad Apple identity token) and `invalid_link` (a bad link token).
+  Every bearer route can answer the 401, so the table below does not repeat it. A 404 there means
+  not found, not this listener's, or no listener; a valid token learns nothing about another
+  listener's ids, and that 404 has no `WWW-Authenticate`. With sign-in off (the web's switch), the
+  whole API is 404, before any bearer check. Web pages keep 404. Test:
+  `scripts/test.sh tests/test_api.py tests/test_api_listener_isolation.py`.
 - **Routes so far.** Errors are `{"error": "<code>"}`.
 
   | Route | Reply | Errors |
@@ -1200,7 +1263,7 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   | `POST /session/apple` `{identity_token, nonce}` | 201 `{token, expires_at}` | 404 (Apple off), 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 |
   | `DELETE /session` | 204, ends this token | 404 |
   | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone} or null}` | 404 |
-  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off or a bad bearer), 401 `invalid_token`, 409 `apple_conflict` |
+  | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off), 401 `unauthenticated` (a bad bearer), 401 `invalid_token` (a bad identity token), 409 `apple_conflict` |
   | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
 
   **Listener routes (B26b).** Each needs a bearer and the user's listener (none: 404), and works
@@ -1285,7 +1348,17 @@ The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app
 0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
 Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
 OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics, Rules and Settings
-(new feed link, sign out, link Apple, delete account). Playing audio is B28.
+(new feed link, sign out, link Apple, delete account). Tapping an episode opens the player (B28b):
+chapters, background and lock-screen audio, downloads for offline listening, thumbs, and start,
+complete, skip and stop events per chapter, queued on disk while offline and sent to
+`POST /api/v1/listen-events`. Each story chapter has an info button (`info.circle`, "Sources and why: <title>") that opens the sources-and-why sheet (`SegmentWhyView`, text from `WhyContent`): the reasons, the source count and the outlets as links, from the `why` already in the episode reply, with no network call and no change to playback. The unit tests cover the tracker, queue, model and downloads; playback
+on a device is checked after merge.
+
+- **A dead session signs out from any call.** When a call that sent a bearer gets 401
+  `unauthenticated`, `APIClient` clears the Keychain token and fires one hook
+  (`UnauthenticatedHook`); `AuthModel` subscribes and moves to the sign-in screen, with no message.
+  The call still throws. `invalid_token` and `invalid_link` do not sign out. A 404 from `me()` at
+  launch still clears the token (sign-in off).
 
 - **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
   builds the app and runs the unit tests on the first available iPhone simulator, with no signing.

@@ -761,7 +761,7 @@ def load_stories(
 
 def label(section: str, text: str) -> str:
     """``text`` as spoken: the section label first (EAR-43)."""
-    return f"In {section}: {text}"
+    return f"{section_map.spoken(section)}: {text}"
 
 
 def _write(

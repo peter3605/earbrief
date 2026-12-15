@@ -14,10 +14,17 @@ if [ ! -f .env ]; then
   exit 2
 fi
 set -a
+# .env is created per machine and is not in the repo, so shellcheck cannot follow it
 # shellcheck disable=SC1091
 . ./.env
 set +a
 
+# --missing-only keeps every recorded reply the new prompts still match and pays only for the
+# rest (docs/specs/record-missing-only.md). Without it, every call is re-recorded live.
 export EARBRIEF_RECORD_REPLIES=1
+if [ "${1:-}" = "--missing-only" ]; then
+  shift
+  export EARBRIEF_RECORD_REPLIES=missing
+fi
 export DATABASE_URL="postgresql+psycopg://earbrief:earbrief@localhost:${POSTGRES_PORT:-5433}/earbrief_loop"
 uv run pytest -m script_regression "$@"

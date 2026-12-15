@@ -41,8 +41,8 @@ from earbrief.guards import AlertConfig, check_tick
 from earbrief.listeners import PRIMARY, create
 from earbrief.script import load_candidates, window
 from earbrief.worker import PipelineConfig, PipelineError, PipelineResult
-from test_jobs import NOW as JOB_NOW
-from test_jobs import morning_with_stories, run_next, set_marker, start_listener
+from jobs_support import NOW as JOB_NOW
+from jobs_support import morning_with_stories, run_next, set_marker, start_listener
 from test_run import config as config
 from test_run import ffmpeg as ffmpeg
 from test_run_concurrency import clean_env as clean_env

@@ -51,7 +51,9 @@ Every function takes the listener id from the caller, which is the session user'
   - each with `key`, `name`, `description` and `region`.
   - **Beta topics are left out** (Peter, 2026-12-02: never offer a beta topic under a broader name
     than its sources cover; leaving them out is the allowed choice).
-  - `local` topics (the DC traffic and weather segment) stay Peter-only (§18.12).
+  - `local` topics (the DC traffic and weather segment) are not offered yet. Who gets the segment
+    is decided by a `dc_traffic_weather` row in `listener_topics` (§18.12, EAR-68); offering it to
+    other listeners is a follow-up waiting on Peter (work/BLOCKED.md).
 - `save_topics(conn, listener_id, keys, *, now) -> list[str]`:
   - keeps only the keys that `onboarding_topics` offers, deduplicated, in position order;
   - raises `OnboardingError("no-topics")` if none remain;

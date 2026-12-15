@@ -1,6 +1,6 @@
 {
   "payload": "2026-11-15-science-and-sport.json",
-  "recorded_on": "2026-12-01",
+  "recorded_on": "2026-12-09",
   "script_model": "gpt-4.1",
   "judge_model": "gpt-4.1-mini",
   "length_budget_s": 420,
@@ -24,10 +24,10 @@
     {
       "task": "judge",
       "model": "gpt-4.1-mini",
-      "prompt_sha256": "00f79963284d36281fce4975816598946c8f846809ee25583b65d9b012483128",
-      "input_tokens": 2577,
-      "output_tokens": 81,
-      "text": "{\"voice\": 5, \"transitions\": 3, \"repetition\": 5, \"grounding\": 5, \"notes\": \"The episode correctly uses one voice and attributes claims properly. It could improve transitions between stories, especially between tech and sports sections, by adding smoother but brief bridges. Otherwise, the script is clear, well structured, and does not repeat previous content.\"}"
+      "prompt_sha256": "9ee5c53e1b90e089878295a9bdb7d321cbb44b318b01da55b524ed7565846f0d",
+      "input_tokens": 2719,
+      "output_tokens": 75,
+      "text": "{\"voice\": 4, \"transitions\": 4, \"repetition\": 5, \"grounding\": 5, \"notes\": \"The open is clear but a bit brief; it could name the sports segment more fully. Some segments are dense with detail and could be simplified for ear readability. The signoff is concise and fits the guide well.\"}"
     }
   ]
 }

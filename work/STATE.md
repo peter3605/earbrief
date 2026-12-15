@@ -5,6 +5,159 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Eighth run, finished 2026-12-09.** One task, EAR-B33, done. Nothing merged by the loop.
+
+- **EAR-B33 (5043803), In Review on the board.**
+  - The judge gets each segment's spoken label, and its transitions rubric treats the labels as the
+    transitions.
+  - New: `scripts/record-replies.sh --missing-only` (spec `docs/specs/record-missing-only.md`).
+  - One missing-only recording. Only the three judge calls went live. Every script reply is
+    byte-identical to the previous recording. Cost: at most ~6.9 cents; the cap's count includes
+    replayed tokens, so this overstates it.
+  - Narrowed run: 130 passed. Tester PASS, reviewer PASS.
+  - Fix round 1 (test-only): the new shellcheck test now fails in CI if shellcheck is missing. I
+    checked that diff myself.
+- **Stash 21e571d** (the first round's failed recording) is superseded. Peter cleared it and the four
+  older stashes (EAR-62, 48, 46, 45) on 2026-12-09; there are no stashes now.
+- **Blocked:** unchanged. EAR-44 and EAR-47 still need a snapshot.
+- **Needs Peter:** answered 2026-12-09: yes, groomed as EAR-B36, for the ninth run with EAR-44 and
+  EAR-47.
+- **After merge:** nothing new. Watch the first mornings' transitions scores in the run log.
+- **Merge 4:** a7d41ad (plan only) and 5043803 can join merge 4, after 6bacf17 and once CI on this
+  summary commit is green. 5043803 has no migration, setting or infra change. In production it
+  changes only the judge's prompt and input, and so the judge's scores. The rest is tests, fixtures
+  and the local recording script.
+- **CI:** 6bacf17 is green. 5043803 and this commit were pending when the run ended; check
+  `gh pr checks 60` before merging.
+
+**Seventh run, finished 2026-12-09.** Every task in Phase D of `PLAN.md` is `done` or `blocked`.
+Nothing is merged; `origin/main` is at 3fc3915 (merge 1 of 4), unchanged by this run.
+
+**Done:**
+- EAR-64: staging (362e15c), In Review on the board. `deploy.sh` runs a fake-provider morning on the
+  new image against `earbrief_staging` and deploys production only if it publishes and the feed
+  serves the episode. It stays off until `/earbrief/staging/DATABASE_URL` exists. The infra part is
+  Peter's: `docs/checklists/apps-infra/EAR-64.md` (login and database, two SSM parameters, the
+  deploy document timeout from 900 to 1800 s, in that order).
+- EAR-53 prep (e5a8b71): `docs/checklists/apps-infra/EAR-53.md`, the SES setup for
+  earbrief.peterho.dev with a draft production-access request. Board story untouched.
+- EAR-67 prep (e5a8b71): `docs/checklists/launch.md`, launch day in order. Board story untouched.
+
+**Blocked:**
+- EAR-B33: the re-recorded replies fail replay from live script-model variance, and a second
+  `record-replies.sh` run needs Peter's OK (BLOCKED.md; resume with `git stash apply 21e571d`).
+- EAR-44 and EAR-47: no pg_dump in `var/snapshots/`.
+
+**Safe for the next merge** (on top of what is already on main, once CI is green on e5a8b71):
+- 49c3238 and e5a8b71: plan and docs only.
+- 362e15c (EAR-64) plus its CI fix (the commit after the summary): safe before the infra patch. With no staging parameter the deploy prints
+  `staging: not configured ...` and runs as before. Merge it on its own and read that line in
+  the first deploy's log. The workflow now waits up to 1860 s, but the document still stops
+  at 900 s until the patch is applied, so a hung deploy fails as it does today.
+
+**CI:** the push of the summary commit failed `build` at shellcheck: CI's newer shellcheck flags
+SC2015 in step 0b, which the local 0.12.0 passed. Fixed in the EAR-64 CI round (brief
+`work/tasks/EAR-64-ci.md`): two `&& ... || true` chains became `if` blocks, with no behaviour change
+and 40 tests passing unedited. I checked the 6-line diff myself instead of running a separate test
+and review round. **Merge EAR-64 together with this CI fix commit, never 362e15c alone.** CI for
+the fix was pending when the run ended; check `gh pr checks 60` before merging.
+
+## Earlier summary
+
+**Fifth and sixth runs, finished 2026-12-09.** Every task in `PLAN.md` is `done` or `blocked`.
+Everything is on `loop/public` in draft PR #60. Nothing is merged.
+
+**Done (In Review on the board; "no story" = not on the board, see Needs Peter):**
+- Fifth run:
+  - EAR-69: test shards (5c78348).
+  - EAR-68: DC traffic and weather only for the primary listener and those who picked it (8b75d77).
+  - EAR-B28 part 2: the iOS player (0f461f7).
+  - EAR-B29b: chart counts every signal (dd7c170).
+  - EAR-B29c: DESIGN §9 and G2 (079998c).
+- Sixth run:
+  - EAR-B26d: 401 `unauthenticated` for a bad bearer on /api/v1, and the app signs out on it
+    (9d45ee1).
+  - EAR-B30 part 2: the iOS "Sources and why" sheet (2d50056).
+  - EAR-B34: concurrent first Apple sign-in, key-fetch logging, the job timeout branch (b71f0fe).
+  - EAR-B35: amber "late" and a hover outline on the publishing chart (0076e60).
+  - EAR-B30c, no story: web wording "Backed by 1 source" (bcc4b10).
+  - EAR-69b, no story: nine shards with 2x headroom, each 106-184 s at load 2-7 (6cade10). CLAUDE.md
+    rule 14 now says 9.
+  - EAR-69c, no story: test cleanup can no longer be broken by a stopped run's leftovers (439ddb3).
+
+**Blocked:** only EAR-44, which still needs a production snapshot.
+
+**Needs Peter (new, at the top of `work/BLOCKED.md`):**
+- Groom EAR-B30c, EAR-69b and EAR-69c onto the board, or leave them as loop follow-ups.
+- The Docker stop on 2026-12-09 is resolved.
+- Older entries are unchanged, among them the DESIGN thumbs-only passages (EAR-B29c) and §18.1/§18.8
+  (EAR-B32).
+
+**CI:** green through 6cade10, which contains everything except EAR-69c. The runs for b71f0fe and
+0076e60 were cancelled by later pushes; bcc4b10, which contains both, passed. The run for 439ddb3
+(EAR-69c, tests only) and for this summary commit was still going when the run ended. Check it
+before merging.
+
+**After merge:** `docs/checklists/after-merge.md`. New items:
+- B30b: check the "Sources and why" sheet on a device;
+- B35: re-run axe on `/admin/metrics` in light and dark mode.
+
+**Merging in pieces:** the pieces (a) to (g) listed below still stand. No migration was added after
+a652676. Then:
+- (h) `079998c`: the fifth run (shards, EAR-68, the iOS player, B29b, B29c).
+- (i) `439ddb3`: the sixth run. The API's 401 change (B26d) and the app's sign-out on it ship
+  together here. An app build from before B26d still treats a dead session as an error, which is
+  harmless.
+
+### Fourth run's summary
+
+**Fourth run, finished 2026-12-05.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
+`loop/public` in draft PR #60. Nothing is merged.
+
+**Done this run (In Review on the board, unless noted):**
+- EAR-61b, EAR-57b, EAR-59b.
+- EAR-B26, the JSON API with Sign in with Apple (4753a2c, 31e9c2e, 98125b5).
+- EAR-B27, the SwiftUI app (31cece1, 88b1d13).
+- EAR-B28 part 1, the listen-events table and route (ca0a3ec).
+- EAR-B29, learning from app events (eca7283, plus the CI fix 838206c).
+- EAR-B30 part 1, sources and why on the server, API and web (a652676).
+
+**Blocked (`work/BLOCKED.md`, "Blocked tasks"):**
+- EAR-B28b, the iOS player: one tracker bug is left, the gaps between chapters. The fix rounds are
+  used up. Stash `dc2a3bd`. Needs your OK for a third round. EAR-B28 is Blocked on the board.
+- EAR-B30b, the iOS "why" view: waits on B28b. Nothing is stashed. EAR-B30 is Blocked on the board.
+- EAR-B29b, the seed-versus-learned chart counting signals: a permission guard refused the
+  implementer's lint fix, so its tests never ran. Stash `09c8c3c`. Not on the board yet.
+- EAR-44: still needs a production snapshot.
+
+**Needs Peter (new this run, at the top of `work/BLOCKED.md`):**
+- The B29b guard refusal.
+- A third fix round for B28b.
+- DESIGN §9 and G2 still describe thumbs only.
+- 404 or 401 for a bad bearer token.
+- B26a follow-ups.
+
+Older entries are unchanged.
+
+**CI:** option (b): a green CI run on a pushed commit stands in for the full local suite.
+- The last green run is ca0a3ec.
+- The runs for eca7283, 838206c and a652676 were cancelled by the next push. The run for this
+  summary commit is the first full check of B29 and B30a. Check it before merging those pieces.
+
+**After merge:** `docs/checklists/after-merge.md`:
+- B27: signing, TestFlight and the device checks;
+- B29: the App listening section;
+- B30: "Sources and why" on `/account`.
+
+**Merging in pieces:** see the third run's list below for everything up to 679045f. Then:
+- (e) `98125b5`: the JSON API (EAR-B26). It has migration 0030, so merge it outside 05:00–07:00 ET.
+- (f) `ca0a3ec`: the iOS app and the listen-events route (EAR-B27, B28a). This piece has a
+  migration, so merge it outside 05:00–07:00 ET.
+- (g) `a652676`: learning from app events and sources and why (EAR-B29, B30a). Merge it only after
+  its CI is green.
+
+### Third run's summary
+
 **Third run, finished 2026-12-04.** Every task in `PLAN.md` is `done` or `blocked`. The work is on
 `loop/public` in draft PR #60. Nothing is merged. (The first run's summary is in the Log, 2026-12-01.)
 
@@ -48,12 +201,23 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-05, fourth run. EAR-61b, EAR-57b, EAR-59b done (In Review). Phase C: EAR-B26 split in three; B26a done (part 1 of 3, 4753a2c); B26b done (part 2 of 3); B26c done (part 3 of 3); EAR-B26 In Review. B27a done (part 1 of 2). B27b done (part 2 of 2); EAR-B27 In Review. EAR-B28 split into B28a (server) and B28b (iOS player); B28a done (part 1 of 2; CI stands in for the full local run, Peter 2026-12-05). EAR-B28b blocked (fix rounds used; tracker gap bug; stash dc2a3bd; Needs Peter). EAR-B29 done (In Review). EAR-B29b added from its review. EAR-B30 split: B30a (server and web) done (part 1 of 2); B30b (iOS) blocked on B28b. Next: EAR-B29b.
-The full suite takes about 30 minutes on this machine under load. Agents' foreground runs get moved
-to the background at 180-600 s; a resumed agent (SendMessage) waits for its background run to finish,
-a first-spawn agent's run can be killed at hand-back. Brief agents accordingly.
+2026-12-09, ninth run: EAR-B36 done; EAR-44 next. Snapshot `earbrief_snapshot` present (alembic 0029, 6,619
+raw items, 10 pipeline_runs, 2026-11-30 to 12-09, one listener). EAR-44 goes ahead; EAR-47 will
+report what the snapshot supports and block on the second-listener gap, as the plan says.
+`origin/main` has 3fc3915 and a36636c (merges 1 and 2) and 5894444 (LC-32, `.claude/launch-control.json`
+views) that `loop/public` lacks; no task this run touches those files. Not merged, per the rules.
 
 ## Log
+
+- 2026-12-09 ninth run: EAR-B36 done: tests/test_shell_scripts.py shellchecks every scripts/*.sh and box/deploy-box.sh (globbed); old record-replies-only test removed. Tester PASS (59 passed, narrowed), reviewer PASS; one small fix round (SC1091 reason comment, path ids) checked by me.
+- 2026-12-09 eighth run: EAR-B33 done (5043803): missing-only mode built, one missing-only recording (judge calls only), tester and reviewer PASS, one test-only fix round.
+
+- 2026-12-09: EAR-64 CI round: shellcheck SC2015 in step 0b (CI's shellcheck is newer than local 0.12.0); fixed with if blocks, tests unedited.
+
+- 2026-12-09: EAR-64 done after one fix round (review blocker: SSM read before AWS_REGION was set, which would have failed every deploy). Tester 68 passed on the narrowed run; reviewer PASS. Infra checklist written; after-merge entry added.
+
+- 2026-12-09 seventh run: started. Added Phase D to PLAN.md. var/snapshots/ absent: EAR-44 stays blocked, EAR-47 marked blocked (left as it is, per Peter).
+- EAR-B33 blocked: built and its tests pass, but the one allowed recording drew a tech-and-politics script keeping 3 of 6 stories (replay min 4). Live script-model variance, not the judge change. Stash 21e571d; Needs Peter asks for a second recording.
 
 - 2026-11-30: run started. origin/main has nothing loop/public lacks. No PR yet. var/snapshots/ absent (EAR-44 will block).
 - EAR-37 done: notes open with feedback + player links using the request's token. Fix round 1: README test command only (reviewer had passed). DESIGN §8 example puts the feedback link last; fix in EAR-45.
@@ -176,3 +340,17 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-05: EAR-B30 started, with the board at In Progress. It is split into B30a and B30b. Decision 0020, spec segment-why.md and the B30a brief are written.
 - 2026-12-05: EAR-B29-ci: the app_listen_events guard test (B28a) failed on eca7283 because B29 added the designed readers signals.py and metrics.py. The expected list now names those four modules, still checked by exact equality (reviewer: not a weakening). Peter: note that the guard's list changed.
 - 2026-12-05: EAR-B30a done: tester PASS (425 narrowed), reviewer PASS after fix round 1 (why moved out of episode_segments so listen-events ingest never computes it; README nullable-field wording).
+- 2026-12-06 EAR-69 done: `scripts/test.sh --shard N/M` (decision 0021): `scripts/shards.py` (greedy by recorded durations in tests/durations.json, size fallback, strict N/M parsing), shard 1 runs lint/format/alembic/Worker, other shards check the migration head; recording hook in conftest (inert unless set); tests/test_shards.py (union for M=1..8) and tests/test_shards_script.py (stubbed tools). DEFAULT_SHARDS = 5; CLAUDE.md rule 14 and README updated. One fix round (review: env scrub before parsing, `01/5`). Tester round 2: all five shards `== all checks passed`, 2396 passed, 6:04–7:36 each. Note: shards 1–3 are past the 7-min target; re-record or go to 6 shards if any nears 9 min. Full local runs are possible again from here.
+- 2026-12-06 EAR-68 done: `gets_local_segment` in pipeline.py (primary always, no DB read; others need a `dc_traffic_weather` row in listener_topics; LOCAL_SEGMENT=off first), so the morning run and first-episode jobs both follow it. `LOCAL_TOPIC` in topics.py. Tests: tests/test_local_segment_listeners.py (counts real source requests). DESIGN §18.12 and onboarding.md:54 edited by the orchestrator. Tester: all five shards `== all checks passed` (shard 3 took 8m37s, near the cap: re-record durations or go to 6 shards soon). Review PASS; Needs Peter: guests cannot opt in yet (onboarding offers no local topics).
+- 2026-12-06 EAR-B28b done (third fix round, Peter-allowed): stash dc2a3bd applied (after-merge.md conflict kept both sides). `ListenTracker` gained a private `owner(at:)`, so a gap position belongs to the next chapter for played/seeked/resumed, and a chapter end gives one complete+start. Tester added TesterB28bRound4Tests (13, incl. 300 random sequences): ios-test `== ios checks passed` (213 passed), shard 1/5 `== all checks passed`. Review PASS; spec listen-events.md clarified (paused/closed stop the open chapter; title may lag in a gap). Notes left: "previous chapter" pressed in a gap emits a skip for the next chapter (tiny effect on skip counts). Stash entry dropped. No iOS job in CI: the iOS part is only checked locally.
+- 2026-12-06 EAR-B29b done: stash 09c8c3c applied; implementer wrapped the two metrics.py lines with Edit (Peter's permission), narrowed run 87 passed. Shard 3/5 hit the 600 s cap under load (shard 2/5 took 9m38s), so the tester ran an 8-way split: all 8 `== all checks passed`, 2413 passed; 1/8 (tests/test_jobs.py alone, plus lint/alembic/Worker) took 9m48s. Review PASS. Added EAR-69b (default shard count and shard 1's overhead). Stash entry dropped.
+- 2026-12-06 EAR-B29c done (doc-only, orchestrator wrote it): DESIGN G2, the follow_up_bonus line and sentence, the §9 signal table (two app rows, thumb wins), and the profile update block, all per 0019. Review PASS. Needs Peter: other stale thumbs-only passages (bandit reward ~556 and six more), with proposed wording in BLOCKED.md.
+- 2026-12-06 Plan change: EAR-69b moved ahead of EAR-B26d (it has no dependents; every later task needs a full local run that fits under the cap). Decision 0021 `## Changes`, brief work/tasks/EAR-69b.md. No board story: a Needs Peter entry asks Peter to groom it.
+- 2026-12-09 EAR-B26d done: `api_user` answers 401 `unauthenticated` + `WWW-Authenticate: Bearer` (new code, distinct from `invalid_token`; spec api.md, ios-app.md, decision 0016 Changes). iOS: APIClient clears the token and fires one hook on 401 `unauthenticated` from any bearer call; AuthModel signs out. Fix round 1: linkApple/deleteAccount showed "Something went wrong" on the sign-in screen; fixed. Tester added tests/test_api_b26d_probes.py. All 5 shards `== all checks passed` (load ~5 by then), ios `== ios checks passed`. Review PASS. Notes for EAR-B34's brief: `tokens.clear()` clears the token held now, not the one the failed call sent (race after a fresh sign-in); AuthModel's new catches rely on the client hook having run `onSessionEnd`.
+- 2026-12-09 EAR-B30b implemented (spec segment-why.md "B30b: iOS"; decision 0020 Changes: an info button, because a row tap jumps to the chapter). ios-test `== ios checks passed`. Shards 1-3/5 `== all checks passed`. 4/5: one ffmpeg-PATH error (env). 5/5: Docker daemon down. The run stopped (rule 11).
+- 2026-12-09 EAR-B30b done (resumed after the Docker restart): tester 5/5 shards `== all checks passed`, ios-test 239 `== ios checks passed`; the ffmpeg error did not recur (environment). Tester added TesterB30bTests.swift. Review PASS. Notes: empty "Why it was picked" header when recorded with no reasons; a malformed `why` fails the whole episode decode (spec only asks null/missing leniency). Plan change: added EAR-B30c, since the web template prints "Backed by 1 independent source" and a 0-count line, against the spec.
+- 2026-12-09 EAR-B34 done: accounts.apple_signin, where the lock waiter that finds its own sub signs in and a `users_apple_sub_key` unique violation is caught in a savepoint before step 1 repeats (api.md step 4); apple key-fetch warning naming only the exception type or HTTP status; jobs timeout branch guards the spend record and still settles failed/timeout. Tester 5/5 shards green, added tests/test_b34_probes.py. Review PASS. Follow-up (nit, fold into the next task touching these files): the "Covers:" docstrings in tests/test_api.py and tests/test_apple.py do not list the new tests; and `_blocked_signin` should pg_terminate_backend its connection on timeout.
+- 2026-12-09 EAR-B35 done: `--serious` is #b06f00 in both modes (about 4.1:1 on bg and surface; OKLab 0.138 and 44° from missed red); chart hover draws a 1.5px `var(--muted)` outline on bars and all status cells, with no fade (`--muted` keeps the existing token-allowlist test unchanged). Tester added two tests; all five new tests fail on the old stylesheet. Narrowed run `== all checks passed`. Review PASS. After merge: axe re-run in after-merge.md.
+- 2026-12-09 EAR-B30c done: the web sources line reads "Backed by N independent sources", "Backed by 1 source" for one, and no line for 0 (the spec's web bullet was clarified to match the iOS `sourcesLine`). The implementer's first pass narrowed an assertion to "Backed by "; it now checks the exact line per chapter count, which is stricter than before. Narrowed run `== all checks passed`. Tester and review PASS. No board story (a Needs Peter entry asks Peter to groom it).
+- 2026-12-09 EAR-69b done (resumed at load 2-4): stash 590ba47 re-applied; a conflict in tests/test_jobs.py with B34's new test was resolved by putting it in test_jobs_more.py (52=52 by AST). Tester's 9 shards took 106-182 s; fix round 2 gave test_schema's cleanup probe its own topic row (it depended on a leftover 'world' topic). 2486 passed. Review PASS. CLAUDE.md rule 14 now says 9 shards. conventions.md gained a layout row for `_more`/`_support` test files. Plan change: added EAR-69c for the review's two should-fix items (the `committed` wipe in test_run_concurrency.py; cleanup of users' sessions and sign-in links) plus B34's nits.
+- 2026-12-09 EAR-69c done: `clear_other_listeners` (tests/conftest.py) also clears leftover users' sessions and sign-in links, bounded so it never walks through raw_items, items or stories: round 1's recursive version deleted listener 1's rows on a shared story, and the tester caught it. The `committed` wipe uses it. The B34 Covers docstrings are updated, and `_blocked_signin` terminates its backend on timeout. Fix round 1 (brief Changes: the cycle test, written this task, expects a refusal). Tester: all 9 shards `== all checks passed` (109-181 s). Review PASS; a note says the test_schema.py:394 comment still says "recursive". No board story (Needs Peter).

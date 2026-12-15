@@ -1,6 +1,6 @@
 {
   "payload": "2026-11-15-tech-and-politics.json",
-  "recorded_on": "2026-12-01",
+  "recorded_on": "2026-12-09",
   "script_model": "gpt-4.1",
   "judge_model": "gpt-4.1-mini",
   "length_budget_s": 420,
@@ -32,10 +32,10 @@
     {
       "task": "judge",
       "model": "gpt-4.1-mini",
-      "prompt_sha256": "e90742f2362587ba7c7c974cf8987dfe7631ca100413a457540d273aaa917c4a",
-      "input_tokens": 2223,
-      "output_tokens": 86,
-      "text": "{\"voice\":5,\"transitions\":3,\"repetition\":5,\"grounding\":4,\"notes\":\"The episode generally follows the voice guide well, but the transitions between stories feel abrupt and could be smoother. Some statements in the first story about impact on morale and reputation go beyond the source and need clearer attribution or trimming. Attribution to sources in the second story could be improved since it needs attribution according to claim_type.\"}"
+      "prompt_sha256": "84a04d89b54d5e9bd696d82a67bb583f3a2730589131eef6ad1101798c75d123",
+      "input_tokens": 2358,
+      "output_tokens": 70,
+      "text": "{\"voice\":4,\"transitions\":4,\"repetition\":5,\"grounding\":3,\"notes\":\"Segment one repeats information and phrases, making it wordy and less natural for listening. Two business stories back-to-back reduces flow; better separation or more transitions needed. Attribution is missing in required places, especially for stories needing outlet credit.\"}"
     }
   ]
 }

@@ -34,6 +34,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import Connection, Engine, text
 
+from conftest import clear_other_listeners
 from earbrief import run as run_command
 from earbrief.guards import (
     GLOBAL_CAP_STAGE,
@@ -191,7 +192,7 @@ def committed(engine: Engine) -> Iterator[None]:
     def wipe() -> None:
         with engine.begin() as conn:
             conn.execute(text(f"TRUNCATE {WIPED} CASCADE"))
-            conn.execute(text("DELETE FROM listeners WHERE id <> 1"))
+            clear_other_listeners(conn)
 
     wipe()
     yield

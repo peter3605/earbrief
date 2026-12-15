@@ -71,7 +71,7 @@ struct RuleAdded: Codable, Equatable, Sendable {
     }
 }
 
-struct Episode: Codable, Equatable, Sendable {
+struct Episode: Codable, Equatable, Hashable, Sendable {
     let id: Int
     let date: String
     let title: String
@@ -88,6 +88,25 @@ struct SegmentSource: Codable, Equatable, Sendable {
     let url: String
 }
 
+struct WhyOutlet: Codable, Equatable, Sendable {
+    let name: String
+    let url: String?
+}
+
+/// Why a story was picked and who reported it (docs/specs/segment-why.md).
+struct SegmentWhy: Codable, Equatable, Sendable {
+    let outlets: [WhyOutlet]
+    let independentSources: Int
+    let exploration: Bool
+    let reasons: [String]
+    let recorded: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case outlets, exploration, reasons, recorded
+        case independentSources = "independent_sources"
+    }
+}
+
 struct Segment: Codable, Equatable, Sendable {
     let segmentID: Int?
     let title: String
@@ -95,13 +114,43 @@ struct Segment: Codable, Equatable, Sendable {
     let end: Double
     let rating: Int?
     let source: SegmentSource?
+    /// Nil for a null or missing `why`, so older or cached replies still decode.
+    let why: SegmentWhy?
 
     enum CodingKeys: String, CodingKey {
-        case title, rating, source
+        case title, rating, source, why
         case segmentID = "segment_id"
         case start = "start_s"
         case end = "end_s"
     }
+
+    init(segmentID: Int?, title: String, start: Double, end: Double, rating: Int?,
+         source: SegmentSource?, why: SegmentWhy? = nil) {
+        self.segmentID = segmentID
+        self.title = title
+        self.start = start
+        self.end = end
+        self.rating = rating
+        self.source = source
+        self.why = why
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        segmentID = try c.decodeIfPresent(Int.self, forKey: .segmentID)
+        title = try c.decode(String.self, forKey: .title)
+        start = try c.decode(Double.self, forKey: .start)
+        end = try c.decode(Double.self, forKey: .end)
+        rating = try c.decodeIfPresent(Int.self, forKey: .rating)
+        source = try c.decodeIfPresent(SegmentSource.self, forKey: .source)
+        why = try c.decodeIfPresent(SegmentWhy.self, forKey: .why)
+    }
+}
+
+/// Lets a segment drive `.sheet(item:)`. Segments have no stable id of their own (the open and
+/// close have a nil `segment_id`), and only story segments reach the sheet.
+extension Segment: Identifiable {
+    var id: String { "\(segmentID.map(String.init) ?? "-")|\(start)|\(title)" }
 }
 
 struct EpisodeDetail: Codable, Equatable, Sendable {
@@ -196,4 +245,73 @@ struct AboutBody: Encodable {
 struct AboutReply: Decodable {
     let feedURL: String?
     enum CodingKeys: String, CodingKey { case feedURL = "feed_url" }
+}
+
+// MARK: listening events (docs/specs/listen-events.md, decision 0018)
+
+enum ListenKind: String, Codable, Equatable, Sendable {
+    case start, complete, skip, stop
+}
+
+/// One thing the player did in one chapter. `id` is made by the app and is how the server
+/// de-duplicates a retried batch; it is sent lowercase.
+struct ListenEvent: Codable, Equatable, Sendable {
+    let id: UUID
+    let episodeID: Int
+    let chapter: Int
+    let kind: ListenKind
+    let positionMs: Int
+    let occurredAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, chapter, kind
+        case episodeID = "episode_id"
+        case positionMs = "position_ms"
+        case occurredAt = "occurred_at"
+    }
+
+    init(id: UUID, episodeID: Int, chapter: Int, kind: ListenKind, positionMs: Int, occurredAt: Date) {
+        self.id = id
+        self.episodeID = episodeID
+        self.chapter = chapter
+        self.kind = kind
+        self.positionMs = positionMs
+        self.occurredAt = occurredAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = UUID(uuidString: try c.decode(String.self, forKey: .id)) else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "bad id")
+        }
+        self.id = id
+        episodeID = try c.decode(Int.self, forKey: .episodeID)
+        chapter = try c.decode(Int.self, forKey: .chapter)
+        kind = try c.decode(ListenKind.self, forKey: .kind)
+        positionMs = try c.decode(Int.self, forKey: .positionMs)
+        guard let at = APIClient.parseDate(try c.decode(String.self, forKey: .occurredAt)) else {
+            throw DecodingError.dataCorruptedError(forKey: .occurredAt, in: c, debugDescription: "bad date")
+        }
+        occurredAt = at
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id.uuidString.lowercased(), forKey: .id)
+        try c.encode(episodeID, forKey: .episodeID)
+        try c.encode(chapter, forKey: .chapter)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(positionMs, forKey: .positionMs)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        try c.encode(formatter.string(from: occurredAt), forKey: .occurredAt)
+    }
+}
+
+struct ListenEventsBody: Encodable { let events: [ListenEvent] }
+
+struct ListenEventsReply: Codable, Equatable, Sendable {
+    let accepted: Int
+    let duplicates: Int
+    let rejected: Int
 }

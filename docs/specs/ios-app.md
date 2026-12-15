@@ -106,6 +106,12 @@ scripts/ios-test.sh
   - At launch it is `.checking`. With no token it becomes `.signedOut`. With a token it calls
     `me()`: success means `.signedIn`; `notFound` clears the token and means `.signedOut`; a
     transport error keeps the token and shows a retry.
+  - **Any call signs out on 401 `unauthenticated` (EAR-B26d).** When any `APIClient` call that
+    sent a bearer gets 401 with code `unauthenticated`, the client clears the `TokenStore` and
+    reports it through one hook (for example an `onUnauthenticated` closure or an
+    `AsyncStream`), and `AuthModel` moves to `.signedOut`. The call still throws
+    `unauthorized("unauthenticated")` to its caller. Other 401 codes (`invalid_token`,
+    `invalid_link`) never sign out. Views show nothing extra: the sign-in screen is the message.
   - Methods: `sendLink(email:)`, `signIn(pastedLink:)`, `signInWithApple(...)`, `signOut()` and
     `deleteAccount()`. Each maps `APIError` to one plain sentence for the view, as the table below
     says.

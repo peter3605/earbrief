@@ -217,9 +217,7 @@ ROUTES = [
 
 
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES)
-def test_a_bad_credential_or_no_listener_is_a_404(
-    world: World, method: str, path: str, body: object
-) -> None:
+def test_a_bad_credential_is_a_401(world: World, method: str, path: str, body: object) -> None:
     web_token = world.conn.execute(text("SELECT 1")).scalar_one() and None
     from earbrief import accounts
 
@@ -233,8 +231,8 @@ def test_a_bad_credential_or_no_listener_is_a_404(
         {"Authorization": "Basic abc"},
     ):
         r = world.client.request(method, API + path, json=body, headers=headers)
-        assert (r.status_code, r.json()) == (404, {"error": "not_found"}), headers
-        assert "www-authenticate" not in r.headers
+        assert (r.status_code, r.json()) == (401, {"error": "unauthenticated"}), headers
+        assert r.headers["www-authenticate"] == "Bearer"
     assert not started(world.conn, world.ada)
 
 

@@ -91,3 +91,31 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       completion and skip rates by position, and the morning `profile update` log shows `from_app` > 0.
 - [ ] EAR-B30: the day after deploy, open that morning's episode on `/account`. Each story's "Sources and why"
       lists real outlets with working links and reasons that make sense.
+- [ ] EAR-B28 (after part 2): on the phone, play an episode. Check:
+      - the chapters, and skipping between them;
+      - audio keeps playing with the screen locked, and the lock-screen controls work;
+      - a phone call pauses playback and it resumes afterwards;
+      - unplugging headphones pauses playback;
+      - a downloaded episode plays in airplane mode;
+      - after the screen has been locked for a while, the scrubber still moves and events still arrive;
+      - when a call ends after headphones were unplugged, playback stays paused.
+      Then check that `app_listen_events` gets rows for that listener once the phone is back online.
+      CarPlay needs an Apple entitlement before it shows a CarPlay app; the lock-screen controls
+      work in the car already.
+- [ ] EAR-B26d: on a signed build, sign in on two devices, delete nothing, then sign out on one. Wait until that app's session is ended or expired, then open the app and pull to refresh. It should return to the sign-in screen, not show an error.
+- [ ] EAR-B30b: on a signed build, open a played episode in the app. Check:
+      - the info button on a story chapter opens the "Sources and why" sheet;
+      - an outlet link opens in Safari;
+      - VoiceOver reads "Sources and why: <title>" on the button;
+      - playback carries on while the sheet is open.
+- [ ] EAR-B35: run axe on `/admin/metrics` in light and dark mode, as in
+      `docs/screens/EAR-57/README.md`, and check:
+      - it reports no colour-contrast findings;
+      - "late" cells look amber, clearly apart from "missed" red;
+      - hovering a bar outlines it and does not fade it.
+- [ ] EAR-64: apply `docs/checklists/apps-infra/EAR-64.md` in its order: the deploy document
+      timeout, the `earbrief_staging` login and database (it must be able to create `vector`), the two
+      `/earbrief/staging/*` parameters, `DATABASE_URL` last. Then check:
+      - the next deploy's log shows the staging morning publishing and the probe passing before step 1;
+      - no staging containers or volume are left on the box;
+      - one deliberate failure (the login set NOLOGIN) fails the deploy at `reset`, sends an ntfy push and leaves production on the previous image.

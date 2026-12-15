@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ import httpx
 import jwt
 
 from earbrief.accounts import normalize_email
+
+log = logging.getLogger(__name__)
 
 APPLE_ISSUER = "https://appleid.apple.com"
 APPLE_KEYS_URL = APPLE_ISSUER + "/auth/keys"
@@ -75,6 +78,12 @@ class AppleKeys:
             document = self._fetch()
             keys = {k["kid"]: jwt.PyJWK(k) for k in document["keys"]}
         except Exception as exc:  # network, status, JSON or key errors: one answer
+            status = (
+                f" (HTTP {exc.response.status_code})"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else ""
+            )
+            log.warning("apple keys not loaded: %s%s", type(exc).__name__, status)
             raise InvalidAppleToken("keys") from exc
         self._keys = keys
 

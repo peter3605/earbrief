@@ -34,7 +34,11 @@
                 {% if not chapter.why.recorded %}
                   <p class="muted">The reasons weren't recorded for this episode.</p>
                 {% endif %}
-                <p>Backed by {{ chapter.why.independent_sources }} independent source{{ "" if chapter.why.independent_sources == 1 else "s" }}</p>
+                {% if chapter.why.independent_sources == 1 %}
+                  <p>Backed by 1 source</p>
+                {% elif chapter.why.independent_sources > 1 %}
+                  <p>Backed by {{ chapter.why.independent_sources }} independent sources</p>
+                {% endif %}
                 {% if chapter.why.outlets %}
                   <ul>
                     {% for outlet in chapter.why.outlets %}

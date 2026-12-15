@@ -71,4 +71,6 @@ the set covering every attribution rule.
 recording run (script call, any regeneration, the judge), unedited, with token
 counts and a hash of each prompt. Nothing else from the request is kept. They
 go stale whenever what is sent changes; re-record them with
-`EARBRIEF_RECORD_REPLIES=1 uv run pytest -m script_regression`.
+`EARBRIEF_RECORD_REPLIES=1 uv run pytest -m script_regression`, or
+`scripts/record-replies.sh --missing-only` to keep every reply the new prompts still match
+(in order) and pay only for the calls that changed.

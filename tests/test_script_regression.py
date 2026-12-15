@@ -26,6 +26,13 @@ which rewrites ``replies/<payload>.json`` with whatever ``compose`` asked and
 got back (reply text and token counts only; no key, no request ids). Commit the
 new files with the change that made them necessary.
 
+``scripts/record-replies.sh --missing-only`` (``EARBRIEF_RECORD_REPLIES=missing``)
+re-records only what the old recording cannot answer: a call matching the
+recorded entry at the same position (task, model, prompt hash) is answered from
+it, and the rest go live, so a judge prompt change does not re-draw the script
+model's replies. Unused entries are dropped. It prints, per payload, how many
+calls were replayed and how many went live.
+
 Each payload is a day's stories as the script stage sends them, so this
 exercises :func:`earbrief.script.compose` (the script call, validation,
 grounding, the one regeneration and the judge) without a database. Selection is
@@ -328,6 +335,69 @@ class RecordingLLMClient:
         return path
 
 
+class MissingOnlyLLMClient(RecordingLLMClient):
+    """Re-record only the calls the base recording cannot answer (EAR-B33).
+
+    ``base`` is the existing recording's calls, read before anything is written. A cursor
+    starts at its first entry and moves on by one per call. A call whose task, model and
+    prompt hash equal the entry at the cursor is answered from that entry, verbatim, and never
+    reaches the live client; any other call, or a call past the end, goes live. A call never
+    looks for a match elsewhere: order is part of the match, as in replay, so once the calls
+    drift apart every later one goes live. ``calls`` is what was actually made, in order, so
+    entries never used are dropped from the saved file.
+    """
+
+    def __init__(self, inner: LLMClient, base: Sequence[dict[str, Any]]) -> None:
+        super().__init__(inner)
+        self.base = list(base)
+        self.cursor = 0
+        self.replayed = 0
+        self.live = 0
+
+    async def complete(self, request: LLMRequest) -> Completion:
+        entry = self.base[self.cursor] if self.cursor < len(self.base) else None
+        self.cursor += 1
+        if (
+            entry is not None
+            and entry["task"] == request.task
+            and entry["model"] == request.model
+            and entry["prompt_sha256"] == prompt_key(request)
+        ):
+            self.replayed += 1
+            self.calls.append(dict(entry))
+            return Completion(
+                entry["text"],
+                input_tokens=entry["input_tokens"],
+                output_tokens=entry["output_tokens"],
+            )
+        self.live += 1
+        return await super().complete(request)
+
+    def summary(self, payload: Payload) -> str:
+        return (
+            f"[script_regression] missing-only {payload.name}: "
+            f"{self.replayed} replayed, {self.live} live"
+        )
+
+
+def load_base_calls(path: Path) -> list[dict[str, Any]]:
+    """The calls in the existing recording; none when there is no file."""
+    if not path.exists():
+        return []
+    return list(json.loads(path.read_text(encoding="utf-8"))["calls"])
+
+
+def recorder_for(
+    client: LLMClient, payload: Payload, mode: str | None
+) -> RecordingLLMClient | None:
+    """The recording client for ``EARBRIEF_RECORD_REPLIES`` = ``mode``; none when unset."""
+    if mode == "1":
+        return RecordingLLMClient(client)
+    if mode == "missing":
+        return MissingOnlyLLMClient(client, load_base_calls(replies_path(payload)))
+    return None
+
+
 class ReplayLLMClient:
     """Answer each call with the recorded reply to the same prompt, in order.
 
@@ -422,12 +492,14 @@ def _live_run(request: pytest.FixtureRequest, path: Path) -> Run:
             pytrace=False,
         )
     payload = load(path)
-    recorder = RecordingLLMClient(client) if os.environ.get(RECORD_ENV) == "1" else None
+    recorder = recorder_for(client, payload, os.environ.get(RECORD_ENV))
     before = budget.used
     draft, verdict, report = _compose(recorder or client, config, budget, payload)
     result = Run(payload, draft, verdict, report, budget.used - before)
     print(_summary(result, budget, spend))
     if recorder is not None:
+        if isinstance(recorder, MissingOnlyLLMClient):
+            print(recorder.summary(payload))
         print(
             f"[script_regression] recorded {len(recorder.calls)} replies to "
             f"{recorder.save(payload, config)}"

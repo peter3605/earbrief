@@ -3,8 +3,10 @@
 SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app.md`; decision:
 `docs/decisions/0017-ios-app.md`.
 
-The app signs in, runs onboarding, and has Episodes (a list; nothing opens yet), Topics, Rules and
-Settings (including a new feed link) tabs.
+The app signs in, runs onboarding, and has Episodes, Topics, Rules and Settings (including a new
+feed link) tabs. Tapping an episode opens the player: chapters, background and lock-screen
+controls, downloads for offline listening, thumbs, and per-chapter listening events queued on disk
+and sent to `POST /api/v1/listen-events` (`Earbrief/Player/`, spec `docs/specs/listen-events.md`).
 
 ## Generate the project
 

@@ -53,3 +53,9 @@ alongside thumbs, at §9's original weights. Explicit thumbs win over implicit s
 There are weeks of app data: tune the weights, add adaptive `length_budget_s` from drop-off, and
 decide on a weak positive for "started only". DESIGN §9's text describes thumbs only; updating it
 is Peter's (see `work/BLOCKED.md`).
+
+## Changes
+
+- 2026-12-05 (EAR-B29b, from EAR-B29's review): "thumbs-based metrics are unchanged" has one
+  exception. The "Seed versus learned" chart counts signals for the primary listener, because
+  the seed it describes fades on signals. See `docs/specs/app-signals.md`, "Seed versus learned".

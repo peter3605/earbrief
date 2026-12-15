@@ -49,6 +49,88 @@ EAR-B26 is unblocked. Order: EAR-61b, EAR-57b, EAR-59b, then Phase C (EAR-B26, B
   runners cost money on this private repo. Signing, devices, TestFlight and App Store work go in
   `after-merge.md`.
 
+**Fifth run (Peter's answers, 2026-12-06).** Order: EAR-69, EAR-68, EAR-B28b, EAR-B29b, EAR-B29c,
+EAR-B26d, EAR-B30b, EAR-B34, EAR-B35.
+- **EAR-69** first: shards make a full local run possible again (CLAUDE.md rule 14). No new
+  dependency (no pytest-xdist); split by test file, balanced by recorded durations or file size,
+  every test in exactly one shard, and a test that proves it. CI may keep running the whole suite.
+- **EAR-68** is a launch blocker: the primary listener always gets the segment, any other listener
+  only if they picked `dc_traffic_weather`; update DESIGN §18.12 to match §18.4.
+- **EAR-B28b** gets one more fix round (its third), for the chapter-gap bug only, following the gap
+  rule in `docs/specs/listen-events.md`. Resume from stash `dc2a3bd`.
+- **EAR-B29b**: resume from stash `09c8c3c`. Peter allows the refused fix: the implementer wraps
+  `metrics.py` lines 254 and 342 with the Edit tool, then runs the tests as a separate command.
+- **EAR-B29c** is doc-only: the orchestrator may write it. Use the proposed wording in
+  `work/BLOCKED.md` (completed and skipped in the app as strong signals, a thumb on the same
+  segment wins; G2 names segment completion rate for app listeners).
+- **EAR-B26d**: EI-4 is amended in `docs/invariants.md`; change `api_user`, the tests, the spec and
+  regenerate `docs/api/openapi.json`. The app keeps treating a 404 on `/api/v1/me` as signed out
+  and also treats 401 that way.
+- **Build governor:** a capacity refusal now ends the run cleanly (CLAUDE.md rule 11). No waiting.
+
+**Seventh run (Peter, 2026-12-09).** A short run. Peter is merging prefixes of `loop/public` into
+`main` while it runs: never rebase, merge or reset; keep adding commits and pushing. Order:
+1. **EAR-B33**: tell the judge that code speaks the section labels. A prompt change: re-record the
+   replies with `scripts/record-replies.sh` once.
+2. **EAR-64**, staging: build what lives in this repo (the deploy workflow and box scripts that
+   deploy to staging, run one fake-provider morning there, and promote only if it publishes). All
+   AWS and apps-infra work goes as a patch with exact commands in
+   `docs/checklists/apps-infra/EAR-64.md`. Read `~/Repos/apps-infra` but never change it. The story
+   goes In Review, noting that the infra part is Peter's.
+3. **EAR-53 prep**, doc-only, the orchestrator writes it: `docs/checklists/apps-infra/EAR-53.md`,
+   SES for earbrief.peterho.dev (domain identity, DKIM records for Cloudflare, SMTP user and its SSM
+   parameters, SMTP_HOST/SMTP_PORT/MAIL_FROM in `box/docker-compose.box.yml`, and a draft of the
+   production-access request). The board story stays as it is.
+4. **EAR-67 prep**, doc-only, the orchestrator writes it: `docs/checklists/launch.md`, launch day in
+   order. The board story stays as it is.
+5. **EAR-44 and EAR-47** only if a pg_dump is in `var/snapshots/`; otherwise leave them.
+
+**Eighth run (Peter, 2026-12-09).** One task: EAR-B33, with a fix to how replies are recorded.
+Peter is still merging prefixes of `loop/public` into main: never rebase, merge or reset.
+- **Why:** the seventh run's one allowed recording re-ran the script model as well as the judge.
+  Its tech-and-politics draw kept 3 of 6 stories, under the replay test's minimum of 4, so the
+  recording failed replay although only the judge's prompt had changed. Re-recording again is a
+  dice roll; do not do it.
+- **First, a record-missing-only mode** (`scripts/record-replies.sh --missing-only`, or
+  `EARBRIEF_RECORD_REPLIES=missing`): during a recording run, a call whose request matches the next
+  recorded entry is answered from the recording and never sent to the provider; only calls with no
+  matching entry go live. The new recording is the calls actually made, so replies left unused are
+  dropped. Tests prove an unchanged call is never sent live, a changed one is, and the written
+  recording replays cleanly. Default recording behaviour does not change.
+- **Then EAR-B33:** apply stash `21e571d`, run `scripts/record-replies.sh --missing-only` once (only
+  the judge calls should go live), then the three test files, tester and reviewer. If the
+  missing-only recording still fails replay, block it with the reason; no further paid runs.
+
+**Ninth run (Peter, 2026-12-09).** Three tasks, in this order: EAR-B36, EAR-44, EAR-47 (Phase E).
+Peter is still merging prefixes of `loop/public` into main (merge 3 is a652676, merge 4 is 7f97196):
+never rebase, merge or reset. Everything this run commits goes in a later merge.
+- **The snapshot.** Peter dumped production's `earbrief` database to `var/snapshots/earbrief-<date>.dump`
+  and restored it into a database named `earbrief_snapshot` on the loop's Postgres: the same server,
+  user and password as `DATABASE_URL`, with the database name changed. First check that it exists and
+  has `pipeline_runs` rows; if it does not, block EAR-44 and EAR-47 as before and do EAR-B36 alone.
+- **Snapshot rules.** Read it only from `uv run python` (or a script under `eval/` run with `uv run`),
+  read-only. Never write to it, never point `DATABASE_URL`, `scripts/test.sh` or a test at it, and
+  never copy rows into the repo or a report. Commit only aggregates and, for EAR-44, the labelled
+  pairs: item ids, headlines, outlets, similarity, label. Those are public news; no emails, user or
+  listener ids, ratings or anything else about a listener.
+- **EAR-B36** first. Story text in `work/stories.md`.
+- **EAR-44.** The agents label the pairs themselves by reading both items' headlines and summaries;
+  no model API calls. Sample pairs across cosine 0.70-0.92 in bins of 0.02, with every bin
+  represented, at least 150 in all. The rule for the threshold: a false merge counts an outlet as
+  independent corroboration of an event it did not report, which is worse than a missed merge. So
+  take the lowest threshold whose precision on the sample is at least 0.95. If the sample is thin
+  near that point or the choice is close, take the higher one and add a "Needs Peter" entry. The
+  re-clustering check runs in memory against the snapshot, not in the database. If the new
+  `DEFAULT_THRESHOLD` breaks the script-regression replay, one `scripts/record-replies.sh
+  --missing-only` run is allowed; if replay still fails after it, block with the reason.
+- **EAR-47.** From `pipeline_runs` in the snapshot. If there are fewer than 7 days, or a second
+  listener is on fewer than 3 of them, write every number the snapshot does support into the README,
+  name the gap, and block the story with a "Needs Peter" entry. To fill the gap, Peter adds a test
+  listener with `python -m earbrief.admin add-listener <name> --interests <file>` on the box and
+  takes a new snapshot after 3 mornings. **Defaults:** the README states the defaults the numbers imply for
+  `MAX_ACTIVE_LISTENERS`, `GLOBAL_DAILY_SPEND_CENTS` and `LISTENER_CONCURRENCY`. Change one in code
+  only if the new value is more conservative than today's; a looser one goes under "Needs Peter".
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -71,8 +153,11 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-43 | Rework the open, transitions and lead segment from the first listening notes | | done |
 | EAR-62a | Keep client IPs and feed tokens out of the app's access log (split from EAR-62's stash) | | done |
 | EAR-39b | Remove the test that cannot fail (from EAR-39's review) | | done |
-| EAR-44 | Tune the clustering threshold on the first weeks of real data | | blocked |
+| EAR-44 | Tune the clustering threshold on the first weeks of real data | | moved to Phase E |
 | EAR-45 | Bring DESIGN.md and the demo page in line with what was built | | done |
+| EAR-69 | Split scripts/test.sh into shards that each finish in under 10 minutes | | done |
+| EAR-69b | Give every test shard 2x headroom under the 10-minute cap (orchestrator follow-up, 2026-12-06: shards ran past the cap under load) | EAR-69 | done |
+| EAR-69c | Test cleanup follow-ups: `committed` wipe uses clear_other_listeners; cleanup reaches users' sessions and sign-in links; B34's Covers docstrings and the `_blocked_signin` timeout (from EAR-69b's and EAR-B34's reviews) | EAR-69b | done |
 
 ## Phase B: the public web launch
 
@@ -98,6 +183,7 @@ Status is one of `todo`, `in progress`, `done`, `blocked`.
 | EAR-66 | Add an admin view of listeners: status, cost, ratings and last episode | EAR-54 | done |
 | EAR-57b | Fix the admin pages' accessibility: chart contrast, chart names, the empty table header (from EAR-57's review) | EAR-57 | done |
 | EAR-59b | Account for the spend of the stage in flight when a first-episode job fails unexpectedly (from EAR-59's review) | EAR-59 | done |
+| EAR-68 | Give the DC traffic and weather segment only to the primary listener and listeners who picked it | | done |
 
 ## Phase C: after the web launch work
 
@@ -113,11 +199,34 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B27a | iOS app part 1: XcodeGen project, API client, sign-in (Apple and emailed link), settings, scripts/ios-test.sh | EAR-B26c | done |
 | EAR-B27b | iOS app part 2: onboarding, topics, rules, episode list | EAR-B27a | done |
 | EAR-B28a | In-app player part 1: app_listen_events table, ingestion service and POST /api/v1/listen-events | EAR-B27b | done |
-| EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | blocked |
+| EAR-B28b | In-app player part 2: the iOS player, chapters, background and lock-screen controls, downloads, event queue, thumbs | EAR-B28a | done |
 | EAR-B29 | Learn from the app's listening events in the profile update and the bandit | EAR-B28a | done |
-| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | todo |
+| EAR-B29b | Seed-versus-learned chart counts every signal, primary listener only (from EAR-B29's review) | EAR-B29 | done |
 | EAR-B30a | Sources and why, part 1: record the score terms, the why service, the API field and the web episode page | EAR-B26b, EAR-39 | done |
-| EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | blocked |
+| EAR-B30b | Sources and why, part 2: the iOS view | EAR-B30a, EAR-B28b | done |
+| EAR-B30c | Web why block: "Backed by 1 source" and no sources line at 0, as the spec says (from EAR-B30b's review) | EAR-B30a | done |
+| EAR-B26d | Answer 401 for a missing or bad bearer token on /api/v1 (EI-4 as amended 2026-12-06) | EAR-B26c | done |
+| EAR-B29c | Bring DESIGN §9 and G2 in line with app listening signals | EAR-B29 | done |
+| EAR-B34 | Robustness follow-ups: concurrent first Apple sign-in, Apple key-fetch logging, the job timeout branch | EAR-B26c, EAR-59b | done |
+| EAR-B35 | Publishing chart: amber for "late", an outline instead of fading on hover | EAR-57b | done |
+
+## Phase D: seventh run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B33 | Tell the judge that code speaks the section labels | | done |
+| EAR-64 | Staging: deploy to a staging stack, run a fake-provider morning, promote only if it publishes (this repo's part; the infra patch is Peter's) | | done |
+| EAR-53p | EAR-53 prep (doc-only): the SES setup checklist for earbrief.peterho.dev | | done |
+| EAR-67p | EAR-67 prep (doc-only): the launch-day checklist | EAR-53p | done |
+| EAR-47 | Measure real limits (only with a snapshot in var/snapshots/): none on 2026-12-09, left as it is | | moved to Phase E |
+
+## Phase E: ninth run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B36 | Lint every scripts/*.sh with shellcheck in CI | | done |
+| EAR-44 | Tune the clustering threshold on a labelled sample from the snapshot | | todo |
+| EAR-47 | Measure the real cost and run time of one more listener, from the snapshot's pipeline_runs | | todo |
 
 ## Notes
 

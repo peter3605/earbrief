@@ -3,18 +3,23 @@
 Covers: migration 0030 over rows; ``resolve_session``'s kind filter; ``apple_signin`` (a linked sub,
 a verified email, an invite, private relay, unverified, waitlisted and unknown with nothing
 written, a different sub) and ``link_apple``; every route's replies and error codes through
-``TestClient``; the 404 cases (no header, malformed, unknown, expired, a web token, a cookie); the
+``TestClient``; the 401 ``unauthenticated`` cases (no header, malformed, unknown, expired, a web
+token, a cookie); the
 API off with sign-in off and the Apple routes off without ``APPLE_BUNDLE_ID``; an api token not
 opening a web page; link tokens; account deletion (listener rows, token dead, busy, admin);
-listener isolation (EI-4); logs (EI-8); and the OpenAPI schema and its committed copy.
+listener isolation (EI-4); logs (EI-8); two first sign-ins at once (lock wait, a sub taken before
+the write, a holder who cannot sign in), on committed rows; and the OpenAPI schema and its committed
+copy.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import datetime as dt
 import importlib.util
 import json
 import logging
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -421,14 +426,14 @@ PROTECTED = [
 ]
 
 
-def assert_not_found(r: Any) -> None:
-    assert r.status_code == 404
-    assert r.json() == {"error": "not_found"}
-    assert "www-authenticate" not in r.headers
+def assert_unauthenticated(r: Any) -> None:
+    assert r.status_code == 401
+    assert r.json() == {"error": "unauthenticated"}
+    assert r.headers["www-authenticate"] == "Bearer"
 
 
 @pytest.mark.parametrize(("method", "path", "body"), PROTECTED)
-def test_every_protected_route_is_404_without_a_good_bearer(
+def test_every_protected_route_is_401_without_a_good_bearer(
     site: Api, method: str, path: str, body: Any
 ) -> None:
     uid, _ = listener_user(site.conn)
@@ -448,23 +453,74 @@ def test_every_protected_route_is_404_without_a_good_bearer(
         site.bearer(web),
     ]
     for h in headers:
-        assert_not_found(site.client.request(method, path, json=body, headers=h))
+        assert_unauthenticated(site.client.request(method, path, json=body, headers=h))
     # A cookie with no bearer.
     site.client.cookies.set(SESSION_COOKIE, web)
-    assert_not_found(site.client.request(method, path, json=body))
+    assert_unauthenticated(site.client.request(method, path, json=body))
     site.client.cookies.set(SESSION_COOKIE, good)
-    assert_not_found(site.client.request(method, path, json=body))
+    assert_unauthenticated(site.client.request(method, path, json=body))
     site.client.cookies.clear()
     # An expired token.
     site.clock.now = expired_at
-    assert_not_found(site.client.request(method, path, json=body, headers=site.bearer(short)))
+    assert_unauthenticated(site.client.request(method, path, json=body, headers=site.bearer(short)))
 
 
-def test_a_token_of_a_user_who_is_not_active_is_404(site: Api) -> None:
+CORE_ROUTES = [
+    ("GET", f"{API}/me", None),
+    ("GET", f"{API}/episodes", None),
+    ("DELETE", f"{API}/session", None),
+    ("POST", f"{API}/listen-events", {"events": []}),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), CORE_ROUTES)
+@pytest.mark.parametrize(
+    "case",
+    ["none", "not_bearer", "empty", "too_long", "unknown", "expired", "ended", "web", "inactive"],
+)
+def test_each_bearer_failure_is_401_unauthenticated(
+    site: Api, method: str, path: str, body: Any, case: str
+) -> None:
+    uid, _ = listener_user(site.conn)
+    good = site.token_for(uid)
+    headers: dict[str, str] = {}
+    if case == "not_bearer":
+        headers = {"Authorization": f"Basic {good}"}
+    elif case == "empty":
+        headers = {"Authorization": "Bearer "}
+    elif case == "too_long":
+        headers = site.bearer("x" * 500)
+    elif case == "unknown":
+        headers = site.bearer("unknown-token")
+    elif case == "expired":
+        site.clock.now = NOW + accounts.SESSION_TTL + dt.timedelta(seconds=1)
+        headers = site.bearer(good)
+    elif case == "ended":
+        accounts.end_session(site.conn, good)
+        headers = site.bearer(good)
+    elif case == "web":
+        headers = site.bearer(accounts.create_session(site.conn, uid, kind="web", now=NOW))
+    elif case == "inactive":
+        site.conn.execute(text("UPDATE users SET status = 'waitlisted' WHERE id = :u"), {"u": uid})
+        headers = site.bearer(good)
+    assert_unauthenticated(site.client.request(method, path, json=body, headers=headers))
+
+
+def test_me_apple_tells_a_bad_bearer_from_a_bad_identity_token(site: Api) -> None:
+    uid, _ = listener_user(site.conn)
+    body = {"identity_token": "x", "nonce": "y"}
+    bad_bearer = site.client.post(f"{API}/me/apple", json=body, headers=site.bearer("nope"))
+    assert_unauthenticated(bad_bearer)
+    ok = site.client.post(f"{API}/me/apple", json=body, headers=site.bearer(site.token_for(uid)))
+    assert (ok.status_code, ok.json()) == (401, {"error": "invalid_token"})
+    assert "www-authenticate" not in ok.headers
+
+
+def test_a_token_of_a_user_who_is_not_active_is_401(site: Api) -> None:
     uid, _ = listener_user(site.conn)
     token = site.token_for(uid)
     site.conn.execute(text("UPDATE users SET status = 'waitlisted' WHERE id = :u"), {"u": uid})
-    assert_not_found(site.client.get(f"{API}/me", headers=site.bearer(token)))
+    assert_unauthenticated(site.client.get(f"{API}/me", headers=site.bearer(token)))
 
 
 def test_the_scheme_is_case_insensitive(site: Api) -> None:
@@ -539,7 +595,7 @@ def test_signing_out_ends_only_that_token(site: Api) -> None:
     uid, _ = listener_user(site.conn)
     one, two = site.token_for(uid), site.token_for(uid)
     assert site.client.delete(f"{API}/session", headers=site.bearer(one)).status_code == 204
-    assert_not_found(site.client.get(f"{API}/me", headers=site.bearer(one)))
+    assert_unauthenticated(site.client.get(f"{API}/me", headers=site.bearer(one)))
     assert site.client.get(f"{API}/me", headers=site.bearer(two)).status_code == 200
 
 
@@ -606,7 +662,7 @@ def test_deleting_the_account_removes_the_listener_and_kills_the_token(site: Api
         ).scalar()
         == 0
     )
-    assert_not_found(site.client.get(f"{API}/me", headers=site.bearer(token)))
+    assert_unauthenticated(site.client.get(f"{API}/me", headers=site.bearer(token)))
     assert site.client.get(f"{API}/me", headers=site.bearer(other_token)).status_code == 200
 
 
@@ -801,3 +857,151 @@ def test_write_schema_rewrites_the_copy(tmp_path: Path, monkeypatch: pytest.Monk
 def test_apple_keys_are_built_at_start_without_fetching(tmp_path: Path) -> None:
     app = create_app(make_config(tmp_path, FakeMailer(), apple_bundle_id=AUD))
     assert isinstance(app.state.apple_keys, AppleKeys)
+
+
+# ── EAR-B34: two first sign-ins at once ─────────────────────────────────────
+
+RACE_EMAILS = ("race-a@example.test", "race-b@example.test")
+
+
+@pytest.fixture
+def committed_users(engine: Engine) -> Iterator[None]:
+    """The race tests commit on real connections, so they clean up after themselves."""
+
+    def wipe() -> None:
+        with engine.begin() as tx:
+            listener_ids = [
+                r[0]
+                for r in tx.execute(
+                    text(
+                        "SELECT listener_id FROM users "
+                        "WHERE email = ANY(:e) AND listener_id IS NOT NULL"
+                    ),
+                    {"e": list(RACE_EMAILS)},
+                )
+            ]
+            tx.execute(text("DELETE FROM users WHERE email = ANY(:e)"), {"e": list(RACE_EMAILS)})
+            tx.execute(text("DELETE FROM profile WHERE listener_id = ANY(:l)"), {"l": listener_ids})
+            tx.execute(text("DELETE FROM listeners WHERE id = ANY(:l)"), {"l": listener_ids})
+
+    wipe()
+    yield
+    wipe()
+
+
+def _wait_until_blocked(engine: Engine, pid: int) -> None:
+    """Return once backend ``pid`` waits on a lock held by another transaction.
+
+    A condition, not a sleep used as the race: the caller goes on only when Postgres says so.
+    """
+    deadline = time.monotonic() + 20
+    with engine.connect() as watcher:
+        while time.monotonic() < deadline:
+            waiting = watcher.execute(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :p"), {"p": pid}
+            ).scalar()
+            if waiting == "Lock":
+                return
+            time.sleep(0.01)
+    raise AssertionError("the second sign-in never blocked")
+
+
+def _blocked_signin(
+    engine: Engine, who: AppleIdentity
+) -> tuple[Connection, int, concurrent.futures.Future[int]]:
+    """Start ``apple_signin`` on its own connection; return it once it is blocked on a lock."""
+    other = engine.connect()
+    pid = other.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    other.commit()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(accounts.apple_signin, other, who, now=NOW)
+    pool.shutdown(wait=False)
+    try:
+        _wait_until_blocked(engine, pid)
+    except AssertionError:
+        # End the stuck backend so the thread returns and the shard fails instead of hanging.
+        with engine.connect() as killer:
+            killer.execute(text("SELECT pg_terminate_backend(:p)"), {"p": pid})
+            killer.commit()
+        other.close()
+        raise
+    return other, pid, future
+
+
+def test_two_first_sign_ins_for_one_invited_user_both_sign_in_as_them(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        uid = make_user(tx, RACE_EMAILS[0], status="invited")
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    first = engine.connect()
+    second = None
+    try:
+        assert accounts.apple_signin(first, who, now=NOW) == uid  # holds the row lock
+        second, _, future = _blocked_signin(engine, who)
+        first.commit()
+        assert future.result(timeout=20) == uid
+        second.commit()
+    finally:
+        first.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        row = user_row(check, uid)
+        listeners_made = check.execute(
+            text("SELECT count(*) FROM users WHERE id = :u AND listener_id IS NOT NULL"), {"u": uid}
+        ).scalar_one()
+    assert (row.status, row.apple_sub) == ("active", "race-sub")
+    assert listeners_made == 1
+
+
+def test_a_sub_taken_between_the_checks_and_the_write_signs_in_as_its_holder(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        wanted = make_user(tx, RACE_EMAILS[0])
+        holder = make_user(tx, RACE_EMAILS[1])
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    taker = engine.connect()
+    second = None
+    try:
+        taker.execute(text("UPDATE users SET apple_sub = 'race-sub' WHERE id = :u"), {"u": holder})
+        second, _, future = _blocked_signin(engine, who)  # blocked on the unique index
+        taker.commit()
+        assert future.result(timeout=20) == holder
+        assert second.execute(text("SELECT 1")).scalar_one() == 1  # the transaction survived
+        second.commit()
+    finally:
+        taker.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        assert user_row(check, wanted).apple_sub is None
+        assert user_row(check, holder).apple_sub == "race-sub"
+
+
+def test_a_unique_violation_whose_holder_cannot_sign_in_is_not_invited(
+    engine: Engine, committed_users: None
+) -> None:
+    with engine.begin() as tx:
+        wanted = make_user(tx, RACE_EMAILS[0])
+        holder = make_user(tx, RACE_EMAILS[1])
+    who = identity(sub="race-sub", email=RACE_EMAILS[0])
+    taker = engine.connect()
+    second = None
+    try:
+        taker.execute(
+            text("UPDATE users SET apple_sub = 'race-sub', status = 'waitlisted' WHERE id = :u"),
+            {"u": holder},
+        )
+        second, _, future = _blocked_signin(engine, who)
+        taker.commit()
+        with pytest.raises(accounts.NotInvited):
+            future.result(timeout=20)
+        assert second.execute(text("SELECT 1")).scalar_one() == 1
+    finally:
+        taker.close()
+        if second is not None:
+            second.close()
+    with engine.connect() as check:
+        assert user_row(check, wanted).apple_sub is None

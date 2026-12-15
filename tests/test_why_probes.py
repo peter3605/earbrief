@@ -113,7 +113,7 @@ async def test_the_recorded_sources_and_outlets_are_what_each_listener_can_see(
 
     assert "<summary>Sources and why</summary>" in page
     assert LETTER_SOURCE not in page and letter_url not in page
-    assert "Backed by 1 independent source<" in page
+    assert "Backed by 1 source<" in page
     assert primary_page.status_code == 404
 
 

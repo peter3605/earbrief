@@ -43,3 +43,25 @@ Findings:
 
 Invariants checked: EI-4 now holds (the player closes before the clear, and stale downloads write nothing). EI-8 holds: nothing in ios/ logs, by reading and the tester's grep. EI-11 holds. EI-3 and EI-9: no provider calls.
 For the orchestrator: put the resync rule, with (a), (b) and (c), into the spec before round 2. All four items above (the Blocker and three Should fixes) belong in round 2. After round 2, the only open risk left is device behaviour, which the after-merge checklist already covers. Add to it: after a long screen lock, events are still arriving.
+
+## Round 3
+
+Verdict: PASS
+Summary: The round-3 change is only `ListenTracker.swift`: a private `owner(at:)` that puts a gap position in the next chapter, used by `resumed`, `played` and `seeked`, with `paused`/`closed` still stopping the open chapter. It matches the spec's gap rule and the orchestrator's new sentence, keeps `chapter(at:)` for display as that sentence allows, and the tester's 13 gap tests (including a 300-sequence invariant check) cover it. Every earlier finding is still fixed. I made no test run; the tester's full `scripts/ios-test.sh` (`== ios checks passed`) and shard 1/5 (`== all checks passed`) stand.
+
+Earlier findings, re-checked by reading:
+- Round 1 Blockers: seek gate in AVPlayerAdapter.seek plus the jump guard in PlayerModel.timeUpdated; DownloadStore `generation` and task cancel in `removeAll()`; `clearLocalData()` calls `closeCurrent()` before `queue.clear()`; close only on an empty `episodesPath` or `activate` of a new model, and every control returns early when `closed`. All still fixed.
+- Round 1 Should fixes: `.shouldResume` resume; flush and monitor from HomeView `.task` via `sessionBegan`, not in the test host. Still fixed. Notes: failed-to-play-to-end observed, session deactivated with notify-others. Still fixed.
+- Round 2: the resync follows (a) order, (b) forgetting the drop on every model-set position, (c) `played(to:)` over several ends; `current` held strongly and nil'd in `closeCurrent()`; `onSystemPause(resumable:)`; seek completion hops with `Task { @MainActor }`. All still fixed.
+
+Round-3 check against the spec: the new sentence matches the code. `paused(at:)` and `closed(at:)` emit `stop` for `open` with no `owner` lookup, and its reason holds: in PlayerModel, `position` changes only after the tracker has seen it (`played` or `seeked` in timeUpdated, `seeked` in seek, `resumed` after the restart in play, `ended` in itemEnded), so a pause at a gap position finds the next chapter already open. The multi-end loop gives the first `complete` and the last `start` the update's position, and wholly crossed chapters their own bounds, so the round-2 (c) rule still holds with gaps.
+
+Findings:
+- No Blockers.
+- No Should fixes.
+- [Note] docs/specs/listen-events.md:107: the parenthetical "for every input (`played`, `seeked`, `paused`, `resumed`)" still lists `paused`, and three lines later the new sentence says `paused` always stops the open chapter. They do not conflict in behaviour (see above), but read side by side they look like they do. See "For the orchestrator".
+- [Note] ListenTracker.swift:66-68: the `landed <= current` branch is unreachable when chapters are sorted and do not overlap, because a position at or past the open chapter's end always lands later. It is harmless (it cannot give two starts). No action.
+- [Note] PlayerModel.previousChapter in a gap: `currentChapter` (display) is the earlier chapter, so "previous" at 10.3 s restarts chapter 0 and the tracker emits `skip 1` at 10.3 (before chapter 1's `start_s`), then `start 0`. This is what the listener sees on screen, and it lasts 0.6 s. No action; worth knowing for EAR-25's skip counts (rare, tiny).
+
+Invariants checked: EI-4 holds (unchanged since round 2: close before clear, stale downloads write nothing, one bearer). EI-8 holds (grep for print/os_log/Logger/NSLog/debugPrint/dump in ios/Earbrief finds nothing; the audio URL is never stored or logged). EI-11 holds (the queue never touches playback; no server change). EI-3/EI-9: no provider calls.
+For the orchestrator: optional wording fix in the spec, your file: change "for every input (`played`, `seeked`, `paused`, `resumed`)" to "for `played`, `seeked` and `resumed`", so the next sentence about `paused` and `closed` is not read as an exception to it. Ready to commit; device behaviour stays on the after-merge checklist, which already has the long-lock and the call-after-unplug checks.

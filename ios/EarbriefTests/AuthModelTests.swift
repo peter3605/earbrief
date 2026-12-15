@@ -136,4 +136,98 @@ final class AuthModelTests: XCTestCase {
         XCTAssertEqual(auth.state, .signedOut)
         XCTAssertNil(store.load())
     }
+
+    func testTheUnauthenticatedHookMovesSignedInToSignedOut() async {
+        let (auth, api, _) = model(token: "t") { $0.meResult = .success(sampleMe) }
+        var ended = 0
+        auth.onSessionEnd = { ended += 1 }
+        await auth.start()
+        XCTAssertEqual(auth.state, .signedIn(sampleMe))
+        await api.unauthenticated.fire()
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertEqual(ended, 1)
+        await api.unauthenticated.fire()
+        XCTAssertEqual(ended, 1)
+    }
+
+    /// Tester's probe (EAR-B26d): the real client and the model wired together. A 401
+    /// `unauthenticated` on `episodes()` after a good launch clears the token and signs out.
+    func testARealClient401OnEpisodesSignsTheModelOut() async {
+        StubProtocol.install { request in
+            request.url?.path == "/api/v1/me"
+                ? .init(status: 200, body: APIClientTests.meJSON)
+                : .init(status: 401, body: #"{"error":"unauthenticated"}"#)
+        }
+        let store = MemoryTokenStore(token: "t")
+        let api = APIClient(
+            baseURL: URL(string: "https://api.example.test")!, tokens: store, session: StubProtocol.session()
+        )
+        let auth = AuthModel(api: api, tokens: store)
+        await auth.start()
+        guard case .signedIn = auth.state else { return XCTFail("expected signed in, got \(auth.state)") }
+        _ = try? await api.episodes()
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(store.load())
+    }
+
+    func testUnauthenticatedFromMeAtLaunchIsSignedOutWithNoError() async {
+        let (auth, _, _) = model(token: "t") {
+            $0.meResult = .failure(APIError.unauthorized("unauthenticated"))
+        }
+        await auth.start()
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.loadError)
+    }
+
+    func testUnauthenticatedFromLinkAppleIsSignedOutWithNoError() async {
+        let (auth, _, _) = model(token: "t") {
+            $0.meResult = .success(sampleMe)
+            $0.linkAppleResult = .failure(APIError.unauthorized("unauthenticated"))
+        }
+        await auth.start()
+        await auth.linkApple(identityToken: "x", nonce: "n")
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.message)
+    }
+
+    func testUnauthenticatedFromDeleteAccountIsSignedOutWithNoError() async {
+        let (auth, _, _) = model(token: "t") {
+            $0.meResult = .success(sampleMe)
+            $0.deleteResult = .failure(APIError.unauthorized("unauthenticated"))
+        }
+        await auth.start()
+        await auth.deleteAccount()
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.message)
+    }
+
+    /// Tester's probe (EAR-B26d fix round 1): the real client fires the hook and then throws; the
+    /// model ends signed out with no message, the token cleared and the session ended once.
+    func testARealClient401OnLinkAppleOrDeleteAccountSignsOutWithNoMessage() async {
+        StubProtocol.install { request in
+            request.url?.path == "/api/v1/me" && request.httpMethod == "GET"
+                ? .init(status: 200, body: APIClientTests.meJSON)
+                : .init(status: 401, body: #"{"error":"unauthenticated"}"#)
+        }
+        for action in ["link", "delete"] {
+            let store = MemoryTokenStore(token: "t")
+            let api = APIClient(
+                baseURL: URL(string: "https://api.example.test")!, tokens: store, session: StubProtocol.session()
+            )
+            let auth = AuthModel(api: api, tokens: store)
+            var ended = 0
+            auth.onSessionEnd = { ended += 1 }
+            await auth.start()
+            guard case .signedIn = auth.state else { return XCTFail("\(action): expected signed in") }
+            if action == "link" {
+                await auth.linkApple(identityToken: "x", nonce: "n")
+            } else {
+                await auth.deleteAccount()
+            }
+            XCTAssertEqual(auth.state, .signedOut, action)
+            XCTAssertNil(auth.message, action)
+            XCTAssertNil(store.load(), action)
+            XCTAssertEqual(ended, 1, action)
+        }
+    }
 }

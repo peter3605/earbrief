@@ -317,4 +317,73 @@ final class APIClientTests: XCTestCase {
         }
         XCTAssertEqual(store.load(), "tok-123")
     }
+
+    // MARK: 401 unauthenticated (EAR-B26d)
+
+    /// Counts hook firings from the main actor, so the closure needs no shared mutable state.
+    @MainActor final class Fired { var count = 0 }
+
+    func testUnauthenticatedOnAnyCallClearsTheTokenAndFiresTheHookOnce() async {
+        StubProtocol.install { _ in .init(status: 401, body: #"{"error":"unauthenticated"}"#) }
+        let (api, store) = client()
+        let fired = Fired()
+        api.unauthenticated.subscribe { fired.count += 1 }
+        do {
+            _ = try await api.episodes()
+            XCTFail("expected a throw")
+        } catch {
+            XCTAssertEqual(error as? APIError, .unauthorized("unauthenticated"))
+        }
+        XCTAssertNil(store.load())
+        let count = await fired.count
+        XCTAssertEqual(count, 1)
+    }
+
+    func testInvalidTokenFromLinkAppleNeitherSignsOutNorFiresTheHook() async {
+        StubProtocol.install { _ in .init(status: 401, body: #"{"error":"invalid_token"}"#) }
+        let (api, store) = client()
+        let fired = Fired()
+        api.unauthenticated.subscribe { fired.count += 1 }
+        do {
+            try await api.linkApple(identityToken: "IT", nonce: "N")
+            XCTFail("expected a throw")
+        } catch {
+            XCTAssertEqual(error as? APIError, .unauthorized("invalid_token"))
+        }
+        XCTAssertEqual(store.load(), "tok-123")
+        let count = await fired.count
+        XCTAssertEqual(count, 0)
+    }
+
+    // Tester's probes (EAR-B26d): only 401 `unauthenticated` on a bearer call signs out.
+
+    func testInvalidLinkFromSignInWithATokenHeldNeitherClearsNorFires() async {
+        StubProtocol.install { _ in .init(status: 401, body: #"{"error":"invalid_link"}"#) }
+        let (api, store) = client()
+        let fired = Fired()
+        api.unauthenticated.subscribe { fired.count += 1 }
+        _ = try? await api.signIn(linkToken: "LT")
+        XCTAssertEqual(store.load(), "tok-123")
+        let count = await fired.count
+        XCTAssertEqual(count, 0)
+    }
+
+    func testOtherFailuresOnABearerCallNeitherClearNorFire() async {
+        let replies: [(Int, String)] = [
+            (401, #"{"error":"invalid_token"}"#),
+            (401, ""),
+            (404, #"{"error":"not_found"}"#),
+            (403, #"{"error":"admin"}"#),
+        ]
+        for (status, body) in replies {
+            StubProtocol.install { _ in .init(status: status, body: body) }
+            let (api, store) = client()
+            let fired = Fired()
+            api.unauthenticated.subscribe { fired.count += 1 }
+            _ = try? await api.episodes()
+            XCTAssertEqual(store.load(), "tok-123", "\(status) \(body)")
+            let count = await fired.count
+            XCTAssertEqual(count, 0, "\(status) \(body)")
+        }
+    }
 }

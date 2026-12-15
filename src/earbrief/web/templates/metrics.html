@@ -139,10 +139,10 @@
 
   <section id="crossover">
     <h2>Seed versus learned</h2>
-    <p class="muted">How much of the profile is still the setup seed, by the story thumbs given so far. It fades out over {{ seed_fade }} thumbs.
+    <p class="muted">How much of the profile is still the setup seed, by the signals so far (story thumbs, and the app's completes and skips). It fades out over {{ seed_fade }} signals.
       {% if m.crossover %}The learned profile overtook the seed on {{ m.crossover.isoformat() }}.{% else %}The learned profile has not overtaken the seed yet.{% endif %}</p>
     <div class="legend"><span class="swatch--series-2">Seed</span><span class="swatch--series-1">Learned</span></div>
-    <svg class="chart" viewBox="-34 -6 {{ width + 100 }} {{ height + 12 }}" role="img" aria-label="Line chart of how much of the profile is the setup seed and how much is learned, by thumbs given">
+    <svg class="chart" viewBox="-34 -6 {{ width + 100 }} {{ height + 12 }}" role="img" aria-label="Line chart of how much of the profile is the setup seed and how much is learned, by signals">
       {%- for frac in (0, 0.5, 1) %}
         {%- set y = height - height * frac %}
         <line class="{{ 'base' if frac == 0 else 'grid' }}" x1="0" x2="{{ width }}" y1="{{ y }}" y2="{{ y }}"/>

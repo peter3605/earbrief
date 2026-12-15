@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from earbrief.listeners import check_name
 
@@ -32,6 +33,8 @@ MAX_EMAIL = 254
 INVITE_TTL = dt.timedelta(days=14)
 #: Serializes ``invite_next`` so two admins cannot both pass the cap.
 _INVITE_LOCK = 5510_0001
+#: The unique constraint ``users.apple_sub`` got from ``ALTER TABLE ... ADD COLUMN ... UNIQUE``.
+_APPLE_SUB_UNIQUE = "users_apple_sub_key"
 # A user may sign in when active, or invited with an invite that has not lapsed. Queries that
 # include this bind ``:now`` and ``:ttl``, and alias the users table as ``u``.
 _CAN_SIGN_IN = """(u.status = 'active'
@@ -251,18 +254,34 @@ def apple_signin(conn: Connection, identity: AppleIdentity, *, now: dt.datetime)
             """),
             {"e": identity.email, "now": now, "ttl": INVITE_TTL},
         ).one_or_none()
-        if row is not None:
-            if row.apple_sub is not None and row.apple_sub != identity.sub:
+        # A row that already holds this sub is a first sign-in that raced ahead of us (step 4).
+        if row is not None and row.apple_sub != identity.sub:
+            if row.apple_sub is not None:
                 raise AppleConflict
             # Held by a user who cannot sign in (a lapsed invite): not ours to take over.
             if conn.execute(
                 text("SELECT 1 FROM users WHERE apple_sub = :sub"), {"sub": identity.sub}
             ).scalar():
                 raise NotInvited
-            conn.execute(
-                text("UPDATE users SET apple_sub = :sub WHERE id = :u"),
-                {"sub": identity.sub, "u": row.id},
-            )
+            try:
+                with conn.begin_nested():
+                    conn.execute(
+                        text("UPDATE users SET apple_sub = :sub WHERE id = :u"),
+                        {"sub": identity.sub, "u": row.id},
+                    )
+            except IntegrityError as exc:
+                if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
+                    _APPLE_SUB_UNIQUE
+                ):
+                    raise
+                # Another row took the sub first: sign in as it, if it may (step 1).
+                row = conn.execute(
+                    text(
+                        "SELECT u.id, u.status FROM users u "
+                        f"WHERE u.apple_sub = :sub AND {_CAN_SIGN_IN}"
+                    ),
+                    {"sub": identity.sub, "now": now, "ttl": INVITE_TTL},
+                ).one_or_none()
     if row is None:
         raise NotInvited
     if row.status == "invited":

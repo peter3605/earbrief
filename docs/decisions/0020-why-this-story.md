@@ -51,3 +51,10 @@ page. `candidate_outcomes` keeps only the total score. The weighted terms are su
 ## Revisit when
 
 Listeners ask for more detail, or the ranking gains a term: each term needs a sentence.
+
+## Changes
+
+- 2026-12-09 (EAR-B30b): in the app, "tapping a segment" opens the why sheet through a separate
+  info button on the chapter row, because tapping the row already jumps to that chapter (B28b).
+  Same words as the web block; the app adds no reasons of its own. Spec: `docs/specs/segment-why.md`,
+  "B30b: iOS".

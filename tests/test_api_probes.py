@@ -7,7 +7,7 @@ cookie is dead too; an Apple ``sub`` held by a user who may not sign in is not t
 matching email; an expired identity token and a missing ``sub`` at the route are 401
 ``invalid_token``; another user's bearer token cannot sign out or delete the first user. Fix
 round 1: the web ``/signin`` and ``POST /api/v1/signin-link`` share the per-address and per-client
-limits and send the same email, and the schema declares no 401 for a bad bearer.
+limits and send the same email, and the schema declares the 401 for a bad bearer.
 """
 
 from __future__ import annotations
@@ -68,7 +68,8 @@ def test_api_deletion_empties_every_keyed_table_and_keeps_the_other_listener(
         assert rows_for(conn, table, column, keys[column]) == 0, table
     assert rows_for(conn, "listeners", "id", env.me) == 0
     r = env.client.get(f"{API}/me", headers=bearer(mine))
-    assert r.status_code == 404
+    assert r.status_code == 401 and r.json() == {"error": "unauthenticated"}
+    assert r.headers["www-authenticate"] == "Bearer"
     # The web cookie of the deleted user no longer opens a page either.
     env.client.cookies.set(SESSION_COOKIE, web_cookie)
     assert env.client.get("/account", follow_redirects=False).status_code == 404
@@ -158,7 +159,9 @@ def test_a_web_session_issued_from_an_api_link_request_is_a_web_session(site: Ap
     assert r.status_code in (200, 303)
     cookie = r.cookies.get(SESSION_COOKIE) or site.client.cookies.get(SESSION_COOKIE)
     assert cookie
-    assert site.client.get(f"{API}/me", headers=site.bearer(cookie)).status_code == 404
+    r = site.client.get(f"{API}/me", headers=site.bearer(cookie))
+    assert r.status_code == 401 and r.json() == {"error": "unauthenticated"}
+    assert r.headers["www-authenticate"] == "Bearer"
     assert (
         site.conn.execute(text("SELECT kind FROM sessions WHERE user_id = :u"), {"u": uid}).scalar()
         == "web"
@@ -212,9 +215,9 @@ def test_the_web_and_the_api_send_the_same_sign_in_email(site: Api) -> None:
     assert strip(body_web) == strip(body_api)
 
 
-def test_the_schema_declares_no_401_for_a_bad_bearer(site: Api) -> None:
+def test_the_schema_declares_the_401_for_a_bad_bearer(site: Api) -> None:
     paths = site.client.get(f"{API}/openapi.json").json()["paths"]
     bearer_only = (("/api/v1/me", "get"), ("/api/v1/me", "delete"), ("/api/v1/session", "delete"))
     for path, method in bearer_only:
         responses = paths[path][method]["responses"]
-        assert "404" in responses and "401" not in responses, (path, method)
+        assert "404" in responses and "401" in responses, (path, method)

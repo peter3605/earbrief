@@ -33,6 +33,7 @@ async def test_a_second_listener_cannot_rate_the_firsts_segment_through_its_own_
     bea_episode = episode_for(world, world.bea, DAY - dt.timedelta(days=1))
     r = rate(world, bea_episode, first, 1, "bea")
     assert r.status_code == 404 and r.json() == {"error": "not_found"}
+    assert "www-authenticate" not in r.headers
     assert world.conn.execute(text("SELECT count(*) FROM segment_ratings")).scalar_one() == 0
 
 

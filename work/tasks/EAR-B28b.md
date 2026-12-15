@@ -142,3 +142,11 @@ None.
 - 2026-12-05, blocked after test round 3. The fix rounds are used up. The only failure left is the
   gap between chapters in `played(to:)`; the spec's `ListenTracker` section now holds the gap rule.
   The code is stashed (`dc2a3bd`).
+- 2026-12-06, resumed (Peter allowed a third fix round, for the chapter-gap bug only). Stash
+  `dc2a3bd` applied on top of 8b75d77. Fix round 3 scope: `ListenTracker.played(to:)` follows the
+  gap rule in `docs/specs/listen-events.md` (`ListenTracker`): a position in the gap between two
+  chapters belongs to the next chapter, so `complete` and `start` for a chapter end are emitted once.
+  `TesterB28bRound3Tests.testAGapBetweenChaptersCompletesTheChapterOnce` must pass. Nothing else
+  changes. Then the full `scripts/ios-test.sh`. The server suite is untouched by this part, except
+  README.md and the checklist, so `scripts/test.sh --shard 1/5` (lint and format) is enough on the
+  server side.

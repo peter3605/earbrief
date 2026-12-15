@@ -72,6 +72,19 @@ Decision: `docs/decisions/0019-learning-from-app-events.md`. Reads `app_listen_e
 - Accessible like the other admin tables: a caption, `th scope`, and numbers right-aligned as the
   page already does.
 
+### Seed versus learned (EAR-B29b, from EAR-B29's review)
+
+The profile's seed fades on every signal (`profile.rated_segments`), so the chart that shows the
+seed's share counts the same thing:
+- `_RATING_DAYS` reads `signals` (`SIGNALS_CTE`) for listener 1 with `:rated_before` NULL, and
+  counts one per signal on the UTC date of its `at` (a thumb's `updated_at`, an event's
+  `occurred_at`). This also adds the listener filter the old query lacked: a guest's thumbs no
+  longer move the primary's curve.
+- The caption says "by the signals so far (story thumbs, and the app's completes and skips)", and
+  "It fades out over N signals". The chart's aria-label says "by signals".
+- The "Rated" column of the daily table, and every other thumbs metric, stay as they are.
+- With no events and no guest thumbs, the numbers are the same as before.
+
 ## Unchanged behaviour (EI-11)
 
 With `app_listen_events` empty, the profile embedding, topic weights, arms, graduations,

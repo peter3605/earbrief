@@ -12,10 +12,18 @@ episodes, ratings, feed link), B26c (onboarding).
   No SQL in `api.py`.
 - Every route depends on the web's `signin_guard`: sign-in off means 404 for the whole API.
 - **Auth:** dependency `api_user` reads `Authorization: Bearer <token>`, calls
-  `accounts.resolve_session(conn, token, kind="api", now=...)`. Missing, malformed, expired, a
-  `web` session token, or a user not `active` → 404 `{"error": "not_found"}`, with no
-  `WWW-Authenticate` header (EI-4: a private route answers 404 when its credential fails). Cookies
-  are never read under `/api/v1`.
+  `accounts.resolve_session(conn, token, kind="api", now=...)`. Missing, malformed, over-long,
+  expired, ended, a `web` session token, or a user not `active` → **401
+  `{"error": "unauthenticated"}` with the header `WWW-Authenticate: Bearer`** (EI-4 as amended by
+  Peter on 2026-12-06, `/api/v1` only; EAR-B26d). Cookies are never read under `/api/v1`.
+  - Every route that needs a bearer can answer this 401; the tables below do not repeat it. A
+    "404" in the tables means not found, not owned or no listener, never a bad bearer.
+  - The code `unauthenticated` is used for nothing else. The app signs out on it and only on it:
+    the 401 `invalid_token` and `invalid_link` codes of the sign-in and Apple-link routes mean the
+    *submitted* token failed, not the session.
+  - A valid bearer asking for another listener's data, or a user with no listener, still gets 404
+    `{"error": "not_found"}`. Sign-in off (`signin_guard`) still makes the whole API 404, before
+    any bearer check.
 - `resolve_session` gains a keyword `kind: str | None = None`; the web cookie path passes
   `kind="web"`. With `kind` given, a session of the other kind resolves to None.
 - **Errors** are JSON `{"error": "<code>"}` with the status in the tables below. A validation error
@@ -76,6 +84,12 @@ episodes, ratings, feed link), B26c (onboarding).
      `active` or `invited`: if that user has a different `apple_sub` → `AppleConflict`; otherwise set
      `apple_sub`, activate if invited, return it.
   3. Else → `NotInvited`. Nothing is written.
+  4. **Two first sign-ins at once (EAR-B34).** When two requests for the same user race through
+     step 2, both sign in as that user. The one that waits on the row lock finds `apple_sub`
+     already equal to its own `sub`, which is not a conflict and not `NotInvited`. A unique
+     violation on `users.apple_sub` from the UPDATE is caught in a savepoint. After it, the user
+     holding that `sub` is looked up again, as in step 1. A real conflict (another user holds the
+     `sub`) still ends as `AppleConflict` or `NotInvited`, as today.
 - `link_apple(conn, user_id, identity) -> None`: set `apple_sub` on this user. Raises
   `AppleConflict` if another user holds that `sub`, or this user already holds a different one.
   Linking the same `sub` again is a no-op. The identity's email is not stored.
@@ -91,7 +105,7 @@ episodes, ratings, feed link), B26c (onboarding).
 | `POST /api/v1/session/apple` | `{"identity_token", "nonce"}` | 201 `{"token", "expires_at"}` | 404 when `APPLE_BUNDLE_ID` unset, 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 (same limit as above) |
 | `DELETE /api/v1/session` | none | 204: `end_session` on the bearer token | 404 |
 | `GET /api/v1/me` | none | 200 `{"email", "status", "apple_linked": bool, "listener": {"name", "started": bool, "time_zone"} or null}` | 404 |
-| `POST /api/v1/me/apple` | `{"identity_token", "nonce"}` | 204: `link_apple` | 404 when unset or for a bad bearer, 401 `invalid_token` for a bad identity token, 409 `apple_conflict` |
+| `POST /api/v1/me/apple` | `{"identity_token", "nonce"}` | 204: `link_apple` | 404 when unset, 401 `unauthenticated` for a bad bearer, 401 `invalid_token` for a bad identity token, 409 `apple_conflict` |
 | `DELETE /api/v1/me` | none | 204: `account.delete_account`, which also ends every session | 404, 403 `admin` (`CannotDelete("admin")`), 409 `busy` |
 
 The bearer token is the raw session token. Its expiry and renewal are the same as a web session's

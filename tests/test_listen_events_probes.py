@@ -170,7 +170,7 @@ async def test_refused_and_malformed_batches_log_nothing_of_their_events(
     with caplog.at_level(logging.DEBUG):
         assert post(world, [marker | {"kind": "pause"}]).status_code == 422
         assert post(world, [marker | {"chapter": True}]).status_code == 422
-        assert post(world, [marker], who="").status_code == 404
+        assert post(world, [marker], who="").status_code == 401
         assert post(world, [marker | {"episode_id": 999_999}]).status_code == 200
         assert post(world, [marker]).status_code == 200
     logged = "\n".join(r.getMessage() for r in caplog.records)

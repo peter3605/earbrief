@@ -30,6 +30,8 @@ targets:
         CFBundleName: Earbrief
         EarbriefAPIBaseURL: $(EARBRIEF_API_BASE_URL)
         UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSAppTransportSecurity:

@@ -304,6 +304,57 @@ def test_the_seed_fades_with_every_story_thumb_given_by_each_day(
     assert m.crossover is None
 
 
+def test_app_completes_and_skips_move_the_seed_on_their_day_and_a_thumb_counts_once(
+    conn: Connection, history: History
+) -> None:
+    episode = history.episode(ago(5), [(None, False), (None, False), (None, False), (1, False)])
+    a, b, c, d = story_segment_ids(conn, episode)
+    when = at(ago(5), 12)
+    app_event(conn, a, "complete", when)
+    app_event(conn, b, "skip", when)
+    app_event(conn, c, "start", when)
+    app_event(conn, c, "stop", when)
+    app_event(conn, d, "complete", when)  # thumbed too: one signal
+
+    m = metrics.collect(conn, TODAY)
+
+    # Before: 1 old + 0 = 1 by ago(6); the day adds a, b and the thumb on d.
+    assert day(m, ago(6)).rated_to_date == 1
+    assert day(m, ago(5)).rated_to_date == 4
+    assert day(m, TODAY).rated_to_date == 7
+    assert day(m, TODAY).seed_weight == pytest.approx(1 - 7 / 60)
+
+
+def test_a_guests_thumbs_and_events_do_not_move_the_primary_seed(
+    conn: Connection, history: History
+) -> None:
+    guest = create(conn, "guest").id
+    episode = conn.execute(
+        text(
+            "INSERT INTO episodes (episode_date, status, listener_id) "
+            "VALUES (:d, 'published', :l) RETURNING id"
+        ),
+        {"d": ago(4), "l": guest},
+    ).scalar_one()
+    seg = conn.execute(
+        text(
+            "INSERT INTO segments (episode_id, story_id, position, script_text, kind) "
+            "VALUES (:e, :s, 1, 't', 'story') RETURNING id"
+        ),
+        {"e": episode, "s": history._story()},
+    ).scalar_one()
+    conn.execute(
+        text("INSERT INTO segment_ratings (segment_id, rating, updated_at) VALUES (:s, 1, :at)"),
+        {"s": seg, "at": at(ago(4), 9)},
+    )
+    seg2 = history.episode(ago(4), [(None, False)])
+    app_event(conn, story_segment_ids(conn, seg2)[0], "complete", at(ago(4), 9), listener=guest)
+
+    m = metrics.collect(conn, TODAY)
+
+    assert day(m, TODAY).rated_to_date == 4
+
+
 def test_the_crossover_is_the_first_day_the_learned_share_leads(
     conn: Connection, new_source: NewSource
 ) -> None:
@@ -533,6 +584,10 @@ def test_metrics_renders_an_empty_history(conn: Connection, tmp_path: Path) -> N
     assert "No runs recorded yet." in response.text
     assert "No published story segments in the window." in response.text
     assert "has not overtaken the seed yet" in response.text
+    assert "by the signals so far (story thumbs, and the app" in response.text
+    assert "s completes and skips). It fades out over" in response.text
+    assert "It fades out over" in response.text and " signals." in response.text
+    assert "is learned, by signals" in response.text
 
 
 # ── App listening (EAR-B29) ────────────────────────────────────────────────
@@ -668,3 +723,114 @@ def test_app_listening_ignores_non_story_chapters(conn: Connection, history: His
     app_event(conn, opening, "complete", when + dt.timedelta(minutes=1))
 
     assert metrics.collect(conn, TODAY).app_listening == {}
+
+
+# ── Seed versus learned counts signals (EAR-B29b, tester) ──────────────────
+
+
+def test_a_thumbed_segment_counts_once_on_its_thumbs_day_not_its_events(
+    conn: Connection, history: History
+) -> None:
+    episode = history.episode(ago(8), [(1, False)], rated_at=at(ago(5), 20))
+    (seg,) = story_segment_ids(conn, episode)
+    app_event(conn, seg, "skip", at(ago(8), 12))
+
+    m = metrics.collect(conn, TODAY)
+
+    assert day(m, ago(8)).rated_to_date == 1  # the event is not a signal: the thumb wins
+    assert day(m, ago(6)).rated_to_date == 1
+    assert day(m, ago(5)).rated_to_date == 2
+    assert day(m, TODAY).rated_to_date == 5
+
+
+def test_many_app_events_on_one_segment_are_one_signal_on_the_latest_events_day(
+    conn: Connection, history: History
+) -> None:
+    episode = history.episode(ago(8), [(None, False)])
+    (seg,) = story_segment_ids(conn, episode)
+    app_event(conn, seg, "complete", at(ago(6), 12))
+    app_event(conn, seg, "skip", at(ago(6), 13))
+    app_event(conn, seg, "complete", at(ago(4), 9))
+
+    m = metrics.collect(conn, TODAY)
+
+    assert day(m, ago(5)).rated_to_date == 1
+    assert day(m, ago(4)).rated_to_date == 2
+    assert day(m, TODAY).rated_to_date == 5
+    assert day(m, TODAY).seed_weight == pytest.approx(1 - 5 / 60)
+
+
+def test_an_event_counts_on_the_utc_date_of_its_occurred_at(
+    conn: Connection, history: History
+) -> None:
+    episode = history.episode(ago(8), [(None, False)])
+    (seg,) = story_segment_ids(conn, episode)
+    new_york_evening = dt.datetime.combine(
+        ago(5), dt.time(23, 30), tzinfo=dt.timezone(dt.timedelta(hours=-5))
+    )
+    app_event(conn, seg, "complete", new_york_evening)  # 04:30 UTC the next day
+
+    m = metrics.collect(conn, TODAY)
+
+    assert day(m, ago(5)).rated_to_date == 1
+    assert day(m, ago(4)).rated_to_date == 2
+
+
+def test_app_events_on_open_and_other_non_story_segments_count_nothing(
+    conn: Connection, history: History
+) -> None:
+    episode = history.episode(ago(8), [(None, False)])
+    opening = conn.execute(
+        text("SELECT id FROM segments WHERE episode_id = :e AND kind = 'open'"), {"e": episode}
+    ).scalar_one()
+    app_event(conn, opening, "complete", at(ago(8), 12))
+    app_event(conn, opening, "skip", at(ago(7), 12))
+
+    assert day(metrics.collect(conn, TODAY), TODAY).rated_to_date == 4
+
+
+def test_a_guests_events_on_their_own_episode_do_not_move_the_primary_seed(
+    conn: Connection, history: History
+) -> None:
+    guest = create(conn, "guest2").id
+    episode = conn.execute(
+        text(
+            "INSERT INTO episodes (episode_date, status, listener_id) "
+            "VALUES (:d, 'published', :l) RETURNING id"
+        ),
+        {"d": ago(4), "l": guest},
+    ).scalar_one()
+    segs = [
+        conn.execute(
+            text(
+                "INSERT INTO segments (episode_id, story_id, position, script_text, kind) "
+                "VALUES (:e, :s, :p, 't', 'story') RETURNING id"
+            ),
+            {"e": episode, "s": history._story(), "p": p},
+        ).scalar_one()
+        for p in (1, 2)
+    ]
+    app_event(conn, segs[0], "complete", at(ago(4), 9), listener=guest)
+    app_event(conn, segs[1], "skip", at(ago(4), 9), listener=guest)
+
+    m = metrics.collect(conn, TODAY)
+
+    assert day(m, ago(4)).rated_to_date == 1
+    assert day(m, TODAY).rated_to_date == 4
+    assert day(m, TODAY).seed_weight == pytest.approx(1 - 4 / 60)
+
+
+def test_the_seed_chart_caption_and_label_name_signals_and_the_fade(
+    conn: Connection, tmp_path: Path
+) -> None:
+    with client_for(conn, make_config(tmp_path), today=TODAY) as client:
+        page = client.get("/admin/metrics", params={"t": ADMIN}).text
+
+    section = page.split('id="crossover"', 1)[1].split("</section>", 1)[0]
+    assert "by the signals so far (story thumbs, and the app" in section
+    assert "completes and skips). It fades out over 60 signals." in section
+    assert "thumbs given" not in section and "over 60 thumbs" not in section
+    assert (
+        'aria-label="Line chart of how much of the profile is the setup seed and how much'
+        ' is learned, by signals"'
+    ) in section

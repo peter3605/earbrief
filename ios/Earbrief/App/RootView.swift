@@ -21,6 +21,7 @@ enum AppRoute: Equatable {
 struct RootView: View {
     let auth: AuthModel
     let api: any EarbriefAPI
+    let services: PlayerServices
 
     var body: some View {
         switch AppRoute.for(auth.state) {
@@ -50,7 +51,7 @@ struct RootView: View {
             OnboardingView(auth: auth, api: api)
         case .home:
             if case .signedIn(let me) = auth.state {
-                HomeView(auth: auth, api: api, me: me)
+                HomeView(auth: auth, api: api, services: services, me: me)
             }
         }
     }
@@ -59,11 +60,17 @@ struct RootView: View {
 struct HomeView: View {
     let auth: AuthModel
     let api: any EarbriefAPI
+    let services: PlayerServices
     let me: Me
+    /// The Episodes stack; the player closes when its screen is popped off it.
+    @State private var episodesPath: [Episode] = []
 
     var body: some View {
         TabView {
-            NavigationStack { EpisodesView(model: EpisodesModel(api: api)) }
+            NavigationStack(path: $episodesPath) { EpisodesView(model: EpisodesModel(api: api), services: services) }
+                .onChange(of: episodesPath) { _, path in
+                    if path.isEmpty { services.closeCurrent() }
+                }
                 .tabItem { Label("Episodes", systemImage: "headphones") }
             NavigationStack { TopicsView(model: TopicsModel(api: api)) }
                 .tabItem { Label("Topics", systemImage: "list.bullet") }
@@ -72,5 +79,7 @@ struct HomeView: View {
             NavigationStack { SettingsView(auth: auth, api: api, me: me) }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        // A session is live here: flush what is waiting, and again whenever the network returns.
+        .task { services.sessionBegan(reachability: NetworkReachability()) }
     }
 }

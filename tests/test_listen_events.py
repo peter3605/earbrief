@@ -288,11 +288,12 @@ async def test_malformed_bodies_are_422_and_store_nothing(
     assert counts(post(world, [body(ev(eid)) for _ in range(100)])) == (100, 0, 0)
 
 
-def test_no_bearer_a_bad_one_or_no_listener_is_404(world: World) -> None:
+def test_no_bearer_or_a_bad_one_is_401_and_no_listener_is_404(world: World) -> None:
     e = [body(ev(1))]
     for headers in ({}, world.site.bearer("nope")):
         r = world.client.post(f"{API}/listen-events", json={"events": e}, headers=headers)
-        assert r.status_code == 404 and r.json() == {"error": "not_found"}
+        assert r.status_code == 401 and r.json() == {"error": "unauthenticated"}
+        assert r.headers["www-authenticate"] == "Bearer"
     token = world.site.token_for(make_user(world.conn, "lone@example.test"))
     r = world.client.post(
         f"{API}/listen-events", json={"events": e}, headers=world.site.bearer(token)
