@@ -173,6 +173,19 @@ reset.
     `docs/checklists/after-merge.md`.
   - Reviewer. Tester too if the change goes beyond the compose file and its test.
 
+**Twelfth run (Peter, 2026-12-15).** One task (Phase H). All five public-launch merges are on
+main, and `loop/public` was fast-forwarded to main (a979eca). PR #1 is merged, so after the first
+push open a new draft PR with `gh pr create --draft`; its number replaces #1 in STATE.md. Never
+rebase, merge or reset.
+- **EAR-B37**, story in `work/stories.md`: bump every action in `.github/workflows/` to its current
+  Node 24 major, and nothing else.
+  - Read each action's releases and changelog with WebFetch before bumping it.
+  - Brief the implementer with the exact version for each line.
+  - Reviewer. No tester is needed unless a workflow step itself changes.
+  - The PR's own CI is the test: CI, ci-gate and the image build must pass with no Node 20
+    annotation. Say in the summary which annotations remain, if any.
+- **Nothing else.** EAR-47, EAR-B2 and EAR-B13 need real listeners' data and stay as they are.
+
 **Done when:**
 
 - Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -284,6 +297,12 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-47d | Give the `jobs` service the global spend cap (move it into `*settings`; EAR-47 stays blocked) | | done |
+
+## Phase H: twelfth run
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B37 | Move every GitHub Action off Node 20 | | todo |
 
 ## Notes
 
