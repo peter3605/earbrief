@@ -307,7 +307,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-10, eleventh run (Phase G). Plan commit df4ceb3 pushed; CI green on ebd1018. EAR-47d done (b9b232f); run finished. EAR-47 stays Blocked on the board (plan); only "Last session" changes. origin/main unchanged since the tenth run (f61b051, e3da501, 5894444; none touch Phase G files); not merged. jobs.py reads only GLOBAL_DAILY_SPEND_CENTS of the worker-only settings (it parses LISTENER_CONCURRENCY via RunLimits but never uses it; AUDIO_CLEANUP is not read), so only the cap moves.
+2026-12-15, twelfth run (Phase H). loop/public pushed (139b5b7, plan commit). Draft PR is now **#3** (PR #1 merged). origin/main has nothing loop/public lacks. EAR-B37 in progress: decision 0025 (versions per action; setup-uv pinned to exact v10.4.2, no major tags since v8), brief work/tasks/EAR-B37.md, board In Progress. Versions read from each action's GitHub releases and action.yml via `gh api` (same release pages the plan says to WebFetch). Next: implementer, then reviewer (no tester, plan), commit, push, check PR #3 CI for Node 20 annotations.
 
 ## Log
 

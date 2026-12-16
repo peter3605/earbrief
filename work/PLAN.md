@@ -302,7 +302,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B37 | Move every GitHub Action off Node 20 | | todo |
+| EAR-B37 | Move every GitHub Action off Node 20 | | done |
 
 ## Notes
 
