@@ -363,3 +363,11 @@ Board: https://www.notion.so/431074d920fe8158987af7eaad87cc0b · Estimate XS · 
 **Done when:** CI runs shellcheck on every scripts/*.sh (today test.sh, record-replies.sh and ios-test.sh) alongside box/deploy-box.sh, and fails on any finding; existing findings are fixed in the scripts, not silenced, unless a directive comment says why; a new script under scripts/ is picked up without editing the workflow; scripts/test.sh passes.
 
 **Notes and traps:** From EAR-B33's review (BLOCKED.md, 2026-12-09). Today only box/deploy-box.sh is linted in CI (image.yml), and EAR-B33 added a pytest that runs shellcheck on record-replies.sh alone: either widen that test to every script or replace it with the CI step, not both. ios-test.sh runs on macOS; shellcheck is static, so lint it anyway. Peter, 2026-12-09: groom it, but don't start a run just for it; it goes in the ninth run with EAR-44 and EAR-47.
+
+## EAR-B37: Move every GitHub Action off Node 20
+
+Board: (see Launch Control, EAR-B37) · Estimate XS · Seq 95.8 (added 2026-12-15)
+
+**Done when:** Every `uses:` in .github/workflows/ is on the current major release of its action that runs on Node 24 (actions/checkout, actions/setup-node, astral-sh/setup-uv, aws-actions/amazon-ecr-login, aws-actions/configure-aws-credentials, docker/build-push-action, docker/setup-buildx-action), still pinned to a major as today; CI, ci-gate and the PR's image build pass with no Node 20 deprecation annotation; nothing else in the workflows changes; docs/checklists/after-merge.md has a check for the first image run on main after merge.
+
+**Notes and traps:** From image run #1 on main (2026-12-10): GitHub forces checkout@v4, configure-aws-credentials@v4, build-push-action@v6 and setup-buildx-action@v3 onto Node 24 and warns. Look up each action's current major on its GitHub releases page (WebFetch) and read the changelog for removed or renamed inputs. The deploy job only runs on push to main, so the AWS sign-in, ECR login and push can't be proven on the PR: that check goes in after-merge.md, and Peter watches the first deploy.
