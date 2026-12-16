@@ -5,6 +5,35 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Twelfth run, finished 2026-12-15.** Phase H: EAR-B37 done. The draft PR is now **#3**
+(`gh pr checks 3`); PR #1 is merged. origin/main has nothing loop/public lacks; the loop merged
+nothing.
+
+- **EAR-B37 (963101e), In Review.** Every action in `.github/workflows/` is on its Node 24
+  release: checkout v7, setup-node v7, configure-aws-credentials v6, build-push-action v7,
+  setup-buildx-action v4. amazon-ecr-login v2 already ran on Node 24 and is unchanged.
+  - **setup-uv is pinned to the exact `v10.4.2`**, not a major (decision 0025): setup-uv has
+    published no major or minor tags since v8.0.0, so `@v10` does not exist. The story's "pinned to
+    a major" yields here to "current major on Node 24". Bumping it is now a manual edit.
+  - Nothing else changed: same inputs, no new steps. Breaking changes from each major were read
+    against our inputs (decision 0025's table). setup-uv no longer prunes its cache (v9); left as is.
+  - Implementer DONE (narrowed run 9 passed, `== all checks passed`); no tester, per the plan;
+    reviewer PASS. No paid calls.
+- **CI on 963101e:** the PR's **image build passed with no annotations** (run 49720835851;
+  the last image run on main had the "Node.js 20 is deprecated" warning). **CI and ci-gate were still
+  running** when the run ended (the test job takes about 18 minutes, and the loop does not wait).
+  The summary commit starts a new CI run. **Before merging:** `gh pr checks 3` must be green on the
+  summary commit, and the CI run's annotations must show no Node 20 warning
+  (`gh api repos/peter3605/earbrief/check-runs/<job id>/annotations`). If CI is red, restart the loop:
+  it runs an `EAR-B37-ci` fix round first.
+- **Needs Peter:** nothing new in `work/BLOCKED.md`.
+- **After merge** (`docs/checklists/after-merge.md`, EAR-B37): watch the first `image.yml` run on
+  main. The AWS sign-in, ECR login, push and SSM deploy only run on main, so the PR cannot prove
+  them. If the AWS step fails, put `configure-aws-credentials` back to `@v4`.
+- **Merge:** one piece, a979eca..the run's summary commit (`git log a979eca..origin/loop/public`):
+  139b5b7 (plan), 963101e (EAR-B37) and the summary commit. Workflow-only: no runtime, migration,
+  secret or infra change.
+
 **Republished, 2026-12-10 (Peter, outside a run).** `peter3605/earbrief` is now public with a
 scrubbed history; the old repo is the private, archived `peter3605/earbrief-archive`. Every commit
 hash in this file before this note is from the old history; `git log --grep` finds the new one by
@@ -307,10 +336,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-15, twelfth run (Phase H). loop/public pushed (139b5b7, plan commit). Draft PR is now **#3** (PR #1 merged). origin/main has nothing loop/public lacks. EAR-B37 in progress: decision 0025 (versions per action; setup-uv pinned to exact v10.4.2, no major tags since v8), brief work/tasks/EAR-B37.md, board In Progress. Versions read from each action's GitHub releases and action.yml via `gh api` (same release pages the plan says to WebFetch). Next: implementer, then reviewer (no tester, plan), commit, push, check PR #3 CI for Node 20 annotations.
+2026-12-15, twelfth run (Phase H) finished. EAR-B37 done (963101e), In Review on the board. Draft PR #3. Image build on 963101e green with no annotations; CI and ci-gate were in progress at the end of the run (not waited on, rule 13). Next run: start with `gh pr checks 3` on the summary commit; if red, an EAR-B37-ci fix round.
 
 ## Log
 
+- 2026-12-15 twelfth run: EAR-B37 done (963101e). Actions bumped per decision 0025 (setup-uv exact v10.4.2: no major tags since v8). Versions read via `gh api` (releases + action.yml runs.using at each tag). Implementer DONE (9 passed, narrowed), no tester (plan), reviewer PASS; reviewer's after-merge item added. New draft PR #3. Image build green, no annotations; CI/ci-gate pending at end of run. No paid calls.
 - 2026-12-10 eleventh run: EAR-47d done. GLOBAL_DAILY_SPEND_CENTS "300" moved into the shared *settings block (once), removed from worker and tick; jobs now has it. Only the cap moved: jobs.py never uses limits.concurrency and does not read AUDIO_CLEANUP. web, check, check-tick and oneshot (worker --dry-run) receive it but never read it. EAR-47c's two tests parametrized over worker, tick, jobs. Implementer BLOCKED once (narrowed run too wide for 600 s; answered by narrowing to 3 files, no src change); then DONE, 107 passed. No tester (plan); reviewer PASS. after-merge EAR-59 warning removed, EAR-56 item reworded. No paid calls.
 - 2026-12-10 tenth run: EAR-47c done. GLOBAL_DAILY_SPEND_CENTS "300" on worker and tick; the public-claims premise test replaced by one requiring a positive cap on both, plus the tester's 300-through-RunLimits test. Tester PASS (187 passed, narrowed), reviewer PASS. Review note: the jobs service reads the cap but does not set it (off today); logged in after-merge.md under EAR-59. EAR-47 stays blocked.
 - 2026-12-10 tenth run: EAR-44f done. DEFAULT_THRESHOLD 0.86 (decision 0024); choose_threshold reports the 0.95 pick (0.90) only; recluster 0.82 vs 0.86: multi-source 154 -> 110. Fix round 1: metrics CLI help still said "recommended". Tester PASS (157 passed, narrowed), reviewer PASS. No paid calls; replay unaffected.

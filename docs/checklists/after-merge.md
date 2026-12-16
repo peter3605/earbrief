@@ -12,6 +12,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
 - [ ] Migration 0023 (`listeners.started_at`): when it first deploys, existing listeners, the primary included, get `started_at` = the deploy time. Merge any piece that contains 0023 outside 05:00–07:00 ET, and ideally before that day's morning run. Otherwise that day's missed-episode check skips the primary as a listener who joined after the run. Publishing is unaffected, and from the next day the check is normal. (Found in EAR-B32's CI fix round.)
 
+- [ ] EAR-B37: before merging PR #3, `gh pr checks 3` is green on its last commit (CI, ci-gate, image), and none of the three runs shows a "Node.js 20 is deprecated" annotation. The image build on 963101e was already clean; CI was still running when the twelfth run ended.
+
 ## After deploy
 
 - [ ] EAR-B37: watch the first `image.yml` run on main after this merge (`gh run list --workflow image.yml --branch main -L 1`, then `gh run view <id>`). Good: the deploy job signs in to AWS (`configure-aws-credentials@v6`), logs in to ECR (`amazon-ecr-login@v2`), pushes the `<sha>` and `latest` tags (`build-push-action@v7`, `setup-buildx-action@v4`) and runs the `earbrief-deploy` SSM document; https://earbrief.peterho.dev serves; and the run's annotations show no "Node.js 20" deprecation warning. The first build may be slow (cold Docker cache). If the AWS sign-in step fails, put that one line back to `@v4` and re-run; the PR could not test this path because the deploy job runs only on push to main (decision 0025).
