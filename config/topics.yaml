@@ -14,7 +14,6 @@ topics:
   - key: world
     name: World news
     description: "The biggest world news overnight, with a short explanation of why it matters."
-    hidden: true
     sources: [NPR News, BBC News World, The Guardian World]
 
   - key: us_politics
@@ -27,7 +26,8 @@ topics:
     name: Business and markets
     description: "How the stock market moved, major earnings, the Federal Reserve, inflation and jobs."
     sources:
-      # Not outlets while primary_only: CNBC Top News, CNBC Earnings, MarketWatch Top Stories.
+      # Not outlets while primary_only: CNBC Top News, CNBC Earnings.
+      - MarketWatch Top Stories
       - Federal Reserve press releases
       - BLS latest numbers
       - SEC press releases
@@ -35,26 +35,23 @@ topics:
   - key: tech
     name: Technology
     description: "Big tech business, products and regulation at the largest technology companies."
-    hidden: true
     sources: [Ars Technica, The Verge]
 
   - key: ai
     name: Artificial intelligence
     description: "AI models and products that actually shipped, and what they can really do."
-    hidden: true
     sources: [OpenAI News, Google AI Blog, Ars Technica, The Verge]
 
   - key: cloud_software
     name: Software and cloud
     description: "Software engineering, cloud infrastructure and open-source news for developers."
-    hidden: true
-    sources: [AWS News Blog, The GitHub Blog, The Cloudflare Blog, Ars Technica]
+    # Not an outlet while primary_only: AWS News Blog.
+    sources: [The GitHub Blog, The Cloudflare Blog, Ars Technica]
 
   - key: science
     name: Science
     description: "Science and research findings explained plainly, and what is established."
-    beta: true  # NPR Science is primary_only, which leaves NASA alone
-    sources: [NASA]
+    sources: [NPR Science, NASA]
 
   - key: health
     name: Health and medicine
@@ -77,8 +74,8 @@ topics:
   - key: mlb
     name: MLB
     description: "Major League Baseball: results, trades, injuries and standings."
-    hidden: true
-    sources: [ESPN MLB, Baltimore Orioles (MLB.com)]
+    beta: true  # ESPN MLB is primary_only, which leaves the Orioles' own feed alone
+    sources: [Baltimore Orioles (MLB.com)]
 
   - key: nhl
     name: NHL

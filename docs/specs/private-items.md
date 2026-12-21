@@ -7,7 +7,7 @@ Story: EAR-50; `primary_only` sources, EAR-70. Decisions: `docs/decisions/0004-p
 - A **private item** is a `raw_items` row with `listener_id` set: only that listener may hear it
   or have it counted. A **shared item** has `listener_id` NULL (every feed item, today and after).
 - A **`primary_only` source** (`sources.primary_only`, EAR-70) is one whose terms allow personal use
-  only, or are unread. Only the primary listener may hear its items.
+  only (the Decision column of `docs/source-terms.md`). Only the primary listener may hear its items.
 - An item is **visible to listener L** when it is shared or private to L, and its source is not
   `primary_only` or L is the primary. One SQL condition says so: `script.VISIBLE_RAW_ITEM`.
 

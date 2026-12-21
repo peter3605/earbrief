@@ -28,5 +28,5 @@ Specs: `docs/specs/private-items.md`, `docs/specs/topic-catalog.md`.
   then suggest coverage a listener never gets.
 
 ## Revisit when
-EAR-71 clears a source (remove its mark, then add it to its topics or unhide them), or a second
-listener gets a personal feed of their own.
+A source is cleared (remove its mark, then add it to its topics or unhide them; EAR-71 did this for
+20 sources on 2026-12-21, leaving 12), or a second listener gets a personal feed of their own.
