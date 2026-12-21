@@ -17,46 +17,57 @@ Replacement candidates must be publishers' own feeds, never aggregators or press
 `replace` is used where an outlet with its own reporting can stand in; `ask permission` where the
 source is hard to replace.
 
-| Source | Terms link | Feed terms | Quote | Recommendation | Notes |
-|---|---|---|---|---|---|
-| NPR News | <https://www.npr.org/about-npr/179876898/terms-of-use> | no terms found | none | replace | npr.org's terms went unread (timed out on five attempts). The replace rests on the story's note that NPR's RSS terms are personal and noncommercial; Peter to confirm in EAR-49. Replace with: Al Jazeera English (aljazeera.com/xml/rss/all.xml), DW (rss.dw.com/rdf/rss-en-all). |
-| BBC News World | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | Fetch refused for bbc.co.uk; not read. Feeds were historically for personal use (not verified). |
-| The Guardian World | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | Fetch refused for theguardian.com; not read. |
-| PBS NewsHour Politics | <https://www.pbs.org/about/about-pbs/terms-of-use/> | personal use only | "use or exploit any Information for commercial purposes" | replace | Terms prohibit this (Section 1); podcasts are personal, noncommercial only (Section 7). RSS not mentioned. Replace with: The Hill (thehill.com/feed), Politico (rss.politico.com/politics-news.xml). |
-| NPR Science | <https://www.npr.org/about-npr/179876898/terms-of-use> | no terms found | none | replace | npr.org's terms went unread (timed out on five attempts); the replace rests on the story's note on NPR's personal, noncommercial RSS terms, to be confirmed by Peter in EAR-49. Replace with: no candidate yet. NASA is already on the allowlist (EAR-51). |
-| NASA | <https://www.nasa.gov/nasa-brand-center/images-and-media/> | public domain | "generally are not subject to copyright in the United States." | keep | NASA asks to be acknowledged; its logos and third-party images are excepted. |
-| FDA press releases | <https://www.fda.gov/about-fda/about-website/website-policies> | public domain | "They are in the public domain and may be republished, reprinted" | keep | Page also says credit is appreciated, not required; "unless otherwise noted". |
-| WTOP Local | <https://wtop.com/terms-of-use/> | personal use only | "download, print or view individual pages at the Site for private, noncommercial use" | ask permission | No RSS terms; the page also bars reselling and systematic compiling without written permission. |
-| WAMU | <https://wamu.org/terms-of-use/> | no terms found | none | ask permission | Page returned 403; not read. NPR member station per story notes; its terms may follow NPR's. |
-| ESPN NFL | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | Disney terms (ESPN's owner); Quote is from Section 2A (Consumer License). Replace with: Pro Football Network (profootballnetwork.com/feed), Bleacher Report NFL (bleacherreport.com/articles/feed?tag_id=19); Pro Football Talk is already on the allowlist. |
-| ESPN NBA | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: no candidate yet. New York Post NBA is already on the allowlist. |
-| ESPN MLB | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sportsnet MLB (sportsnet.ca/baseball/feed); the Orioles feed is already on the allowlist. |
-| ESPN NHL | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sportsnet NHL (sportsnet.ca/hockey/feed), The Hockey News (thehockeynews.com/rss); New York Post NHL is already on the allowlist. |
-| New York Post NFL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | Fetch refused for nypost.com; not read. |
-| New York Post NBA | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. |
-| New York Post NHL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. |
-| Pro Football Talk | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | NBCUniversal general terms, Section 2.1 (licence to use the NBCUniversal Services, i.e. site content); no RSS mention. |
-| Baltimore Ravens | <https://www.nfl.com/legal/terms> | personal use only | "solely for your own individual non-commercial and informational purposes only" | ask permission | NFL terms (Section 1.3); the Ravens site's own terms returned 404, so whether they apply is unverified. |
-| Baltimore Orioles (MLB.com) | <https://www.mlb.com/official-information/terms-of-use> | no terms found | none | ask permission | Page returned 406; not read. |
-| ESPN Soccer | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sky Sports football (skysports.com/rss/12040), Football365 (football365.com/feed). |
-| BBC Sport Football | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. |
-| BBC Sport Tennis | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. |
-| BBC Sport Golf | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. |
-| Formula 1 | <https://account.formula1.com/#/en/terms> | no terms found | none | ask permission | Fetched page held only navigation, no terms text. |
-| Ars Technica | <https://www.condenast.com/user-agreement> | no terms found | none | ask permission | Fetch refused for condenast.com; not read. |
-| The Verge | <https://www.voxmedia.com/legal/terms-of-use> | no terms found | none | ask permission | Fetch refused for voxmedia.com; not read. |
-| OpenAI News | <https://openai.com/policies/terms-of-use/> | no terms found | none | ask permission | Terms cover OpenAI's services, not its news feed; RSS not mentioned. |
-| Google AI Blog | <https://policies.google.com/terms> | no terms found | none | ask permission | Google's terms cover its services; nothing about the blog feed. |
-| AWS News Blog | <https://aws.amazon.com/terms/> | personal use only | "limited license to access and make personal use of the AWS Site" | ask permission | Site terms; the page also says the licence excludes resale or commercial use. Blogs not mentioned. |
-| The GitHub Blog | <https://docs.github.com/en/site-policy/github-terms/github-terms-of-service> | no terms found | none | ask permission | Terms cover the service; nothing about the blog. |
-| The Cloudflare Blog | <https://www.cloudflare.com/website-terms/> | no terms found | none | ask permission | General reservation only ("you may not make use of the Materials" without authorisation); no feed terms; bars automated scraping. |
-| CNBC Top News | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | NBCUniversal general terms, Section 2.1 (licence to use the NBCUniversal Services, i.e. site content); no mention of CNBC or RSS. |
-| CNBC Earnings | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | As CNBC Top News. |
-| MarketWatch Top Stories | <https://www.dowjones.com/terms-of-use/> | no terms found | none | ask permission | Fetch refused for dowjones.com; not read. |
-| Federal Reserve press releases | <https://www.federalreserve.gov/disclaimer.htm> | public domain | "is in the public domain and may be copied and distributed without permission" | keep | Board asks to be cited as source; third-party material excepted. |
-| BLS latest numbers | <https://www.bls.gov/opub/copyright-information.htm> | public domain | "You are free to use our public domain material without specific permission" | keep | Asks for citation; previously copyrighted photos excepted. |
-| SEC press releases | <https://www.sec.gov/about/privacy-information> | public domain | "is considered public information and may be copied or further distributed" | keep | Page says "public information", not "public domain"; asks for citation, not for logos. |
-| Forwarded newsletters | n/a | no terms found | none | ask permission | Not a website: content is whatever a listener forwards, under the sender's own terms. Scoping to the forwarding listener is EAR-50. |
+## Decisions (EAR-49, 2026-12-21)
+
+- Public-domain sources stay public: NASA, FDA, Federal Reserve, BLS, SEC.
+- Forwarded newsletters stay private to the listener who forwarded them (EAR-50).
+- Sources whose terms say personal use only feed the primary listener's episode only, never
+  other listeners'. EAR-70 builds the `primary_only` flag and marks them.
+- Sources whose terms were not read stay primary-only until Peter reads them (EAR-71).
+- Permission is asked only where the recount leaves a sports topic without two public outlets
+  (EAR-72). EAR-48's replacement candidates are not pursued: their terms are unchecked too.
+- Nothing is dropped, so `config/sources.yaml` does not change in this story.
+
+| Source | Terms link | Feed terms | Quote | Recommendation | Notes | Decision |
+|---|---|---|---|---|---|---|
+| NPR News | <https://www.npr.org/about-npr/179876898/terms-of-use> | no terms found | none | replace | npr.org's terms went unread (timed out on five attempts). The replace rests on the story's note that NPR's RSS terms are personal and noncommercial; Peter to confirm in EAR-49. Replace with: Al Jazeera English (aljazeera.com/xml/rss/all.xml), DW (rss.dw.com/rdf/rss-en-all). | primary only until read (EAR-71) |
+| BBC News World | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | Fetch refused for bbc.co.uk; not read. Feeds were historically for personal use (not verified). | primary only until read (EAR-71) |
+| The Guardian World | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | Fetch refused for theguardian.com; not read. | primary only until read (EAR-71) |
+| PBS NewsHour Politics | <https://www.pbs.org/about/about-pbs/terms-of-use/> | personal use only | "use or exploit any Information for commercial purposes" | replace | Terms prohibit this (Section 1); podcasts are personal, noncommercial only (Section 7). RSS not mentioned. Replace with: The Hill (thehill.com/feed), Politico (rss.politico.com/politics-news.xml). | primary only |
+| NPR Science | <https://www.npr.org/about-npr/179876898/terms-of-use> | no terms found | none | replace | npr.org's terms went unread (timed out on five attempts); the replace rests on the story's note on NPR's personal, noncommercial RSS terms, to be confirmed by Peter in EAR-49. Replace with: no candidate yet. NASA is already on the allowlist (EAR-51). | primary only until read (EAR-71) |
+| NASA | <https://www.nasa.gov/nasa-brand-center/images-and-media/> | public domain | "generally are not subject to copyright in the United States." | keep | NASA asks to be acknowledged; its logos and third-party images are excepted. | keep |
+| FDA press releases | <https://www.fda.gov/about-fda/about-website/website-policies> | public domain | "They are in the public domain and may be republished, reprinted" | keep | Page also says credit is appreciated, not required; "unless otherwise noted". | keep |
+| WTOP Local | <https://wtop.com/terms-of-use/> | personal use only | "download, print or view individual pages at the Site for private, noncommercial use" | ask permission | No RSS terms; the page also bars reselling and systematic compiling without written permission. | primary only |
+| WAMU | <https://wamu.org/terms-of-use/> | no terms found | none | ask permission | Page returned 403; not read. NPR member station per story notes; its terms may follow NPR's. | primary only until read (EAR-71) |
+| ESPN NFL | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | Disney terms (ESPN's owner); Quote is from Section 2A (Consumer License). Replace with: Pro Football Network (profootballnetwork.com/feed), Bleacher Report NFL (bleacherreport.com/articles/feed?tag_id=19); Pro Football Talk is already on the allowlist. | primary only |
+| ESPN NBA | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: no candidate yet. New York Post NBA is already on the allowlist. | primary only |
+| ESPN MLB | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sportsnet MLB (sportsnet.ca/baseball/feed); the Orioles feed is already on the allowlist. | primary only |
+| ESPN NHL | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sportsnet NHL (sportsnet.ca/hockey/feed), The Hockey News (thehockeynews.com/rss); New York Post NHL is already on the allowlist. | primary only |
+| New York Post NFL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | Fetch refused for nypost.com; not read. | primary only until read (EAR-71) |
+| New York Post NBA | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. | primary only until read (EAR-71) |
+| New York Post NHL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. | primary only until read (EAR-71) |
+| Pro Football Talk | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | NBCUniversal general terms, Section 2.1 (licence to use the NBCUniversal Services, i.e. site content); no RSS mention. | primary only |
+| Baltimore Ravens | <https://www.nfl.com/legal/terms> | personal use only | "solely for your own individual non-commercial and informational purposes only" | ask permission | NFL terms (Section 1.3); the Ravens site's own terms returned 404, so whether they apply is unverified. | primary only |
+| Baltimore Orioles (MLB.com) | <https://www.mlb.com/official-information/terms-of-use> | no terms found | none | ask permission | Page returned 406; not read. | primary only until read (EAR-71) |
+| ESPN Soccer | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sky Sports football (skysports.com/rss/12040), Football365 (football365.com/feed). | primary only |
+| BBC Sport Football | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | primary only until read (EAR-71) |
+| BBC Sport Tennis | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | primary only until read (EAR-71) |
+| BBC Sport Golf | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | primary only until read (EAR-71) |
+| Formula 1 | <https://account.formula1.com/#/en/terms> | no terms found | none | ask permission | Fetched page held only navigation, no terms text. | primary only until read (EAR-71) |
+| Ars Technica | <https://www.condenast.com/user-agreement> | no terms found | none | ask permission | Fetch refused for condenast.com; not read. | primary only until read (EAR-71) |
+| The Verge | <https://www.voxmedia.com/legal/terms-of-use> | no terms found | none | ask permission | Fetch refused for voxmedia.com; not read. | primary only until read (EAR-71) |
+| OpenAI News | <https://openai.com/policies/terms-of-use/> | no terms found | none | ask permission | Terms cover OpenAI's services, not its news feed; RSS not mentioned. | primary only until read (EAR-71) |
+| Google AI Blog | <https://policies.google.com/terms> | no terms found | none | ask permission | Google's terms cover its services; nothing about the blog feed. | primary only until read (EAR-71) |
+| AWS News Blog | <https://aws.amazon.com/terms/> | personal use only | "limited license to access and make personal use of the AWS Site" | ask permission | Site terms; the page also says the licence excludes resale or commercial use. Blogs not mentioned. | primary only |
+| The GitHub Blog | <https://docs.github.com/en/site-policy/github-terms/github-terms-of-service> | no terms found | none | ask permission | Terms cover the service; nothing about the blog. | primary only until read (EAR-71) |
+| The Cloudflare Blog | <https://www.cloudflare.com/website-terms/> | no terms found | none | ask permission | General reservation only ("you may not make use of the Materials" without authorisation); no feed terms; bars automated scraping. | primary only until read (EAR-71) |
+| CNBC Top News | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | NBCUniversal general terms, Section 2.1 (licence to use the NBCUniversal Services, i.e. site content); no mention of CNBC or RSS. | primary only |
+| CNBC Earnings | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | As CNBC Top News. | primary only |
+| MarketWatch Top Stories | <https://www.dowjones.com/terms-of-use/> | no terms found | none | ask permission | Fetch refused for dowjones.com; not read. | primary only until read (EAR-71) |
+| Federal Reserve press releases | <https://www.federalreserve.gov/disclaimer.htm> | public domain | "is in the public domain and may be copied and distributed without permission" | keep | Board asks to be cited as source; third-party material excepted. | keep |
+| BLS latest numbers | <https://www.bls.gov/opub/copyright-information.htm> | public domain | "You are free to use our public domain material without specific permission" | keep | Asks for citation; previously copyrighted photos excepted. | keep |
+| SEC press releases | <https://www.sec.gov/about/privacy-information> | public domain | "is considered public information and may be copied or further distributed" | keep | Page says "public information", not "public domain"; asks for citation, not for logos. | keep |
+| Forwarded newsletters | n/a | no terms found | none | ask permission | Not a website: content is whatever a listener forwards, under the sender's own terms. Scoping to the forwarding listener is EAR-50. | keep (forwarder only, EAR-50) |
 
 ## Method
 

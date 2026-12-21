@@ -8,7 +8,8 @@ aggregator host appears; the header has the date, disclaimer, uses, the "never a
 and the replace/ask-permission rule; the Method section lists fetched and failed pages; the NPR
 rows say the terms were unread and Peter confirms; the ESPN rows cite Section 2A and the Disney
 quote's punctuation; the NBCUniversal rows quote Section 2.1; Forwarded newsletters points to
-EAR-50; every source proposed for EAR-52 has a `keep` row (EAR-51).
+EAR-50; every source proposed for EAR-52 has a `keep` row (EAR-51); every row has one of the
+allowed decisions in its last column (EAR-49).
 """
 
 from __future__ import annotations
@@ -21,14 +22,25 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 TERMS = {"personal use only", "commercial use allowed", "no terms found", "public domain"}
 RECS = {"keep", "replace", "ask permission"}
+DECISIONS = {
+    "keep",
+    "keep (forwarder only, EAR-50)",
+    "primary only",
+    "primary only until read (EAR-71)",
+}
 
 
-def _rows() -> list[list[str]]:
+def _full_rows() -> list[list[str]]:
     rows = []
     for line in (ROOT / "docs" / "source-terms.md").read_text().splitlines():
         if line.startswith("|") and not line.startswith("|---") and "Terms link" not in line:
             rows.append([c.strip() for c in line.strip().strip("|").split("|")])
     return rows
+
+
+def _rows() -> list[list[str]]:
+    """The six research columns, without Peter's Decision (EAR-49)."""
+    return [r[:6] for r in _full_rows()]
 
 
 def test_one_row_per_source_in_file_order() -> None:
@@ -40,8 +52,8 @@ def test_one_row_per_source_in_file_order() -> None:
 def test_values_quotes_and_replacements() -> None:
     config = yaml.safe_load((ROOT / "config/sources.yaml").read_text())
     no_url = {s["name"] for s in config["sources"] if not s.get("url")}
+    assert all(len(r) == 7 for r in _full_rows()), [r[0] for r in _full_rows() if len(r) != 7]
     for r in _rows():
-        assert len(r) == 6, r[0]
         name, link, terms, quote, rec, notes = r
         assert link, name
         if link == "n/a":
@@ -316,3 +328,18 @@ def test_no_candidate_yet_rows_are_exactly_espn_nba_and_npr_science() -> None:
     assert none_yet == {"ESPN NBA", "NPR Science"}
     npr = next(r for r in _rows() if r[0] == "NPR Science")[5]
     assert "NASA is already on the allowlist (EAR-51)" in npr
+
+
+# EAR-49: Peter's decision per source, in the table's last column.
+
+
+def test_every_row_has_an_allowed_decision() -> None:
+    header = next(ln for ln in _text().splitlines() if ln.startswith("| Source |"))
+    assert header.endswith("| Notes | Decision |")
+    for r in _full_rows():
+        name, terms, decision = r[0], r[2], r[-1]
+        assert decision in DECISIONS, name
+        # Only public-domain sources are public; the rest stay with one listener.
+        assert (decision == "keep") == (terms == "public domain"), name
+        assert (decision == "primary only") == (terms == "personal use only"), name
+        assert (decision == "keep (forwarder only, EAR-50)") == (name == "Forwarded newsletters")
