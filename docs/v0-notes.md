@@ -41,21 +41,22 @@ pre-profile ranking.
   11-30 run. Exclusion reasons aren't stored, so they have to be
   recomputed.
 
-### YYYY-MM-DD (episode id N)
+### What changed since 11-30
 
-- Voice:
-- Pacing / length:
-- Story mix:
-- Wording, intros, transitions:
-- Anything wrong or ungrounded:
+The intro and transitions were reworked in EAR-43; code now speaks the
+section labels ("In sports: ...") and the judge scores them (EAR-B33). The
+lead segment was also reworked in EAR-43. For the missing NFL, EAR-38 counts
+independence by publisher and added the New York Post and Pro Football Talk,
+so a game story can pass with a second outlet. EAR-44 set the clustering
+threshold to 0.86.
 
-### YYYY-MM-DD (episode id N)
+### 2026-12-13 (Sun)
 
-- Voice:
-- Pacing / length:
-- Story mix:
-- Wording, intros, transitions:
-- Anything wrong or ungrounded:
+Listened in a podcast app; nothing further to note.
+
+### 2026-12-14 (Mon)
+
+Listened in a podcast app; nothing further to note.
 
 ## Evidence
 
@@ -77,7 +78,13 @@ GROUP BY e.id, e.episode_date, ua
 ORDER BY e.episode_date DESC, first_fetch_et;
 ```
 
-(paste the result here)
+Devices that fetched each episode, from `/admin/metrics`:
+
+| Episode date | Devices |
+|---|---|
+| 2026-12-12 | 1 |
+| 2026-12-13 | 1 |
+| 2026-12-14 | 1 |
 
 ## Turning notes into changes
 
