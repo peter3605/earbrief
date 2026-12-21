@@ -23,7 +23,7 @@ topics:
 ```
 
 Fields: `key`, `name`, `description`, `sources` required; `region` (a lowercase word, today only
-`dc`), `beta` (default false) and `local` (default false) optional. Unknown keys are an error. File
+`dc`), `beta`, `local` and `hidden` (each default false) optional. Unknown keys are an error. File
 order is the order the page shows.
 
 ## Rules (the loader enforces every one; a test runs the loader on the real file)
@@ -33,12 +33,12 @@ order is the order the page shows.
 2. `description` is one line, 1-200 characters. It is used as a profile seed statement, so it says
    what the topic covers in plain words, not marketing.
 3. Every name in `sources` is a source in `config/sources.yaml` that is enabled and not
-   `kind: email` (forwarded newsletters are private to their owner, EAR-50). A source may serve
-   several topics.
+   `kind: email` (forwarded newsletters are private to their owner, EAR-50), nor `primary_only`
+   unless the topic is `hidden` (EAR-70). A source may serve several topics.
 4. **Outlets are counted by publisher** (decision 0001): a source counts as `publisher` if set,
    else its `name`, compared with the same normalisation cluster uses (`outlet_key`). Two feeds of
    one publisher are one outlet.
-5. A topic that is neither `beta` nor `local` has **at least two independent outlets**.
+5. A topic that is not `beta`, `local` or `hidden` has **at least two independent outlets**.
 6. A `beta` topic has **exactly one** outlet, and every one of its sources has `class: primary` and
    `trust_score >= SINGLE_SOURCE_MIN_TRUST` (imported from `eligibility`, 0.85 today; never a copied
    number). A topic with two or more outlets is not `beta`.
@@ -47,6 +47,10 @@ order is the order the page shows.
 8. Region-specific topics carry `region`: at least "DC local news" (`dc_local`) and "DC traffic and
    weather" (`dc_traffic_weather`), both `region: dc`. Region topics are opt-in (onboarding shows
    them under their own heading; EAR-58).
+9. A `hidden` topic (EAR-70) is neither `beta` nor `local`. It has too few outlets every listener
+   may hear, so rules 5 and 6 do not apply. It keeps its place, its key and the sources it waits
+   for, and counts toward rule 1. Sync stores it with `enabled = false`, so no page offers it.
+   The recount is in `docs/source-terms.md`.
 
 Errors name the topic and the rule, like `sources.py`'s.
 

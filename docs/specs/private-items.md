@@ -1,11 +1,15 @@
 # Private items: forwarded newsletters belong to one listener
 
-Story: EAR-50. Decision: `docs/decisions/0004-private-items.md`.
+Story: EAR-50; `primary_only` sources, EAR-70. Decisions: `docs/decisions/0004-private-items.md`,
+`docs/decisions/0025-primary-only-sources.md`.
 
 ## Terms
 - A **private item** is a `raw_items` row with `listener_id` set: only that listener may hear it
   or have it counted. A **shared item** has `listener_id` NULL (every feed item, today and after).
-- An item is **visible to listener L** when it is shared or private to L.
+- A **`primary_only` source** (`sources.primary_only`, EAR-70) is one whose terms allow personal use
+  only, or are unread. Only the primary listener may hear its items.
+- An item is **visible to listener L** when it is shared or private to L, and its source is not
+  `primary_only` or L is the primary. One SQL condition says so: `script.VISIBLE_RAW_ITEM`.
 
 ## Schema (migration 0020)
 - `raw_items.listener_id bigint NULL REFERENCES listeners(id)`. Backfill: every existing row whose

@@ -8,9 +8,10 @@ made before they were recorded says so (``recorded = False``). Raw scores and we
 this module.
 
 Outlets are the story's members this listener can see, by the same rule ranking uses
-(:data:`earbrief.script.VISIBLE_RAW_ITEM`), so another listener's private newsletter never
-appears (EI-4). Both the JSON API and the web player call :func:`segment_why`. Nothing here logs
-a URL or a reason (EI-8).
+(:data:`earbrief.script.VISIBLE_RAW_ITEM`), so another listener's private newsletter, or a
+``primary_only`` source on anyone's page but the primary's (EAR-70), never appears (EI-4).
+Both the JSON API and the web player call :func:`segment_why`. Nothing here logs a URL or a
+reason (EI-8).
 """
 
 from __future__ import annotations

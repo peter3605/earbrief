@@ -71,7 +71,7 @@ KINDS = frozenset({"rss", "api", "email", "sitemap"})
 CLASSES = frozenset({"wire", "outlet", "primary", "reporter", "newsletter"})
 
 _REQUIRED = ("name", "kind", "class", "url", "trust_score", "topics")
-_OPTIONAL = ("enabled", "publisher")
+_OPTIONAL = ("enabled", "publisher", "primary_only")
 
 
 class SourceConfigError(ValueError):
@@ -92,6 +92,9 @@ class SourceSpec:
     # The outlet as a reader would name it, shared by all of its feeds. None
     # means the source's own name (docs/decisions/0001).
     publisher: str | None = None
+    # Its terms allow Peter's own feed only (or are unread): items from it are seen by the
+    # primary listener and nobody else (EAR-70, docs/source-terms.md, decision 0025).
+    primary_only: bool = False
 
 
 # ── Loading ─────────────────────────────────────────────────────────────────
@@ -158,6 +161,12 @@ def _spec(index: int, entry: Any) -> SourceSpec:
     if not isinstance(enabled, bool):
         raise SourceConfigError(f"{where}: enabled must be true or false, got {enabled!r}")
 
+    primary_only = entry.get("primary_only", False)
+    if not isinstance(primary_only, bool):
+        raise SourceConfigError(
+            f"{where}: primary_only must be true or false, got {primary_only!r}"
+        )
+
     publisher = entry.get("publisher")
     if publisher is not None and (not isinstance(publisher, str) or not publisher.strip()):
         raise SourceConfigError(f"{where}: publisher must be a non-empty string")
@@ -171,6 +180,7 @@ def _spec(index: int, entry: Any) -> SourceSpec:
         topics=tuple(topics),
         enabled=enabled,
         publisher=publisher,
+        primary_only=primary_only,
     )
 
 
@@ -310,8 +320,10 @@ class SyncError(ValueError):
 # The WHERE makes an unchanged entry a no-op rather than a rewrite, which is
 # what lets a second sync report — and be asserted to make — zero changes.
 _UPSERT_SOURCE = text("""
-    INSERT INTO sources AS s (name, kind, class, url, trust_score, topics, enabled, publisher)
-    VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled, :publisher)
+    INSERT INTO sources AS s (name, kind, class, url, trust_score, topics, enabled, publisher,
+                              primary_only)
+    VALUES (:name, :kind, :class, :url, :trust_score, :topics, :enabled, :publisher,
+            :primary_only)
     ON CONFLICT (name) DO UPDATE
     SET kind = excluded.kind,
         class = excluded.class,
@@ -319,11 +331,13 @@ _UPSERT_SOURCE = text("""
         trust_score = excluded.trust_score,
         topics = excluded.topics,
         publisher = excluded.publisher,
+        primary_only = excluded.primary_only,
         enabled = excluded.enabled AND s.fail_count < :limit
-    WHERE (s.kind, s.class, s.url, s.trust_score, s.topics, s.publisher, s.enabled)
+    WHERE (s.kind, s.class, s.url, s.trust_score, s.topics, s.publisher, s.primary_only,
+           s.enabled)
           IS DISTINCT FROM
           (excluded.kind, excluded.class, excluded.url, excluded.trust_score, excluded.topics,
-           excluded.publisher, excluded.enabled AND s.fail_count < :limit)
+           excluded.publisher, excluded.primary_only, excluded.enabled AND s.fail_count < :limit)
     RETURNING (xmax = 0) AS inserted
 """)
 
@@ -403,6 +417,7 @@ def sync_sources(
                 "topics": list(spec.topics),
                 "enabled": spec.enabled,
                 "publisher": spec.publisher,
+                "primary_only": spec.primary_only,
                 "limit": FAILURES_BEFORE_DISABLE,
             },
         ).scalar()
