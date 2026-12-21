@@ -17,6 +17,12 @@
 #     The one exception is kind email, which is delivered rather than fetched
 #     (see "Email-in" at the end) and has url: null.
 #
+# primary_only: true marks a source whose terms allow personal use only, or whose terms nobody
+# has read yet (the Decision column of docs/source-terms.md; EAR-70). Its items are seen by the
+# primary listener alone: for anyone else they are not candidates, count toward nothing and are
+# never shown, and the source cannot be a topic's outlet in config/topics.yaml. A test keeps
+# these marks and that column the same. Left out means false: everyone may hear it.
+#
 # Wire gap: AP and Reuters are the §3 wire examples, but neither publishes an
 # official public feed. Reuters retired its RSS in 2020 (the old outbound URL
 # now 404s) and apnews.com answers its feed path with 403; the AP feeds that do
@@ -122,6 +128,7 @@ sources:
     url: https://feeds.npr.org/1001/rss.xml
     trust_score: 0.80
     topics: [world news, US national politics and policy]
+    primary_only: true
 
   - name: BBC News World
     publisher: BBC
@@ -130,6 +137,7 @@ sources:
     url: https://feeds.bbci.co.uk/news/world/rss.xml
     trust_score: 0.80
     topics: [world news]
+    primary_only: true
 
   - name: The Guardian World
     kind: rss
@@ -137,6 +145,7 @@ sources:
     url: https://www.theguardian.com/world/rss
     trust_score: 0.80
     topics: [world news]
+    primary_only: true
 
   - name: PBS NewsHour Politics
     kind: rss
@@ -144,6 +153,7 @@ sources:
     url: https://www.pbs.org/newshour/feeds/rss/politics
     trust_score: 0.80
     topics: [US national politics and policy]
+    primary_only: true
 
   - name: NPR Science
     publisher: NPR
@@ -152,6 +162,7 @@ sources:
     url: https://feeds.npr.org/1007/rss.xml
     trust_score: 0.80
     topics: [science and health]
+    primary_only: true
 
   - name: NASA
     kind: rss
@@ -174,6 +185,7 @@ sources:
     url: https://wtop.com/local/feed/
     trust_score: 0.80
     topics: [Washington DC local news]
+    primary_only: true
 
   - name: WAMU
     kind: rss
@@ -181,6 +193,7 @@ sources:
     url: https://wamu.org/feed/
     trust_score: 0.80
     topics: [Washington DC local news]
+    primary_only: true
 
   # ── US major-league sports ────────────────────────────────────────────────
   - name: ESPN NFL
@@ -190,6 +203,7 @@ sources:
     url: https://www.espn.com/espn/rss/nfl/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN NBA
     publisher: ESPN
@@ -198,6 +212,7 @@ sources:
     url: https://www.espn.com/espn/rss/nba/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN MLB
     publisher: ESPN
@@ -206,6 +221,7 @@ sources:
     url: https://www.espn.com/espn/rss/mlb/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN NHL
     publisher: ESPN
@@ -214,6 +230,7 @@ sources:
     url: https://www.espn.com/espn/rss/nhl/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: New York Post NFL
     publisher: New York Post
@@ -222,6 +239,7 @@ sources:
     url: https://nypost.com/nfl/feed/
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: New York Post NBA
     publisher: New York Post
@@ -230,6 +248,7 @@ sources:
     url: https://nypost.com/nba/feed/
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: New York Post NHL
     publisher: New York Post
@@ -238,6 +257,7 @@ sources:
     url: https://nypost.com/nhl/feed/
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: Pro Football Talk
     publisher: NBC Sports
@@ -246,6 +266,7 @@ sources:
     url: https://profootballtalk.nbcsports.com/feed/
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: Baltimore Ravens
     kind: rss
@@ -253,6 +274,7 @@ sources:
     url: https://www.baltimoreravens.com/rss/news
     trust_score: 0.90
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: Baltimore Orioles (MLB.com)
     kind: rss
@@ -260,6 +282,7 @@ sources:
     url: https://www.mlb.com/orioles/feeds/news/rss.xml
     trust_score: 0.90
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   # ── Soccer, tennis, golf, F1 ──────────────────────────────────────────────
   - name: ESPN Soccer
@@ -269,6 +292,7 @@ sources:
     url: https://www.espn.com/espn/rss/soccer/news
     trust_score: 0.80
     topics: [soccer]
+    primary_only: true
 
   - name: BBC Sport Football
     publisher: BBC
@@ -277,6 +301,7 @@ sources:
     url: https://feeds.bbci.co.uk/sport/football/rss.xml
     trust_score: 0.80
     topics: [soccer]
+    primary_only: true
 
   - name: BBC Sport Tennis
     publisher: BBC
@@ -285,6 +310,7 @@ sources:
     url: https://feeds.bbci.co.uk/sport/tennis/rss.xml
     trust_score: 0.80
     topics: ["tennis, golf, Formula 1"]
+    primary_only: true
 
   - name: BBC Sport Golf
     publisher: BBC
@@ -293,6 +319,7 @@ sources:
     url: https://feeds.bbci.co.uk/sport/golf/rss.xml
     trust_score: 0.80
     topics: ["tennis, golf, Formula 1"]
+    primary_only: true
 
   - name: Formula 1
     kind: rss
@@ -300,6 +327,7 @@ sources:
     url: https://www.formula1.com/content/fom-website/en/latest/all.xml
     trust_score: 0.90
     topics: ["tennis, golf, Formula 1"]
+    primary_only: true
 
   # ── Tech ──────────────────────────────────────────────────────────────────
   - name: Ars Technica
@@ -308,6 +336,7 @@ sources:
     url: https://feeds.arstechnica.com/arstechnica/index
     trust_score: 0.80
     topics: [AI, big tech business, software engineering and cloud infrastructure]
+    primary_only: true
 
   - name: The Verge
     kind: rss
@@ -315,6 +344,7 @@ sources:
     url: https://www.theverge.com/rss/index.xml
     trust_score: 0.80
     topics: [AI, big tech business]
+    primary_only: true
 
   - name: OpenAI News
     kind: rss
@@ -322,6 +352,7 @@ sources:
     url: https://openai.com/news/rss.xml
     trust_score: 0.90
     topics: [AI]
+    primary_only: true
 
   - name: Google AI Blog
     kind: rss
@@ -329,6 +360,7 @@ sources:
     url: https://blog.google/technology/ai/rss/
     trust_score: 0.90
     topics: [AI]
+    primary_only: true
 
   - name: AWS News Blog
     kind: rss
@@ -336,6 +368,7 @@ sources:
     url: https://aws.amazon.com/blogs/aws/feed/
     trust_score: 0.90
     topics: [software engineering and cloud infrastructure]
+    primary_only: true
 
   - name: The GitHub Blog
     kind: rss
@@ -343,6 +376,7 @@ sources:
     url: https://github.blog/feed/
     trust_score: 0.90
     topics: [software engineering and cloud infrastructure]
+    primary_only: true
 
   - name: The Cloudflare Blog
     kind: rss
@@ -350,6 +384,7 @@ sources:
     url: https://blog.cloudflare.com/rss/
     trust_score: 0.90
     topics: [software engineering and cloud infrastructure]
+    primary_only: true
 
   # ── Markets and the economy ───────────────────────────────────────────────
   - name: CNBC Top News
@@ -359,6 +394,7 @@ sources:
     url: https://www.cnbc.com/id/100003114/device/rss/rss.html
     trust_score: 0.80
     topics: ["stock market, earnings and macroeconomics", big tech business]
+    primary_only: true
 
   - name: CNBC Earnings
     publisher: CNBC
@@ -367,6 +403,7 @@ sources:
     url: https://www.cnbc.com/id/10001147/device/rss/rss.html
     trust_score: 0.80
     topics: ["stock market, earnings and macroeconomics"]
+    primary_only: true
 
   - name: MarketWatch Top Stories
     kind: rss
@@ -374,6 +411,7 @@ sources:
     url: https://feeds.content.dowjones.io/public/rss/mw_topstories
     trust_score: 0.80
     topics: ["stock market, earnings and macroeconomics"]
+    primary_only: true
 
   - name: Federal Reserve press releases
     kind: rss

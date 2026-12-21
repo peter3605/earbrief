@@ -22,7 +22,8 @@ source is hard to replace.
 - Public-domain sources stay public: NASA, FDA, Federal Reserve, BLS, SEC.
 - Forwarded newsletters stay private to the listener who forwarded them (EAR-50).
 - Sources whose terms say personal use only feed the primary listener's episode only, never
-  other listeners'. EAR-70 builds the `primary_only` flag and marks them.
+  other listeners'. EAR-70 built the `primary_only` flag in
+  `config/sources.yaml` and marked them; a test keeps the flag and the Decision column the same.
 - Sources whose terms were not read stay primary-only until Peter reads them (EAR-71).
 - Permission is asked only where the recount leaves a sports topic without two public outlets
   (EAR-72). EAR-48's replacement candidates are not pursued: their terms are unchecked too.
@@ -68,6 +69,31 @@ source is hard to replace.
 | BLS latest numbers | <https://www.bls.gov/opub/copyright-information.htm> | public domain | "You are free to use our public domain material without specific permission" | keep | Asks for citation; previously copyrighted photos excepted. | keep |
 | SEC press releases | <https://www.sec.gov/about/privacy-information> | public domain | "is considered public information and may be copied or further distributed" | keep | Page says "public information", not "public domain"; asks for citation, not for logos. | keep |
 | Forwarded newsletters | n/a | no terms found | none | ask permission | Not a website: content is whatever a listener forwards, under the sender's own terms. Scoping to the forwarding listener is EAR-50. | keep (forwarder only, EAR-50) |
+
+## Topic recount (EAR-70, 2026-12-21)
+
+What `config/topics.yaml` offers once a `primary_only` source can no longer be an outlet. Public
+outlets are counted by publisher. Public needs two; beta is one primary source at trust 0.85 or
+more, and is not offered at onboarding; hidden is offered to nobody. EAR-71 reads the unread
+terms, and each source it clears can bring a topic back.
+
+| Topic | Public outlets | Status |
+|---|---|---|
+| World news | none | hidden |
+| US politics and policy | none | hidden |
+| Business and markets | Federal Reserve press releases, BLS latest numbers, SEC press releases | public |
+| Technology | none | hidden |
+| Artificial intelligence | none | hidden |
+| Software and cloud | none | hidden |
+| Science | NASA | beta |
+| Health and medicine | FDA press releases | beta |
+| NFL | none | hidden |
+| NBA | none | hidden |
+| MLB | none | hidden |
+| NHL | none | hidden |
+| Soccer | none | hidden |
+| DC local news | none | hidden |
+| DC traffic and weather | none (live local data, no outlets) | public |
 
 ## Method
 

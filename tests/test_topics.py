@@ -31,7 +31,9 @@ from sqlalchemy import Connection, text
 
 from earbrief import sources as sources_module
 from earbrief import topics as topics_module
+from earbrief.accounts import offered_topics
 from earbrief.eligibility import SINGLE_SOURCE_MIN_TRUST
+from earbrief.onboarding import onboarding_topics
 from earbrief.sources import SourceSpec, load_sources, main, sync_sources
 from earbrief.topics import (
     TopicsError,
@@ -57,6 +59,8 @@ def test_the_real_catalog_loads_and_meets_every_rule() -> None:
     for topic in topics:
         if topic.local:
             assert topic.sources == ()
+        elif topic.hidden:  # EAR-70: hidden only while it has too few public outlets
+            assert len(outlets(topic, sources)) < 2, topic.key
         elif topic.beta:
             assert len(outlets(topic, sources)) == 1
             for name in topic.sources:
@@ -66,6 +70,7 @@ def test_the_real_catalog_loads_and_meets_every_rule() -> None:
             assert len(outlets(topic, sources)) >= 2, topic.key
         for name in topic.sources:
             assert by_name[name].enabled and by_name[name].kind != "email"
+            assert topic.hidden or not by_name[name].primary_only, topic.key
 
 
 def test_the_dc_topics_carry_region_dc() -> None:
@@ -114,6 +119,15 @@ def make_sources() -> list[SourceSpec]:
         ),
         SourceSpec(
             "Off", "rss", "outlet", "https://off.example/f", Decimal("0.80"), ("x",), enabled=False
+        ),
+        SourceSpec(
+            "Personal",
+            "rss",
+            "primary",
+            "https://me.example/f",
+            Decimal("0.90"),
+            ("x",),
+            primary_only=True,
         ),
         SourceSpec("Inbox", "email", "newsletter", None, Decimal("0.70"), ("x",)),
     ]
@@ -170,6 +184,12 @@ def test_a_valid_small_catalog_parses() -> None:
         (lambda t: t[0].update(description="x" * 201), "rule 2"),
         (lambda t: t[0].update(sources=["Outlet 0", "Off"]), "disabled"),
         (lambda t: t[0].update(sources=["Outlet 0", "Inbox"]), "newsletter"),
+        (lambda t: t[0].update(sources=["Outlet 0", "Outlet 1", "Personal"]), "primary_only"),
+        (lambda t: t[0].update(beta=True, sources=["Personal"]), "primary_only"),
+        (lambda t: t[0].update(hidden=True, sources=["Inbox"]), "newsletter"),
+        (lambda t: t[0].update(hidden=True, beta=True, sources=["Primary A"]), "rule 9"),
+        (lambda t: t[0].update(hidden=True, local=True, sources=[], region="dc"), "rule 9"),
+        (lambda t: t[0].update(hidden="yes"), "hidden must be true or false"),
         (lambda t: t[0].update(sources=["Outlet 0", "Nope"]), "not in the allowlist"),
         (lambda t: t[0].pop("sources"), "missing sources"),
         (lambda t: t[0].update(region="Washington DC"), "region"),
@@ -204,6 +224,27 @@ def test_beta_and_local_topics_that_follow_the_rules_parse() -> None:
     topics = parse_topics(data, SOURCES)
 
     assert topics[0].beta and topics[1].local
+
+
+def test_a_hidden_topic_keeps_its_primary_only_sources_and_is_stored_disabled(
+    conn: Connection,
+) -> None:
+    """EAR-70: nobody is offered it, its key and links stay, and unhiding switches it back on."""
+    sources = ["Outlet 0", "Personal"]
+    hidden = parse_topics(broken(lambda t: t[0].update(hidden=True, sources=sources)), SOURCES)
+    seed(conn)
+    sync_topics(conn, parse_topics(catalog(), SOURCES))
+
+    sync_topics(conn, hidden)
+
+    assert outlets(hidden[0], SOURCES) == {"outlet 0"}
+    assert {r["key"]: r["enabled"] for r in stored_topics(conn)}["topic_0"] is False
+    assert links(conn, "topic_0") == sources
+    assert "topic_0" not in [key for key, _ in offered_topics(conn)]
+    assert "topic_0" not in [t.key for t in onboarding_topics(conn)]
+    assert sync_topics(conn, hidden).changed == 0
+    sync_topics(conn, parse_topics(catalog(), SOURCES))
+    assert {r["key"]: r["enabled"] for r in stored_topics(conn)}["topic_0"] is True
 
 
 @pytest.mark.parametrize("count", [14, 26])
@@ -541,7 +582,7 @@ def test_the_stored_catalog_matches_the_real_file(conn: Connection) -> None:
             topic.beta,
             topic.local,
         )
-        assert row["position"] == position and row["enabled"] is True
+        assert row["position"] == position and row["enabled"] is not topic.hidden
         assert sorted(links(conn, topic.key)) == sorted(topic.sources)
 
 

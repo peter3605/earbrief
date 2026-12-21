@@ -282,6 +282,15 @@ corroborate ESPN. Every multi-feed publisher in the file sets it (decision
 `uv run pytest tests/test_cluster.py tests/test_sources.py -k publisher` covers it.
 `uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
 
+`primary_only: true` marks a source whose terms allow personal use only, or have not been
+read (the Decision column of `docs/source-terms.md`). Only the primary listener hears it. For
+everyone else its items are never candidates, count toward no story's sources, trust, recency
+or vector, and never appear in show notes or the sources view, exactly as with another
+listener's forwarded newsletters. Unset means false: everyone may hear the source. After
+changing a mark, run `sources sync`; otherwise it takes effect at the next morning run
+(decision `docs/decisions/0025-primary-only-sources.md`).
+`uv run pytest tests/test_primary_only.py` covers it.
+
 ```sh
 uv run python -m earbrief.sources check
 ```
@@ -304,14 +313,17 @@ max_age` covers the option.)
 `config/topics.yaml` lists the 15-25 topics a listener can choose from (onboarding
 and the account pages build on it): `key` (snake_case, stable), `name`, a one-line
 `description` (later the seed statement for the profile), the `sources` that cover
-it, and optional `region`, `beta` and `local`. A topic points at sources by name;
+it, and optional `region`, `beta`, `local` and `hidden`. A topic points at sources by name;
 sources do not point at topics. `earbrief.topics` enforces the rules when the file
 is loaded, so a bad file is refused at sync as well as in CI: 15-25 topics with
-unique keys and names; every source enabled and not `kind: email`; **at least two
+unique keys and names; every source enabled, not `kind: email` and not
+`primary_only`; **at least two
 independent outlets, counted by publisher** (two feeds of one publisher are one);
 a `beta` topic has exactly one outlet whose sources are all `primary` at or above
 `SINGLE_SOURCE_MIN_TRUST`; a `local` topic (DC traffic and weather, from
-`local.py`) has no sources and a region; `dc_local` and `dc_traffic_weather`
+`local.py`) has no sources and a region; a `hidden` topic has too few outlets
+everyone may hear, so it is offered to nobody and may list the `primary_only`
+sources it waits for (recount in `docs/source-terms.md`); `dc_local` and `dc_traffic_weather`
 carry `region: dc`. Topics left out for lack of a second outlet are listed in the
 file's header (decision `docs/decisions/0005-topic-catalog.md`, spec
 `docs/specs/topic-catalog.md`).

@@ -3,7 +3,9 @@
 A listener picks topics from this catalog (onboarding, EAR-58; account pages, EAR-60). The
 credibility model decides what each topic is worth offering: a topic needs at least two
 independent outlets, counted by publisher (docs/decisions/0001), or it is ``beta`` with one
-primary source that can carry a story alone (design section 3 rule 3, section 18.4). The loader
+primary source that can carry a story alone (design section 3 rule 3, section 18.4). Neither a
+forwarded newsletter nor a ``primary_only`` source (EAR-70) can be one of them, and a topic left
+with too few is marked ``hidden``: it stays in the file but is offered to nobody. The loader
 enforces that, so a bad file is refused at sync and not only in CI.
 
 The catalog does not feed the episode yet: nothing here filters or ranks stories. Contract:
@@ -41,7 +43,7 @@ LOCAL_TOPIC = "dc_traffic_weather"
 DC_KEYS = frozenset({"dc_local", LOCAL_TOPIC})
 
 _REQUIRED = ("key", "name", "description", "sources")
-_OPTIONAL = ("region", "beta", "local")
+_OPTIONAL = ("region", "beta", "local", "hidden")
 
 
 class TopicsError(ValueError):
@@ -57,15 +59,18 @@ class Topic:
     region: str | None = None
     beta: bool = False
     local: bool = False
+    #: Too few public outlets to offer (EAR-70): kept in the file, stored as not enabled.
+    hidden: bool = False
 
 
 def outlets(topic: Topic, sources: Sequence[SourceSpec]) -> set[str]:
-    """The distinct publishers behind a topic's sources (decision 0001)."""
+    """The distinct publishers behind a topic's sources (decision 0001), as every listener sees
+    them: a ``primary_only`` source is nobody's outlet (EAR-70)."""
     by_name = {spec.name: spec for spec in sources}
     return {
         outlet_key(by_name[name].publisher or by_name[name].name)
         for name in topic.sources
-        if name in by_name
+        if name in by_name and not by_name[name].primary_only
     }
 
 
@@ -114,6 +119,7 @@ def _topic(index: int, entry: Any, by_name: dict[str, SourceSpec]) -> Topic:
         raise TopicsError(f"{where}: region must be a lowercase word, got {region!r}")
     beta = _flag(where, entry, "beta")
     local = _flag(where, entry, "local")
+    hidden = _flag(where, entry, "hidden")
 
     for source in names:
         spec = by_name.get(source)
@@ -123,10 +129,16 @@ def _topic(index: int, entry: Any, by_name: dict[str, SourceSpec]) -> Topic:
             raise TopicsError(f"{where}: rule 3: source {source!r} is disabled")
         if spec.kind == "email":
             raise TopicsError(f"{where}: rule 3: source {source!r} is a forwarded newsletter")
+        # A hidden topic is offered to nobody, so it may keep the sources it waits for.
+        if spec.primary_only and not hidden:
+            raise TopicsError(f"{where}: rule 3: source {source!r} is primary_only")
 
-    topic = Topic(key, name.strip(), description.strip(), tuple(names), region, beta, local)
+    topic = Topic(key, name.strip(), description.strip(), tuple(names), region, beta, local, hidden)
     count = len(outlets(topic, list(by_name.values())))
-    if local:
+    if hidden:
+        if beta or local:
+            raise TopicsError(f"{where}: rule 9: a hidden topic is neither beta nor local")
+    elif local:
         if beta:
             raise TopicsError(f"{where}: rule 7: a local topic is not beta")
         if names:
@@ -201,15 +213,15 @@ def load_best_effort(
 # The WHERE makes an unchanged topic a no-op, so a second sync reports zero changes.
 _UPSERT = text("""
     INSERT INTO topics AS t (key, name, description, region, beta, local, position, enabled)
-    VALUES (:key, :name, :description, :region, :beta, :local, :position, true)
+    VALUES (:key, :name, :description, :region, :beta, :local, :position, :enabled)
     ON CONFLICT (key) DO UPDATE
     SET name = excluded.name, description = excluded.description, region = excluded.region,
         beta = excluded.beta, local = excluded.local, position = excluded.position,
-        enabled = true
+        enabled = excluded.enabled
     WHERE (t.name, t.description, t.region, t.beta, t.local, t.position, t.enabled)
           IS DISTINCT FROM
           (excluded.name, excluded.description, excluded.region, excluded.beta,
-           excluded.local, excluded.position, true)
+           excluded.local, excluded.position, excluded.enabled)
     RETURNING key
 """)
 
@@ -279,6 +291,7 @@ def sync_topics(conn: Connection, topics: Sequence[Topic]) -> SyncResult:
                 "beta": topic.beta,
                 "local": topic.local,
                 "position": position,
+                "enabled": not topic.hidden,
             },
         ).scalar()
         changed += row is not None

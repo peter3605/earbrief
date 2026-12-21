@@ -2,6 +2,9 @@
 # A topic names the sources in config/sources.yaml that cover it. The loader
 # (earbrief.topics) enforces the rules: at least two independent outlets (by publisher) unless
 # `beta` (exactly one outlet, primary, trust >= SINGLE_SOURCE_MIN_TRUST) or `local` (no sources).
+# `hidden` (EAR-70) keeps a topic here but offers it to nobody: too few of its sources are outlets
+# every listener may hear. A topic that is not hidden cannot name a `primary_only` source; a hidden
+# one lists the sources it is waiting for. The recount is in docs/source-terms.md.
 # File order is the order the page shows. Synced by `python -m earbrief.sources sync`.
 #
 # Left out for now (no second outlet whose terms row is `keep`, 2026-12-02): tennis (BBC
@@ -11,20 +14,20 @@ topics:
   - key: world
     name: World news
     description: "The biggest world news overnight, with a short explanation of why it matters."
+    hidden: true
     sources: [NPR News, BBC News World, The Guardian World]
 
   - key: us_politics
     name: US politics and policy
     description: "US national politics and policy, the decisions made and what they change."
+    hidden: true
     sources: [NPR News, PBS NewsHour Politics]
 
   - key: business_markets
     name: Business and markets
     description: "How the stock market moved, major earnings, the Federal Reserve, inflation and jobs."
     sources:
-      - CNBC Top News
-      - CNBC Earnings
-      - MarketWatch Top Stories
+      # Not outlets while primary_only: CNBC Top News, CNBC Earnings, MarketWatch Top Stories.
       - Federal Reserve press releases
       - BLS latest numbers
       - SEC press releases
@@ -32,22 +35,26 @@ topics:
   - key: tech
     name: Technology
     description: "Big tech business, products and regulation at the largest technology companies."
+    hidden: true
     sources: [Ars Technica, The Verge]
 
   - key: ai
     name: Artificial intelligence
     description: "AI models and products that actually shipped, and what they can really do."
+    hidden: true
     sources: [OpenAI News, Google AI Blog, Ars Technica, The Verge]
 
   - key: cloud_software
     name: Software and cloud
     description: "Software engineering, cloud infrastructure and open-source news for developers."
+    hidden: true
     sources: [AWS News Blog, The GitHub Blog, The Cloudflare Blog, Ars Technica]
 
   - key: science
     name: Science
     description: "Science and research findings explained plainly, and what is established."
-    sources: [NPR Science, NASA]
+    beta: true  # NPR Science is primary_only, which leaves NASA alone
+    sources: [NASA]
 
   - key: health
     name: Health and medicine
@@ -58,32 +65,38 @@ topics:
   - key: nfl
     name: NFL
     description: "The NFL: games, trades, injuries and the league's business."
+    hidden: true
     sources: [ESPN NFL, Pro Football Talk, New York Post NFL, Baltimore Ravens]
 
   - key: nba
     name: NBA
     description: "The NBA: results, trades, injuries and the league's business."
+    hidden: true
     sources: [ESPN NBA, New York Post NBA]
 
   - key: mlb
     name: MLB
     description: "Major League Baseball: results, trades, injuries and standings."
+    hidden: true
     sources: [ESPN MLB, Baltimore Orioles (MLB.com)]
 
   - key: nhl
     name: NHL
     description: "The NHL: results, trades, injuries and standings."
+    hidden: true
     sources: [ESPN NHL, New York Post NHL]
 
   - key: soccer
     name: Soccer
     description: "Soccer results from the major leagues and competitions, with brief analysis."
+    hidden: true
     sources: [ESPN Soccer, BBC Sport Football]
 
   - key: dc_local
     name: DC local news
     description: "Washington DC area news: local government, transit and daily life in the region."
     region: dc
+    hidden: true
     sources: [WTOP Local, WAMU]
 
   - key: dc_traffic_weather
