@@ -282,13 +282,13 @@ corroborate ESPN. Every multi-feed publisher in the file sets it (decision
 `uv run pytest tests/test_cluster.py tests/test_sources.py -k publisher` covers it.
 `uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
 
-`primary_only: true` marks a source whose terms allow personal use only, or have not been
-read (the Decision column of `docs/source-terms.md`). Only the primary listener hears it. For
-everyone else its items are never candidates, count toward no story's sources, trust, recency
-or vector, and never appear in show notes or the sources view, exactly as with another
-listener's forwarded newsletters. Unset means false: everyone may hear the source. After
-changing a mark, run `sources sync`; otherwise it takes effect at the next morning run
-(decision `docs/decisions/0025-primary-only-sources.md`).
+`primary_only: true` marks a source kept to the primary listener because its terms allow
+personal use only (the Decision column of `docs/source-terms.md`). Only the primary listener
+hears it. For everyone else its items are never candidates, count toward no story's sources,
+trust, recency or vector, and never appear in show notes or the sources view, exactly as
+with another listener's forwarded newsletters. Unset means false: everyone may hear the
+source. After changing a mark, run `sources sync`; otherwise it takes effect at the next
+morning run (decision `docs/decisions/0025-primary-only-sources.md`).
 `uv run pytest tests/test_primary_only.py` covers it.
 
 ```sh

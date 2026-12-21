@@ -30,7 +30,7 @@ DECISIONS = {
     "keep",
     "keep (forwarder only, EAR-50)",
     "primary only",
-    "primary only until read (EAR-71)",
+    "keep (Peter, EAR-71, 2026-12-21)",
 }
 
 
@@ -344,10 +344,13 @@ def test_every_row_has_an_allowed_decision() -> None:
     for r in _full_rows():
         name, terms, decision = r[0], r[2], r[-1]
         assert decision in DECISIONS, name
-        # Only public-domain sources are public; the rest stay with one listener.
+        # Public: public-domain sources, and the 20 with unread terms that Peter decided on.
         assert (decision == "keep") == (terms == "public domain"), name
         assert (decision == "primary only") == (terms == "personal use only"), name
         assert (decision == "keep (forwarder only, EAR-50)") == (name == "Forwarded newsletters")
+        assert (decision == "keep (Peter, EAR-71, 2026-12-21)") == (
+            terms == "no terms found" and name != "Forwarded newsletters"
+        ), name
 
 
 # EAR-70: the decision is what the code runs on.
@@ -356,7 +359,7 @@ def test_every_row_has_an_allowed_decision() -> None:
 def test_primary_only_marks_match_the_decision_column() -> None:
     decided = {r[0] for r in _full_rows() if r[-1].startswith("primary only")}
     marked = {spec.name for spec in load_sources() if spec.primary_only}
-    assert marked and marked == decided
+    assert marked == decided and len(marked) == 12
 
 
 def test_the_topic_recount_matches_the_catalog() -> None:
