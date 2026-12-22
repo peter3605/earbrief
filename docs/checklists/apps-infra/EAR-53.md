@@ -7,16 +7,16 @@ on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, `LISTEN
 **Until it is applied:** nothing changes. `/signin` says sign-in is not open yet, and the sign-in
 routes are 404.
 
-Prep written by the loop in the seventh run (EAR-53p). The story stays Peter's. Nothing here has
-been run. The pattern is concertFinder's, in `~/Repos/apps-infra/ses.tf`.
+Prep written by the loop in the seventh run (EAR-53p), corrected 2026-12-22: the Terraform now
+passes fmt, validate and tflint, and step 4 sends real messages. Peter applies it. The pattern is concertFinder's, in `~/Repos/apps-infra/ses.tf`.
 
 ## Order
 
-1. Check production access (below). It is per account and region, not per domain; if the apps
-   account already has it (the global notes say it does), skip the request.
+1. Production access: done. Peter confirmed on 2026-12-22 that the apps account has it and that the
+   suppression list covers BOUNCE and COMPLAINT, so skip the request.
 2. Apply the Terraform below. It creates the identity, the SMTP user and both SSM parameters.
 3. Add the DNS records in Cloudflare and wait for SES to show the domain verified.
-4. Send yourself one test message from the box (below).
+4. Deploy so the box gets the credentials, then send two test messages from it (below).
 5. Only on launch day (`docs/checklists/launch.md`): add the three settings to
    `box/docker-compose.box.yml` and deploy. That is the moment sign-in turns on.
 
@@ -67,10 +67,10 @@ resource "aws_ses_identity_notification_topic" "earbrief" {
   include_original_headers = false
 }
 
-resource "aws_ses_identity_feedback_forwarding_enabled" "earbrief" {
-  identity                    = aws_ses_domain_identity.earbrief.domain
-  enabled                     = false
-  depends_on                  = [aws_ses_identity_notification_topic.earbrief]
+resource "aws_sesv2_email_identity_feedback_attributes" "earbrief" {
+  email_identity           = aws_ses_domain_identity.earbrief.domain
+  email_forwarding_enabled = false
+  depends_on               = [aws_ses_identity_notification_topic.earbrief]
 }
 
 resource "aws_iam_user" "earbrief_ses_smtp" {
@@ -120,14 +120,14 @@ output "earbrief_ses_dns_records" {
   description = "Cloudflare records for earbrief.peterho.dev mail. All DNS only."
   value = concat(
     [for t in aws_ses_domain_dkim.earbrief.dkim_tokens : {
-      type = "CNAME", name = "${t}._domainkey.${local.earbrief_mail_domain}",
+      type  = "CNAME", name = "${t}._domainkey.${local.earbrief_mail_domain}",
       value = "${t}.dkim.amazonses.com"
     }],
     [
       { type = "MX", name = "mail.${local.earbrief_mail_domain}",
-        value = "feedback-smtp.us-east-1.amazonses.com (priority 10)" },
+      value = "feedback-smtp.us-east-1.amazonses.com (priority 10)" },
       { type = "TXT", name = "mail.${local.earbrief_mail_domain}",
-        value = "v=spf1 include:amazonses.com ~all" },
+      value = "v=spf1 include:amazonses.com ~all" },
     ],
   )
 }
@@ -137,7 +137,7 @@ The box role already reads `/earbrief/*`, so the next deploy renders both parame
 they do nothing until the three non-secret settings in step 5 are set.
 
 ```sh
-cd ~/Repos/apps-infra && AWS_PROFILE=apps-admin terraform plan    # expect ~13 to add, 0 to change
+cd ~/Repos/apps-infra && AWS_PROFILE=apps-admin terraform plan    # expect 11 to add, 0 to change, 0 to destroy
 AWS_PROFILE=apps-admin terraform apply
 AWS_PROFILE=apps-admin terraform output earbrief_ses_dns_records
 ```
@@ -157,21 +157,45 @@ Leave the existing A record for `earbrief.peterho.dev` as it is. Then wait until
 `AWS_PROFILE=apps-view aws sesv2 get-email-identity --email-identity earbrief.peterho.dev --query '{v:VerifiedForSendingStatus,dkim:DkimAttributes.Status,mf:MailFromAttributes.MailFromDomainStatus}'`
 shows `true`, `SUCCESS`, `SUCCESS`.
 
-## 4. A test message
+## 4. Test messages
 
-Through SSM to the box, as the `earbrief` user, with credentials from the rendered `.env` (they never
-leave the box):
+The SMTP credentials reach `/opt/earbrief/.env` only on a deploy. Start one (it redeploys `main` to
+production) and wait for it to finish:
 
 ```sh
-cd /opt/earbrief && docker compose -f docker-compose.box.yml run --rm \
-  -e SMTP_HOST=email-smtp.us-east-1.amazonaws.com -e SMTP_PORT=587 \
-  -e MAIL_FROM=signin@earbrief.peterho.dev \
-  web python -c "from earbrief.mailer import from_env; m = from_env(); print(type(m).__name__)"
+gh workflow run image.yml --repo peter3605/earbrief --ref main
 ```
 
-That proves the settings parse (`SmtpMailer`). The simplest real send is a sign-in link to your own
-address on launch day, after step 5. While the account is in the sandbox, only verified addresses
-receive.
+Then open a shell on the box, from `~/Repos/apps-infra`:
+
+```sh
+AWS_PROFILE=apps-admin aws ssm start-session --region us-east-1 \
+  --target "$(AWS_PROFILE=apps-admin terraform output -raw box_instance_id)"
+```
+
+On the box, define this once. The settings are passed to this one container only, so sign-in stays
+off, and the credentials never leave the box:
+
+```sh
+send_test() {
+  sudo -u earbrief docker compose -f /opt/earbrief/docker-compose.box.yml --profile jobs run --rm \
+    -e SMTP_HOST=email-smtp.us-east-1.amazonaws.com -e SMTP_PORT=587 \
+    -e MAIL_FROM=signin@earbrief.peterho.dev -e TEST_TO="$1" \
+    check python -c 'import os; from earbrief.mailer import from_env; from_env().send(os.environ["TEST_TO"], "earbrief test", "A test message from earbrief."); print("sent")'
+}
+```
+
+- [ ] `send_test <address>` prints `sent`, and the message arrives. Use an address that is **not** a
+      verified identity in SES (your own Gmail address is one), or it proves nothing about being out
+      of the sandbox. In the message's original headers, check `dkim=pass` for
+      `earbrief.peterho.dev` and `spf=pass`.
+- [ ] `send_test bounce@simulator.amazonses.com` prints `sent`, and a bounce notification reaches
+      the alerts address within a few minutes. This is Amazon's test address and does not count
+      against the bounce rate. If nothing arrives, SES cannot publish to `shared-alerts`; the topic
+      has no explicit policy for it in apps-infra.
+
+`AttributeError: 'NoneType'` means the credentials are not in `.env` yet: check that the deploy
+finished. `MailError` names the SMTP failure.
 
 ## 5. Settings in `box/docker-compose.box.yml` (launch day only)
 
