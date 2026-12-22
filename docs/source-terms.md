@@ -35,6 +35,9 @@ source is hard to replace.
   read, so each is `primary_only` until Peter decides. To make one public, delete its mark in
   `config/sources.yaml`, set its Decision here, and drop `hidden` and the other `primary_only`
   names from its topic in `config/topics.yaml`.
+- EAR-72 (2026-12-21): Peter sent permission requests to The Guardian (NFL, NBA, Football and World
+  feeds) and Daily Faceoff (NHL); no answer yet. The sports feeds stay `primary_only` and their
+  topics hidden until one arrives. The requests are in `docs/checklists/ear-72-permission.md`.
 
 | Source | Terms link | Feed terms | Quote | Recommendation | Notes | Decision |
 |---|---|---|---|---|---|---|
