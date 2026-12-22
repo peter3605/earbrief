@@ -30,6 +30,11 @@ source is hard to replace.
 - Permission is asked only where the recount leaves a sports topic without two public outlets
   (EAR-72). EAR-48's replacement candidates are not pursued: their terms are unchecked too.
 - Nothing is dropped, so `config/sources.yaml` does not change in this story.
+- EAR-73 (2026-12-21) added a second outlet for each of the six topics left hidden: Politico,
+  The 51st, The Guardian NFL, NBA and Football, and Daily Faceoff (NHL). None of their terms could be
+  read, so each is `primary_only` until Peter decides. To make one public, delete its mark in
+  `config/sources.yaml`, set its Decision here, and drop `hidden` and the other `primary_only`
+  names from its topic in `config/topics.yaml`.
 
 | Source | Terms link | Feed terms | Quote | Recommendation | Notes | Decision |
 |---|---|---|---|---|---|---|
@@ -37,11 +42,13 @@ source is hard to replace.
 | BBC News World | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | Fetch refused for bbc.co.uk; not read. Feeds were historically for personal use (not verified). | keep (Peter, EAR-71, 2026-12-21) |
 | The Guardian World | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | Fetch refused for theguardian.com; not read. | keep (Peter, EAR-71, 2026-12-21) |
 | PBS NewsHour Politics | <https://www.pbs.org/about/about-pbs/terms-of-use/> | personal use only | "use or exploit any Information for commercial purposes" | replace | Terms prohibit this (Section 1); podcasts are personal, noncommercial only (Section 7). RSS not mentioned. Replace with: The Hill (thehill.com/feed), Politico (rss.politico.com/politics-news.xml). | primary only |
+| Politico | <https://www.politico.com/terms-of-service> | no terms found | none | ask permission | Fetch refused for politico.com; not read. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
 | NPR Science | <https://www.npr.org/about-npr/179876898/terms-of-use> | no terms found | none | replace | npr.org's terms went unread (timed out on five attempts); the replace rests on the story's note on NPR's personal, noncommercial RSS terms, to be confirmed by Peter in EAR-49. Replace with: no candidate yet. NASA is already on the allowlist (EAR-51). | keep (Peter, EAR-71, 2026-12-21) |
 | NASA | <https://www.nasa.gov/nasa-brand-center/images-and-media/> | public domain | "generally are not subject to copyright in the United States." | keep | NASA asks to be acknowledged; its logos and third-party images are excepted. | keep |
 | FDA press releases | <https://www.fda.gov/about-fda/about-website/website-policies> | public domain | "They are in the public domain and may be republished, reprinted" | keep | Page also says credit is appreciated, not required; "unless otherwise noted". | keep |
 | WTOP Local | <https://wtop.com/terms-of-use/> | personal use only | "download, print or view individual pages at the Site for private, noncommercial use" | ask permission | No RSS terms; the page also bars reselling and systematic compiling without written permission. | primary only |
 | WAMU | <https://wamu.org/terms-of-use/> | no terms found | none | ask permission | Page returned 403; not read. NPR member station per story notes; its terms may follow NPR's. | keep (Peter, EAR-71, 2026-12-21) |
+| The 51st | <https://51st.news/about/> | no terms found | none | ask permission | No terms page found (/terms/ is 404; the home and About pages name none), so terms not read. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
 | ESPN NFL | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | Disney terms (ESPN's owner); Quote is from Section 2A (Consumer License). Replace with: Pro Football Network (profootballnetwork.com/feed), Bleacher Report NFL (bleacherreport.com/articles/feed?tag_id=19); Pro Football Talk is already on the allowlist. | primary only |
 | ESPN NBA | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: no candidate yet. New York Post NBA is already on the allowlist. | primary only |
 | ESPN MLB | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sportsnet MLB (sportsnet.ca/baseball/feed); the Orioles feed is already on the allowlist. | primary only |
@@ -49,11 +56,15 @@ source is hard to replace.
 | New York Post NFL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | Fetch refused for nypost.com; not read. | keep (Peter, EAR-71, 2026-12-21) |
 | New York Post NBA | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. | keep (Peter, EAR-71, 2026-12-21) |
 | New York Post NHL | <https://nypost.com/terms-of-use/> | no terms found | none | ask permission | As New York Post NFL. | keep (Peter, EAR-71, 2026-12-21) |
+| The Guardian NFL | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | As The Guardian World: fetch refused, not read. Staff reporting plus credited agency copy. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
+| The Guardian NBA | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | As The Guardian World: fetch refused, not read. Staff reporting plus credited agency copy. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
+| Daily Faceoff | <https://www.dailyfaceoff.com/> | no terms found | none | ask permission | No terms page found (/terms-of-use is 404; the home page links none), so terms not read. NHL news, some fantasy and betting pieces. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
 | Pro Football Talk | <https://www.nbcuniversal.com/terms> | personal use only | "for your personal use, and only in accordance with these TOS." | ask permission | NBCUniversal general terms, Section 2.1 (licence to use the NBCUniversal Services, i.e. site content); no RSS mention. | primary only |
 | Baltimore Ravens | <https://www.nfl.com/legal/terms> | personal use only | "solely for your own individual non-commercial and informational purposes only" | ask permission | NFL terms (Section 1.3); the Ravens site's own terms returned 404, so whether they apply is unverified. | primary only |
 | Baltimore Orioles (MLB.com) | <https://www.mlb.com/official-information/terms-of-use> | no terms found | none | ask permission | Page returned 406; not read. | keep (Peter, EAR-71, 2026-12-21) |
 | ESPN Soccer | <https://disneytermsofuse.com/english/> | personal use only | "for your personal, noncommercial use only," | replace | As ESPN NFL (Section 2A). Replace with: Sky Sports football (skysports.com/rss/12040), Football365 (football365.com/feed). | primary only |
 | BBC Sport Football | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | keep (Peter, EAR-71, 2026-12-21) |
+| The Guardian Football | <https://www.theguardian.com/help/feeds> | no terms found | none | ask permission | As The Guardian World: fetch refused, not read. Staff reporting plus credited agency copy. Trust 0.80 proposed. | primary only until Peter decides (EAR-73) |
 | BBC Sport Tennis | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | keep (Peter, EAR-71, 2026-12-21) |
 | BBC Sport Golf | <https://www.bbc.co.uk/usingthebbc/terms/can-i-share-bbc-content/> | no terms found | none | ask permission | As BBC News World: fetch refused. | keep (Peter, EAR-71, 2026-12-21) |
 | Formula 1 | <https://account.formula1.com/#/en/terms> | no terms found | none | ask permission | Fetched page held only navigation, no terms text. | keep (Peter, EAR-71, 2026-12-21) |
@@ -72,12 +83,13 @@ source is hard to replace.
 | SEC press releases | <https://www.sec.gov/about/privacy-information> | public domain | "is considered public information and may be copied or further distributed" | keep | Page says "public information", not "public domain"; asks for citation, not for logos. | keep |
 | Forwarded newsletters | n/a | no terms found | none | ask permission | Not a website: content is whatever a listener forwards, under the sender's own terms. Scoping to the forwarding listener is EAR-50. | keep (forwarder only, EAR-50) |
 
-## Topic recount (EAR-70, rerun for EAR-71, 2026-12-21)
+## Topic recount (EAR-70, rerun for EAR-71 and EAR-73, 2026-12-21)
 
 What `config/topics.yaml` offers once a `primary_only` source can no longer be an outlet. Public
 outlets are counted by publisher. Public needs two; beta is one primary source at trust 0.85 or
 more, and is not offered at onboarding; hidden is offered to nobody. The 20 sources EAR-71 made
-public are counted.
+public are counted. The six EAR-73 added are not, being `primary_only`, so no status changed; if
+Peter makes one public, its topic has two public outlets.
 
 | Topic | Public outlets | Status |
 |---|---|---|
@@ -108,8 +120,9 @@ One fetch per page, plus retries where noted.
 - Fetched, no usable feed terms: OpenAI, Google, GitHub, Cloudflare,
   Formula 1 (navigation only).
 - Could not fetch: NPR (timed out on five attempts), WAMU (403), MLB (406), Ravens (404), BBC,
-  Guardian, New York Post, Condé Nast, Vox, Dow Jones (tool refused the host). These rows say
-  `no terms found`, which means not read; do not take it as "no terms".
+  Guardian, New York Post, Condé Nast, Vox, Dow Jones (tool refused the host); for EAR-73 on
+  2026-12-21, Politico (tool refused the host), The 51st and Daily Faceoff (no terms page). These
+  rows say `no terms found`, which means not read; do not take it as "no terms".
 - Uncertain: whether NFL terms cover the Ravens site; whether NBCUniversal's general terms govern
   CNBC and PFT feeds; every replacement candidate.
 - NASA and FDA rows were added 2026-12-02 (EAR-51), each fetched once and quoted.

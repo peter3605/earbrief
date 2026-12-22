@@ -270,7 +270,8 @@ feeds and Pro Football Talk (NBC Sports) are listed as independent outlets (at
 the class default, 0.80; ESPN's score is unchanged), so a game both report has
 `independent_source_count = 2` and is eligible. The Post is New York coverage
 and Pro Football Talk is NFL only, so the Capitals and Wizards are still mostly
-ESPN-only; the file's comments say what was tried and left out.
+ESPN-only; the file's comments say what was tried and left out. EAR-73 added The
+Guardian's NFL and NBA feeds and Daily Faceoff (NHL), also at 0.80.
 
 Independence is counted by publisher, not by feed. An entry may set `publisher`
 (the outlet as a reader names it: "ESPN", "New York Post"); unset means the
@@ -283,8 +284,8 @@ corroborate ESPN. Every multi-feed publisher in the file sets it (decision
 `uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
 
 `primary_only: true` marks a source kept to the primary listener because its terms allow
-personal use only (the Decision column of `docs/source-terms.md`). Only the primary listener
-hears it. For everyone else its items are never candidates, count toward no story's sources,
+personal use only, or are unread and waiting for Peter's decision (the Decision column of
+`docs/source-terms.md`). Only the primary listener hears it. For everyone else its items are never candidates, count toward no story's sources,
 trust, recency or vector, and never appear in show notes or the sources view, exactly as
 with another listener's forwarded newsletters. Unset means false: everyone may hear the
 source. After changing a mark, run `sources sync`; otherwise it takes effect at the next

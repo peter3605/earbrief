@@ -20,7 +20,7 @@ topics:
     name: US politics and policy
     description: "US national politics and policy, the decisions made and what they change."
     hidden: true
-    sources: [NPR News, PBS NewsHour Politics]
+    sources: [NPR News, PBS NewsHour Politics, Politico]
 
   - key: business_markets
     name: Business and markets
@@ -63,13 +63,13 @@ topics:
     name: NFL
     description: "The NFL: games, trades, injuries and the league's business."
     hidden: true
-    sources: [ESPN NFL, Pro Football Talk, New York Post NFL, Baltimore Ravens]
+    sources: [ESPN NFL, Pro Football Talk, New York Post NFL, The Guardian NFL, Baltimore Ravens]
 
   - key: nba
     name: NBA
     description: "The NBA: results, trades, injuries and the league's business."
     hidden: true
-    sources: [ESPN NBA, New York Post NBA]
+    sources: [ESPN NBA, New York Post NBA, The Guardian NBA]
 
   - key: mlb
     name: MLB
@@ -81,20 +81,20 @@ topics:
     name: NHL
     description: "The NHL: results, trades, injuries and standings."
     hidden: true
-    sources: [ESPN NHL, New York Post NHL]
+    sources: [ESPN NHL, New York Post NHL, Daily Faceoff]
 
   - key: soccer
     name: Soccer
     description: "Soccer results from the major leagues and competitions, with brief analysis."
     hidden: true
-    sources: [ESPN Soccer, BBC Sport Football]
+    sources: [ESPN Soccer, BBC Sport Football, The Guardian Football]
 
   - key: dc_local
     name: DC local news
     description: "Washington DC area news: local government, transit and daily life in the region."
     region: dc
     hidden: true
-    sources: [WTOP Local, WAMU]
+    sources: [WTOP Local, WAMU, The 51st]
 
   - key: dc_traffic_weather
     name: DC traffic and weather

@@ -31,6 +31,17 @@ DECISIONS = {
     "keep (forwarder only, EAR-50)",
     "primary only",
     "keep (Peter, EAR-71, 2026-12-21)",
+    "primary only until Peter decides (EAR-73)",
+}
+
+# EAR-73: second outlets whose terms could not be read. Making one public takes it off this list.
+AWAITING_PETER = {
+    "Politico",
+    "The 51st",
+    "The Guardian NFL",
+    "The Guardian NBA",
+    "Daily Faceoff",
+    "The Guardian Football",
 }
 
 
@@ -118,6 +129,12 @@ def test_method_section_lists_fetched_and_failed_pages() -> None:
         "MarketWatch Top Stories": "Dow Jones",
         "NPR News": "NPR",
         "NPR Science": "NPR",
+        "Politico": "Politico",
+        "The 51st": "The 51st",
+        "The Guardian NFL": "Guardian",
+        "The Guardian NBA": "Guardian",
+        "Daily Faceoff": "Daily Faceoff",
+        "The Guardian Football": "Guardian",
     }
     failed = method.split("Could not fetch", 1)[1].split("\n- ", 1)[0]
     for name, *_rest, notes in _rows():
@@ -349,8 +366,13 @@ def test_every_row_has_an_allowed_decision() -> None:
         assert (decision == "primary only") == (terms == "personal use only"), name
         assert (decision == "keep (forwarder only, EAR-50)") == (name == "Forwarded newsletters")
         assert (decision == "keep (Peter, EAR-71, 2026-12-21)") == (
-            terms == "no terms found" and name != "Forwarded newsletters"
+            terms == "no terms found"
+            and name != "Forwarded newsletters"
+            and name not in AWAITING_PETER
         ), name
+        waiting = decision == "primary only until Peter decides (EAR-73)"
+        assert waiting == (name in AWAITING_PETER), name
+        assert name not in AWAITING_PETER or terms == "no terms found", name
 
 
 # EAR-70: the decision is what the code runs on.
@@ -359,7 +381,7 @@ def test_every_row_has_an_allowed_decision() -> None:
 def test_primary_only_marks_match_the_decision_column() -> None:
     decided = {r[0] for r in _full_rows() if r[-1].startswith("primary only")}
     marked = {spec.name for spec in load_sources() if spec.primary_only}
-    assert marked == decided and len(marked) == 12
+    assert marked == decided and len(marked) == 12 + len(AWAITING_PETER)
 
 
 def test_the_topic_recount_matches_the_catalog() -> None:
