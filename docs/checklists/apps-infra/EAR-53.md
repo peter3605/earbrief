@@ -8,7 +8,13 @@ on only when `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, `LISTEN
 routes are 404.
 
 Prep written by the loop in the seventh run (EAR-53p), corrected 2026-12-22: the Terraform now
-passes fmt, validate and tflint, and step 4 sends real messages. Peter applies it. The pattern is concertFinder's, in `~/Repos/apps-infra/ses.tf`.
+passes fmt, validate and tflint, and step 4 sends real messages.
+
+**Status (2026-12-22): steps 1-4 are done.** Applied from apps-infra PR #22; the domain, DKIM and MAIL
+FROM are verified; the test message reached an address SES had not verified with SPF, DKIM and DMARC
+passing; the simulated bounce reached the alerts address. Only step 5 is left, on launch day.
+
+The pattern is concertFinder's, in `~/Repos/apps-infra/ses.tf`.
 
 ## Order
 
@@ -23,7 +29,7 @@ passes fmt, validate and tflint, and step 4 sends real messages. Peter applies i
 ## 1. Production access
 
 ```sh
-AWS_PROFILE=apps-view aws sesv2 get-account --region us-east-1 \
+AWS_PROFILE=apps-admin aws sesv2 get-account --region us-east-1 \
   --query '{prod:ProductionAccessEnabled,quota:SendQuota,suppression:SuppressionAttributes}'
 ```
 
@@ -150,11 +156,11 @@ If the account's suppression list is not already `BOUNCE, COMPLAINT` (step 1's o
 - Three CNAMEs `<token>._domainkey.earbrief.peterho.dev` → `<token>.dkim.amazonses.com`.
 - MX `mail.earbrief.peterho.dev` → `feedback-smtp.us-east-1.amazonses.com`, priority 10.
 - TXT `mail.earbrief.peterho.dev` → `v=spf1 include:amazonses.com ~all`.
-- DMARC: if `_dmarc.peterho.dev` exists it covers the subdomain. If not, add TXT
-  `_dmarc.earbrief.peterho.dev` → `v=DMARC1; p=none; rua=mailto:<your address>` to start.
+- DMARC: TXT `_dmarc.earbrief.peterho.dev` → `v=DMARC1; p=none`. No `rua`: it would publish an
+  address in DNS, and many providers do not send reports to another domain without its consent.
 
 Leave the existing A record for `earbrief.peterho.dev` as it is. Then wait until
-`AWS_PROFILE=apps-view aws sesv2 get-email-identity --email-identity earbrief.peterho.dev --query '{v:VerifiedForSendingStatus,dkim:DkimAttributes.Status,mf:MailFromAttributes.MailFromDomainStatus}'`
+`AWS_PROFILE=apps-admin aws sesv2 get-email-identity --region us-east-1 --email-identity earbrief.peterho.dev --query '{v:VerifiedForSendingStatus,dkim:DkimAttributes.Status,mf:MailFromAttributes.MailFromDomainStatus}'`
 shows `true`, `SUCCESS`, `SUCCESS`.
 
 ## 4. Test messages
@@ -185,14 +191,13 @@ send_test() {
 }
 ```
 
-- [ ] `send_test <address>` prints `sent`, and the message arrives. Use an address that is **not** a
+- [x] `send_test <address>` prints `sent`, and the message arrives. Use an address that is **not** a
       verified identity in SES (your own Gmail address is one), or it proves nothing about being out
       of the sandbox. In the message's original headers, check `dkim=pass` for
       `earbrief.peterho.dev` and `spf=pass`.
-- [ ] `send_test bounce@simulator.amazonses.com` prints `sent`, and a bounce notification reaches
+- [x] `send_test bounce@simulator.amazonses.com` prints `sent`, and a bounce notification reaches
       the alerts address within a few minutes. This is Amazon's test address and does not count
-      against the bounce rate. If nothing arrives, SES cannot publish to `shared-alerts`; the topic
-      has no explicit policy for it in apps-infra.
+      against the bounce rate.
 
 `AttributeError: 'NoneType'` means the credentials are not in `.env` yet: check that the deploy
 finished. `MailError` names the SMTP failure.
