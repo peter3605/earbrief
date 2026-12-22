@@ -42,7 +42,7 @@ def _text(page: str) -> str:
 
 @pytest.fixture
 def client(conn: Connection, tmp_path: Path) -> Iterator[TestClient]:
-    # Production's web defaults: sign-in on, FIRST_EPISODE_JOBS unset (first_episode_jobs=False).
+    # Sign-in on, and the code's default for first-episode jobs (first_episode_jobs=False).
     cfg = WebConfig(
         feed_token="feed-" + "f" * 30,
         public_base_url="https://earbrief.example.test",
@@ -64,9 +64,24 @@ def client(conn: Connection, tmp_path: Path) -> Iterator[TestClient]:
         yield c
 
 
-def test_box_leaves_first_episode_jobs_off() -> None:
-    # The premise of the next test: production ships with the jobs off (EAR-59 checklist).
-    assert not _box_sets("FIRST_EPISODE_JOBS")
+def test_the_box_sets_the_launch_settings_for_web_only() -> None:
+    # EAR-67. These open sign-in and the waitlist and turn on first-episode jobs, whose timer is
+    # installed (apps-infra PR 25). test_public_site.py checks /how-it-works says "within minutes"
+    # exactly when the jobs are on, so the page follows this setting.
+    import yaml
+
+    launch = {
+        "SMTP_HOST": "email-smtp.us-east-1.amazonaws.com",
+        "SMTP_PORT": "587",
+        "MAIL_FROM": "signin@earbrief.peterho.dev",
+        "MAX_ACTIVE_LISTENERS": "6",
+        "FIRST_EPISODE_JOBS": "1",
+    }
+    services = yaml.safe_load(BOX_COMPOSE.read_text())["services"]
+    for name, service in services.items():
+        env = service.get("environment", {})
+        found = {key: env[key] for key in launch if key in env}
+        assert found == (launch if name == "web" else {}), name
 
 
 @pytest.mark.parametrize("route", PAGES)
