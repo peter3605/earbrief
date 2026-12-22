@@ -1,4 +1,4 @@
-"""EAR-62: the draft /privacy and /terms pages, the footer on every page, and the AI disclosure.
+"""EAR-62: the /privacy and /terms pages, the footer on every page, and the AI disclosure.
 
 Covers each required claim in ``docs/specs/legal-pages.md`` by a distinctive phrase, the contact
 setting (unset and escaped), the footer links on all eight pages, that the legal pages touch no
@@ -108,13 +108,14 @@ def client(conn: Connection, config: WebConfig) -> Iterator[TestClient]:
 
 
 @pytest.mark.parametrize("route", ["/privacy", "/terms"])
-def test_the_legal_pages_are_public_drafts_with_a_fixed_date(
+def test_the_legal_pages_are_public_and_in_effect_with_a_fixed_date(
     client: TestClient, route: str
 ) -> None:
     page = client.get(route)
 
     assert page.status_code == 200
-    assert "Draft: under review, not yet in effect." in page.text
+    assert "draft" not in page.text.lower()
+    assert "not yet in effect" not in page.text
     assert "Last updated: 22 December 2026" in page.text
 
 

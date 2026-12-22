@@ -1,13 +1,12 @@
 # Legal pages and the AI disclosure
 
-Story: EAR-62. Drafts only, not legal advice; Peter reviews the text in EAR-63.
+Story: EAR-62. Not legal advice; Peter approved the text in EAR-63.
 
 ## Routes
 - `GET /privacy` and `GET /terms`: public, no credential, 200 for everyone. Rendered from checked-in
   templates (`web/templates/privacy.html`, `terms.html`) and config only, never from listener data
   (EI-5). Plain HTML in the style of `index.html`; no new dependency.
-- Each page starts with a visible notice: "Draft: under review, not yet in effect." It stays until
-  Peter removes it in EAR-63.
+- No draft notice: Peter approved the text in EAR-63 (2026-12-22).
 - Each page shows "Last updated: <date>" from a constant in the template (the date the text was
   written), not today's date.
 
@@ -49,9 +48,8 @@ Short, plain, specific to what the code does. Checked against the code on 2026-1
 
 Forwarded newsletters are not mentioned: only the primary listener's can arrive (`email_in.py`).
 
-**Before the draft notice comes off,** `docs/checklists/apps-infra/EAR-62.md` (the proxy's log keeps
-raw addresses until then) and `EAR-60b.md` (S3 keeps deleted episodes until then) must be applied.
-The contact address is set with EAR-63.
+The log and S3 claims rest on apps-infra PR #23 (`docs/checklists/apps-infra/EAR-62.md`,
+`EAR-60b.md`), live on the box since 2026-12-22. Undoing either makes the page untrue.
 
 Anything the text says that is not in this table is a claim the tester checks against the code.
 
@@ -59,7 +57,7 @@ Anything the text says that is not in this table is a claim the tester checks ag
 The privacy page's hashing claims must hold for logs too. The app side is built (EAR-62a) and its
 contract is `docs/specs/access-logs.md`; EAR-62 adds nothing to it. The shared Caddy's log for this
 host is an apps-infra change (`docs/checklists/apps-infra/EAR-62.md`): the privacy page's hashing
-claims are true on the box only after Peter applies it.
+claims depend on it; applied 2026-12-22.
 
 ## What the terms page must say
 Free and invite-only; places are capped and the service may change or stop. Episodes are AI-written
