@@ -25,25 +25,33 @@ Story: EAR-62. Drafts only, not legal advice; Peter reviews the text in EAR-63.
   The code sets no default address (Peter, 2026-12-01); Peter sets it on the box.
 
 ## What the privacy page must say
-Short, plain, specific to what the code does. Every claim below is true of the code today, except
-those marked *(with accounts)*, which describe EAR-54 and are worded as "when you sign up".
+Short, plain, specific to what the code does. Checked against the code on 2026-12-22 (EAR-63).
 
 | Claim | Where it is true |
 |---|---|
-| Email address, to sign in and to send sign-in links *(with accounts)* | EAR-54 (not built) |
-| The topics and interests you choose; preferences you type, stored as you typed them | `profile.interests`, `preferences.text_raw` |
-| Your thumbs up/down on stories, and which stories each episode had | `segment_ratings`, `segments`, `candidate_outcomes` |
-| Listening: which part of the audio was fetched, and keyed hashes of your IP address and user agent, never the raw values | `listen_events` (`ip_hash`, `ua_hash`: HMAC with `LISTEN_SALT`) |
-| Private feed link: we store only a hash of its token | `feed_tokens.token_hash` |
-| Newsletters you forward are used only for your own episodes | `raw_items.listener_id` (EAR-50) |
-| Newsletters you forward are sent to OpenAI to summarize them, including anything in their text (such as your address in a footer) | `email_in.py`, normalize |
-| OpenAI receives your typed preferences, interests and style notes (to understand them and write your episode) and the episode script (to voice it); not your email address or ratings | `preferences.py`, `profile.py`, `script.py`, `openai_client.py` |
-| AWS hosts the app, the database and the audio (us-east-1), and sends sign-in email *(with accounts)* | hosting; SES with EAR-54 |
-| Cloudflare provides DNS, and receives newsletters you forward by email | Email Routing worker |
-| No ads, no analytics, no selling or sharing data with anyone else | no analytics code |
-| Kept while your account exists. Database backups are kept for a limited time and then deleted; the page states no period until Peter confirms what RDS and the weekly copies keep. Episode audio is kept until it is cleaned up (EAR-65) | today nothing expires except feed tokens |
-| To delete everything: write to the contact address; self-serve deletion comes with the account pages *(with accounts)* | no deletion path today (EAR-60) |
+| Waitlist: email address and the topics ticked | `users.email`, `users.requested_topics` |
+| Email address, to sign in and to send sign-in links; time zone; Apple's account ID with Sign in with Apple | `users.email`, `listeners.time_zone`, `users.apple_sub` |
+| Topics and interests; preferences as typed; uploaded subscriptions' titles and descriptions | `listener_topics`, `profile.interests`, `preferences.text_raw`, `opml.py` |
+| Thumbs, and which stories each episode had, used to choose later stories | `segment_ratings`, `segments`, `candidate_outcomes` |
+| Listening: which part of the audio was fetched, and keyed hashes of IP address and user agent, never the raw values | `listen_events` |
+| The iPhone app sends start, finish, skip and stop, with the position | `app_listen_events` |
+| Private feed link: only a hash of its token | `feed_tokens.token_hash` |
+| Keyed hashes of the email and IP address used on forms | `rate_events.key_hash` |
+| One sign-in cookie, 30 days, renewed in use | `SESSION_COOKIE`, `accounts.SESSION_TTL` |
+| OpenAI receives preferences, interests, style notes, uploaded shows and the script; not the email address or ratings | `preferences.py`, `profile.py`, `script.py`, `judge.py`, `tts.py` |
+| AWS hosts everything (us-east-1) and sends email | hosting; SES (EAR-53) |
+| No ads, no analytics services, no selling or sharing | no analytics code |
+| Audio of the latest 50 episodes | `FEED_LIMIT` and `AUDIO_CLEANUP` on the box; the S3 copies only after EAR-60b's `--delete` |
+| Database backups deleted within 100 days | RDS keeps 14 days; weekly dumps expire at 90 days plus 7 for the old version (apps-infra `backups.tf`) |
+| Self-serve deletion, and what is left | `account.delete_account`, `retired_spend` |
+| Waitlist removal by writing to the contact address | no self-serve path |
 | Episodes are written and read by AI | the open's disclosure, below |
+
+Forwarded newsletters are not mentioned: only the primary listener's can arrive (`email_in.py`).
+
+**Before the draft notice comes off,** `docs/checklists/apps-infra/EAR-62.md` (the proxy's log keeps
+raw addresses until then) and `EAR-60b.md` (S3 keeps deleted episodes until then) must be applied,
+and `LEGAL_CONTACT_EMAIL` set.
 
 Anything the text says that is not in this table is a claim the tester checks against the code.
 

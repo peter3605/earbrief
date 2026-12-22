@@ -19,11 +19,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
 from conftest import NewSource
-from earbrief import opening
+from earbrief import accounts, opening
 from earbrief.judge import CRITERIA, JudgeConfig
 from earbrief.llm import FakeLLMClient
 from earbrief.web import create_app
-from earbrief.web.app import WebConfig, get_conn, get_tx
+from earbrief.web.app import FEED_LIMIT, WebConfig, get_conn, get_tx
 from test_player import ADMIN, SPANS
 from test_script import (
     CONFIG,
@@ -54,24 +54,25 @@ PRIVACY_CLAIMS = {
     "listening hashes": "keyed hashes of your IP address and",
     "no raw values": "never store the raw values",
     "feed token hash": "we store only a hash of its token",
-    "forwarded newsletters": "Newsletters you forward are used only for your own episodes",
     "openai receives": "OpenAI receives your typed preferences, interests and style notes",
-    "openai not email": "does not receive your email address",
+    "openai gets subscriptions": "the shows in any subscriptions you upload",
+    "openai not email": "We do not send it your email address",
     "openai not ratings": "or your ratings",
     "aws": "AWS hosts the app, the database and the audio (us-east-1)",
-    "cloudflare": "Cloudflare provides DNS, and receives newsletters you forward by email",
-    "no ads": "No ads, no analytics",
+    "waitlist": "If you join the waitlist: your email address and the topics you tick",
+    "time zone": "your time zone",
+    "apple": "the account ID Apple gives us",
+    "app listening": "when you start, finish, skip or stop a story",
+    "form abuse": "keyed hashes of the email address and IP address used",
+    "cookie": "One cookie, which keeps you signed in. It lasts 30 days",
+    "no ads": "No ads, no analytics services",
     "no selling": "do not sell or share your data with anyone else",
-    "retention": "Database backups are kept for a limited time and then deleted",
-    "audio retention": "Episode audio is kept until it is cleaned up",
-    "deletion": "Self-serve deletion will come with the account pages",
+    "retention": "Database backups are deleted within 100 days",
+    "audio retention": "We keep the audio of your latest 50 episodes",
+    "deletion": "You can delete your account from your account page",
     "ai": "Episodes are written and read by AI",
-    "email qualifier": "except where it appears in a newsletter you forward",
+    "what deletion leaves": "What is left does not identify you",
     "new episodes": "Every new episode says so at the start",
-    "forwarded newsletters to openai": (
-        "Newsletters you forward are sent to OpenAI to summarize them, including anything in "
-        "their text (such as your address in a footer)"
-    ),
 }
 TERMS_CLAIMS = {
     "free and invite-only": "free and invite-only",
@@ -110,7 +111,7 @@ def test_the_legal_pages_are_public_drafts_with_a_fixed_date(
 
     assert page.status_code == 200
     assert "Draft: under review, not yet in effect." in page.text
-    assert "Last updated: 2 December 2026" in page.text
+    assert "Last updated: 22 December 2026" in page.text
 
 
 @pytest.mark.parametrize("claim", PRIVACY_CLAIMS)
@@ -118,11 +119,16 @@ def test_the_privacy_page_makes_each_required_claim(client: TestClient, claim: s
     assert PRIVACY_CLAIMS[claim] in flat(client.get("/privacy").text)
 
 
-def test_the_privacy_page_states_no_backup_period(client: TestClient) -> None:
-    text = flat(client.get("/privacy").text).lower()
+def test_the_periods_on_the_privacy_page_match_the_code(client: TestClient) -> None:
+    text = flat(client.get("/privacy").text)
 
-    assert "14 days" not in text
-    assert "weeks" not in text
+    assert f"your latest {FEED_LIMIT} episodes" in text
+    assert f"It lasts {accounts.SESSION_TTL.days} days" in text
+
+
+def test_the_privacy_page_does_not_offer_newsletter_forwarding(client: TestClient) -> None:
+    # Only the primary listener can forward one (email_in.py), so listeners are not told they can.
+    assert "newsletter" not in flat(client.get("/privacy").text).lower()
 
 
 @pytest.mark.parametrize("claim", TERMS_CLAIMS)
@@ -302,7 +308,7 @@ async def test_the_script_prompt_and_the_judge_payload_never_carry_the_disclosur
 MORE_PRIVACY_CLAIMS = {
     "interests you choose": "The topics and interests you choose",
     "kept while the account exists": "Your data is kept while your account exists",
-    "delete by writing": "To delete everything, write to the contact address",
+    "delete by writing": "if you cannot sign in, write to the contact address",
 }
 
 
@@ -317,8 +323,8 @@ def test_a_set_contact_is_the_deletion_address(conn: Connection, config: WebConf
     configured = dataclasses.replace(config, legal_contact_email="hello@example.test")
     with client_for(conn, configured) as client:
         page = flat(client.get("/privacy").text)
-    deletion = page.split("Deleting your data", 1)[1].split("</p>", 1)[0]
-    assert 'To delete everything, write to <a href="mailto:hello@example.test">' in deletion
+    deletion = page.split("Deleting your data", 1)[1].split("<h2>", 1)[0]
+    assert 'if you cannot sign in, write to <a href="mailto:hello@example.test">' in deletion
 
 
 def test_a_quote_in_the_contact_cannot_leave_the_href(conn: Connection, config: WebConfig) -> None:
@@ -481,14 +487,13 @@ def test_a_percent_encoded_credential_name_is_redacted_in_the_access_log() -> No
 # ── Added by the tester, round 4 (resumed run) ─────────────────────────────
 
 
-def test_the_retention_section_states_no_period(client: TestClient) -> None:
+def test_the_retention_section_states_only_the_confirmed_periods(client: TestClient) -> None:
     page = flat(client.get("/privacy").text)
     section = page.split("How long we keep it", 1)[1].split("<h2>", 1)[0]
     section = re.sub(r"<[^>]*>", " ", section)  # the words only, not the closing </h2>
 
-    assert "Database backups are kept for a limited time and then deleted" in section
-    assert not re.search(r"\d", section)
-    assert not re.search(r"\b(days?|weeks?|months?|years?|fortnight)\b", section, re.IGNORECASE)
+    assert "Database backups are deleted within 100 days" in section
+    assert re.findall(r"\d+", section) == [str(FEED_LIMIT), "100"]
 
 
 def test_no_default_contact_address_is_shipped_for_the_box() -> None:
