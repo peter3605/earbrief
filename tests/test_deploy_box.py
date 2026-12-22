@@ -256,6 +256,8 @@ def test_compose_forces_fakes_and_blank_topic(compose: dict) -> None:
         assert env["LOCAL_SEGMENT"] == "off" and env["EARBRIEF_STAGING"] == "1", name
         assert env["LLM_FALLBACK_PROVIDER"] == "", name
         assert env["NTFY_TOPIC"] == "", name
+        # From an empty database the fake usage prices over the ordinary cap (72.5 cents).
+        assert int(env["DAILY_SPEND_CAP_CENTS"]) >= 1000, name
         assert "container_name" not in svc, name
         assert "networks" not in svc, name
         assert "LLM_API_KEY" not in env and "TTS_API_KEY" not in env

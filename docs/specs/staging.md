@@ -23,7 +23,9 @@ list. Production's render of `/earbrief` is unchanged and does not include them.
   directory, and in `environment` (which beats `env_file`): `DATABASE_URL: ${DATABASE_URL:?}`,
   `LLM_PROVIDER: fake`, `TTS_PROVIDER: fake`, `LLM_FALLBACK_PROVIDER: ""`, `LOCAL_SEGMENT: "off"`,
   `NTFY_TOPIC: ""`, `EARBRIEF_STAGING: "1"`, `PUBLIC_BASE_URL: http://localhost:8000`,
-  `AUDIO_DIR: /data/audio`. No other provider settings.
+  `AUDIO_DIR: /data/audio`, `DAILY_SPEND_CAP_CENTS: "10000"` (each check starts from an empty
+  database, so it ingests the feeds' whole backlog and the fake usage prices over the ordinary cap;
+  nothing is spent). No other provider settings.
 - Services: `reset` (`python -m earbrief.staging reset`), `migrate` (`alembic upgrade head`),
   `worker` (`worker`), `web` (`web`, `PORT=8000`). The one-shot services sit behind a profile so
   `up` starts only `web`. There is no `alert` service: the alert must work even when the staging
@@ -34,6 +36,8 @@ list. Production's render of `/earbrief` is unchanged and does not include them.
 
 ## `python -m earbrief.staging` (`src/earbrief/staging.py`)
 
+- pgvector lives in the staging database's `extensions` schema, on its `search_path`, not in
+  `public`: only an `rds_superuser` can create it on RDS, so the reset must not drop it.
 - `reset`: refuses (exit 2, no database touched) unless `EARBRIEF_STAGING=1` and the database name
   in `DATABASE_URL` ends with `_staging`. Then `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`
   in one transaction, and deletes everything under `AUDIO_DIR`. Prints one line, never the URL.
