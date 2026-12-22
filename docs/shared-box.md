@@ -40,7 +40,7 @@ uses the new code.
 | `EMAIL_IN_SECRET` | the email Worker's bearer token, once EAR-B8 ships | EAR-B8 |
 | `DAILY_SPEND_CAP_CENTS` | optional; overrides the default 33 | you, if you decide to |
 | `staging/DATABASE_URL` | the `earbrief_staging` login. Its presence turns the staging check on; unset, deploys are as before. | apps-infra, `docs/checklists/apps-infra/EAR-64.md` |
-| `staging/FEED_TOKEN` | the token the staging probe fetches the feed with. Required when the check is on. | you, same checklist |
+| `staging/FEED_TOKEN` | the token the staging probe fetches the feed with. Required when the check is on. | the same script |
 | `MEDIA_SIGNING_KEY` | optional; signs audio and chapters URLs so an episode cannot be fetched by guessing its id. Changing it changes every URL. Not in `deploy-box.sh`'s required list. | you; see `docs/checklists/apps-infra/EAR-40.md` |
 
 `deploy-box.sh` refuses to deploy without the first seven. Anything else under

@@ -28,6 +28,10 @@ x-staging: &staging
     TTS_PROVIDER: fake
     LLM_FALLBACK_PROVIDER: ""
     LOCAL_SEGMENT: "off"
+    # The reset empties the database, so every check ingests the feeds' whole backlog (2,520
+    # items on 2026-12-22) and the fake usage prices far over the ordinary 33 cent cap, which
+    # stopped the run before it published. The providers above are fake: this is not real money.
+    DAILY_SPEND_CAP_CENTS: "10000"
     # A staging run never pushes; the failure alert is a plain `docker run` in deploy-box.sh.
     NTFY_TOPIC: ""
     EARBRIEF_STAGING: "1"
