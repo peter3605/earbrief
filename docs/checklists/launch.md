@@ -32,7 +32,6 @@ One commit to `main`, in the shared settings block of `box/docker-compose.box.ym
     SMTP_HOST: email-smtp.us-east-1.amazonaws.com
     SMTP_PORT: "587"
     MAIL_FROM: signin@earbrief.peterho.dev
-    LEGAL_CONTACT_EMAIL: <the address for questions and deletion requests>
     MAX_ACTIVE_LISTENERS: "6"      # you plus five; raise it later, never above what the spend cap allows
 ```
 

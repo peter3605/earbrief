@@ -83,6 +83,8 @@ services:
       # Caddy proxies to :8000. Pinned so an SSM parameter called PORT cannot
       # move the app off the port the proxy uses.
       PORT: "8000"
+      # The public contact address on /privacy and /terms (Peter, 2026-12-22).
+      LEGAL_CONTACT_EMAIL: peterho.dev@gmail.com
       # Nothing but the shared Caddy can reach :8000 (no published port, and
       # `edge` holds only proxied containers), and Caddy overwrites
       # X-Forwarded-For with the real client address. So uvicorn trusts the

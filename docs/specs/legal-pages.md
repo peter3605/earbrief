@@ -19,10 +19,10 @@ Story: EAR-62. Drafts only, not legal advice; Peter reviews the text in EAR-63.
   both pages next to its submit button; there is no sign-up form today.
 
 ## Setting
-- `LEGAL_CONTACT_EMAIL` (non-secret; `box/docker-compose.box.yml` when Peter sets it). Default unset.
+- `LEGAL_CONTACT_EMAIL` (non-secret; set for `web` in `box/docker-compose.box.yml`). Default unset.
   Set: both pages show it as the address for questions and deletion requests. Unset: they say
   "A contact address will be added here before launch." Nothing else depends on it (EI-11).
-  The code sets no default address (Peter, 2026-12-01); Peter sets it on the box.
+  The code sets no default address (Peter, 2026-12-01); Peter chose the box's in EAR-63.
 
 ## What the privacy page must say
 Short, plain, specific to what the code does. Checked against the code on 2026-12-22 (EAR-63).
@@ -50,8 +50,8 @@ Short, plain, specific to what the code does. Checked against the code on 2026-1
 Forwarded newsletters are not mentioned: only the primary listener's can arrive (`email_in.py`).
 
 **Before the draft notice comes off,** `docs/checklists/apps-infra/EAR-62.md` (the proxy's log keeps
-raw addresses until then) and `EAR-60b.md` (S3 keeps deleted episodes until then) must be applied,
-and `LEGAL_CONTACT_EMAIL` set.
+raw addresses until then) and `EAR-60b.md` (S3 keeps deleted episodes until then) must be applied.
+The contact address is set with EAR-63.
 
 Anything the text says that is not in this table is a claim the tester checks against the code.
 
@@ -65,8 +65,9 @@ claims are true on the box only after Peter applies it.
 Free and invite-only; places are capped and the service may change or stop. Episodes are AI-written
 summaries of other outlets' reporting: they can be wrong, are not advice, and link to the sources,
 which belong to their publishers. The feed link is personal: don't share or republish it. An
-account may be closed for abuse. No warranty. Contact as above. No governing-law or liability text:
-that is Peter's (EAR-63).
+account may be closed for abuse. No warranty. Contact as above. Added by Peter in EAR-63: a minimum
+age of 13 (stated, not checked at sign-up), and a limit on liability as far as the law allows. No governing-law
+clause: Peter chose to leave it out.
 
 ## The AI disclosure in the open
 - Every episode's open segment, as written and voiced, begins with the constant

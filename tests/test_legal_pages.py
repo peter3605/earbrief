@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
@@ -84,6 +85,9 @@ TERMS_CLAIMS = {
     "feed link personal": "Don't share it or republish it",
     "closed for abuse": "An account may be closed for abuse",
     "no warranty": "no warranty",
+    "minimum age": "You must be 13 or older",
+    "liability": "is not liable for any loss that comes from using it",
+    "liability limits": "rights the law does not let you give up",
 }
 
 
@@ -496,10 +500,15 @@ def test_the_retention_section_states_only_the_confirmed_periods(client: TestCli
     assert re.findall(r"\d+", section) == [str(FEED_LIMIT), "100"]
 
 
-def test_no_default_contact_address_is_shipped_for_the_box() -> None:
-    compose = (Path(__file__).parent.parent / "box" / "docker-compose.box.yml").read_text()
-
-    assert not re.search(r"LEGAL_CONTACT_EMAIL\s*[:=]\s*\S", compose)
-    assert "@" not in "".join(
-        line for line in compose.splitlines() if "LEGAL_CONTACT_EMAIL" in line
+def test_the_box_sets_the_contact_address_for_web_only() -> None:
+    # Peter chose the address in EAR-63; the code itself still has no default (tested above).
+    compose = yaml.safe_load(
+        (Path(__file__).parent.parent / "box" / "docker-compose.box.yml").read_text()
     )
+    set_for = {
+        name: service["environment"]["LEGAL_CONTACT_EMAIL"]
+        for name, service in compose["services"].items()
+        if "LEGAL_CONTACT_EMAIL" in service.get("environment", {})
+    }
+
+    assert set_for == {"web": "peterho.dev@gmail.com"}
