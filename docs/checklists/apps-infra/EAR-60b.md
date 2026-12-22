@@ -6,21 +6,16 @@ hour of leaving the box (DESIGN §18.9, `docs/specs/account-deletion.md`).
 **Until it is applied:** deletion still removes the files from the box; the S3 copies go when the
 EAR-65 lifecycle rule expires them (`docs/checklists/apps-infra/EAR-65.md`).
 
-## Patch, in `~/Repos/apps-infra/box/earbrief-job.sh`
+## Change
 
-In the `audio-sync)` case, add `--delete` to the `aws s3 sync`:
+In the apps-infra PR for EAR-63: `--delete` on the `aws s3 sync` in `box/earbrief-job.sh`, and
+`s3:DeleteObject` on `episodes/*` for the box role in `box.tf`. An earlier version of this file left
+the permission out; the sync would have failed every hour.
 
-```bash
-            aws s3 sync "$APP_DIR/audio/episodes/" "s3://$AUDIO_BUCKET/episodes/" \
-                --region "$REGION" --exclude '*' --include '*.mp3' --delete \
-                --no-progress --only-show-errors ||
-                fail "aws s3 sync to s3://$AUDIO_BUCKET/episodes/ failed"
-```
-
-With `--exclude '*' --include '*.mp3'`, `--delete` only removes `.mp3` objects under `episodes/`
-that are no longer on the box. It also removes copies of episodes that EAR-65's cleanup removed
-from the box (outside each listener's latest 50); the app never reads the bucket back, so nothing
-depends on them.
+`--delete` only removes `.mp3` objects under `episodes/` that are no longer on the box. That includes
+episodes EAR-65's cleanup removed (outside each listener's latest 50), so **the first sync permanently
+deletes the older copies**; the bucket has no versioning. The app never reads the bucket back. With no
+episodes on the box, nothing is synced.
 
 Then `terraform apply` (the script is shipped through `earbrief_files`) and run the earbrief-sync
 document as for any other change to these files.
