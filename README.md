@@ -1121,10 +1121,9 @@ uv run pytest tests/test_web.py
   never drawn. A topic in the window without an arm gets one at `Beta(1, 3)`
   first. Those segments are written with `was_exploration`.
   `uv run pytest tests/test_bandit.py`
-- **`GET /privacy` and `GET /terms`** are the draft legal pages (EAR-62): public,
+- **`GET /privacy` and `GET /terms`** are the legal pages (EAR-62, EAR-63): public,
   no credential, rendered from templates and `LEGAL_CONTACT_EMAIL` only, so they
-  read no listener data. Each opens with "Draft: under review, not yet in effect."
-  and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
+  read no listener data. Each opens with a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
 - **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision

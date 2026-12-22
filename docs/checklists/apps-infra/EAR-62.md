@@ -8,55 +8,18 @@ shared Caddy's JSON access log for `earbrief.peterho.dev` does not: it records `
 header of the app's 303 redirects (after a rating on `/feedback`, `/listen/<name>/rate`, and on
 `/setup`), because Caddy logs response headers by default. Apply this before the privacy page's draft notice comes off (EAR-63).
 
-Change in `~/Repos/apps-infra/caddy/Caddyfile`, the `earbrief.peterho.dev` block's `log` filter:
+The change is in the apps-infra PR for EAR-63 (`caddy/Caddyfile`, snippet `private_request_fields`).
+It drops the client address, every request header, the whole query string and the redirect
+`Location`, for earbrief's access log and for Caddy's own error log. An earlier version of this file
+proposed a `multiple` filter; Caddy has no such filter, and the config would not have loaded.
 
-```diff
- 			fields {
- 				request>uri query {
- 					replace t REDACTED
-+					replace s REDACTED
- 				}
-+				request>remote_ip delete
-+				request>remote_port delete
-+				request>client_ip delete
-+				request>headers>User-Agent delete
-+				request>headers>X-Forwarded-For delete
-+				request>headers>X-Real-Ip delete
-+				resp_headers>Location delete
- 			}
-```
+As `apps-admin`: `terraform apply`, then send the `shared-caddy-sync` document. It validates the file
+before swapping it in.
 
-Also drop the whole query string from `/audio/...` and `/chapters/...` URIs in this log (EAR-40,
-Peter 2026-12-01): those query strings carry only the media signature and its expiry, and neither
-is useful in a log. A field takes one filter, so if the `request>uri` filter above stays a `query`
-filter, wrap both in `multiple` (Caddy 2.8 or later; check `caddy version` on the box first):
-
-```caddy
-				request>uri multiple {
-					query {
-						replace t REDACTED
-						replace s REDACTED
-					}
-					regexp "^(/(?:audio|chapters)/[^?]*)[?].*$" "${1}"
-				}
-```
-
-If the box's Caddy is older than 2.8, keep the `query` filter alone (it already redacts `s` and
-`t`) and note it here.
-
-Update the block's comment to say the log keeps no client address, user agent or URL credential.
-Then, as `apps-admin`, apply it the way apps-infra's README says Caddyfile changes go out (validate
-with `caddy validate` / `caddy adapt` first: a bad filter stops Caddy for every site on the box).
-
-Check: request `https://earbrief.peterho.dev/privacy?s=x&t=y` and read the newest earbrief line in
-Caddy's log: no `remote_ip`, `client_ip` or `User-Agent`; `s` and `t` show `REDACTED`. Then
-request an audio URL from the feed (it carries `?s=...`) and check its line's URI has no `?` at all. Then rate a story on an episode's feedback page (or in
-`/listen`) and check that the 303 line has no `Location` header and no token anywhere. Old log
+Check: request `https://earbrief.peterho.dev/privacy?s=x&t=y`, play an episode, and rate a story.
+The newest earbrief lines in `docker logs shared-caddy` have no `remote_ip`, `client_ip` or
+`headers`, no `?` in any `uri`, and no `Location` on the 303. Old log
 lines roll off with the 30 MB cap.
 
 The Route 53 uptime skip (`log_skip @uptime`) still matches on the request header, which is not
 affected by deleting it from the log output.
-
-Also check Caddy's error log (not covered by the site `log` filter): if a 502 during a deploy logs
-the request with its client IP, User-Agent or `t=` URL, that needs its own filter or a lower level
-for this host.

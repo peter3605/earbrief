@@ -3,42 +3,49 @@
 {% block title %}earbrief privacy{% endblock %}
 {% block content %}
   <h1>Privacy</h1>
-  <p class="notice notice--warn" role="note">Draft: under review, not yet in effect.</p>
-  <p class="muted">Last updated: 2 December 2026</p>
-
+  <p class="muted">Last updated: 22 December 2026</p>
   <p>earbrief is a private daily news podcast. This is what it keeps about you and who it goes to.</p>
 
   <h2>What we keep</h2>
   <ul>
-    <li>When you sign up: your email address, to sign you in and to send you sign-in links.</li>
-    <li>The topics and interests you choose, and the preferences you type, stored as you typed them.</li>
-    <li>Your thumbs up or down on stories, and which stories each episode had.</li>
+    <li>If you join the waitlist: your email address and the topics you tick.</li>
+    <li>When you sign up: your email address, to sign you in and to send you sign-in links, and
+      your time zone. If you use Sign in with Apple, the account ID Apple gives us.</li>
+    <li>The topics and interests you choose, and the preferences you type, stored as you typed them.
+      If you upload your podcast subscriptions, we use the shows' titles and descriptions to work
+      out your interests.</li>
+    <li>Your thumbs up or down on stories, and which stories each episode had. We use these to
+      choose your later stories.</li>
     <li>Listening: which part of the audio was fetched, and keyed hashes of your IP address and
-      user agent. We never store the raw values.</li>
+      user agent. We never store the raw values. The iPhone app also tells us when you start,
+      finish, skip or stop a story, and where in it you were.</li>
     <li>Your private feed link: we store only a hash of its token.</li>
-    <li>Newsletters you forward are used only for your own episodes.</li>
+    <li>To stop abuse of our forms: keyed hashes of the email address and IP address used.</li>
   </ul>
+
+  <h2>Cookies</h2>
+  <p>One cookie, which keeps you signed in. It lasts 30 days and is renewed while you use the site.
+    There are no tracking cookies.</p>
 
   <h2>Who it goes to</h2>
   <ul>
-    <li>OpenAI receives your typed preferences, interests and style notes (to understand them and
-      write your episode) and the episode script (to voice it). It does not receive your email
-      address (except where it appears in a newsletter you forward) or your ratings.</li>
-    <li>AWS hosts the app, the database and the audio (us-east-1), and sends sign-in email when you
-      sign up.</li>
-    <li>Newsletters you forward are sent to OpenAI to summarize them, including anything in their
-      text (such as your address in a footer).</li>
-    <li>Cloudflare provides DNS, and receives newsletters you forward by email.</li>
-    <li>No ads, no analytics, and we do not sell or share your data with anyone else.</li>
+    <li>OpenAI receives your typed preferences, interests and style notes, and the shows in any
+      subscriptions you upload (to understand them and write your episode), and the episode script
+      (to check and voice it). We do not send it your email address or your ratings.</li>
+    <li>AWS hosts the app, the database and the audio (us-east-1), and sends our email.</li>
+    <li>No ads, no analytics services, and we do not sell or share your data with anyone else.</li>
   </ul>
 
   <h2>How long we keep it</h2>
-  <p>Your data is kept while your account exists. Database backups are kept for a limited time
-    and then deleted. Episode audio is kept until it is cleaned up.</p>
+  <p>Your data is kept while your account exists. We keep the audio of your latest 50 episodes.
+    Database backups are deleted within 100 days.</p>
 
   <h2>Deleting your data</h2>
-  <p>To delete everything, {% if contact_email %}write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}write to the contact address. A contact address will be added here before launch.{% endif %}
-    Self-serve deletion will come with the account pages.</p>
+  <p>You can delete your account from your account page. That removes
+    your episodes and their audio, ratings, preferences, topics and sign-ins, and your email address.
+    What is left does not identify you: a record that an account existed, and daily totals of the
+    processing used. Copies in backups go when the backups do.</p>
+  <p>To leave the waitlist, or if you cannot sign in, {% if contact_email %}write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>{% else %}write to the contact address. A contact address will be added here before launch.{% endif %}</p>
 
   <h2>AI</h2>
   <p>Episodes are written and read by AI. Every new episode says so at the start.</p>

@@ -1,7 +1,7 @@
 # EAR-65: expire old episode copies in the audio bucket
 
 After EAR-65 the box keeps only each listener's latest 50 episodes. The host timer's `aws s3 sync`
-has no `--delete`, so the bucket keeps every episode forever. This rule expires them by age.
+has no `--delete` until EAR-60b is applied, so the bucket keeps every episode forever. This rule expires them by age.
 
 Note: `earbrief.tf` says "no expiry, since the archive is the point". This reverses that decision;
 apply it only if you agree the bucket is a recent-episodes backup, not an archive. At one listener
