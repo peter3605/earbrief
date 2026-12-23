@@ -1473,7 +1473,7 @@ and 2 when `NTFY_TOPIC` is unset.
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
 | `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. The box sets 300 once, in the shared settings, so every service that builds an episode (`worker`, `tick`, `jobs`) has it (Peter, 2026-12-10) |
-| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
+| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. The box sets `1` on `web` (EAR-67) |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
@@ -1530,7 +1530,8 @@ and rerun the command.
 
 **Defaults the numbers imply** (implied by one-listener data; none is measured with two):
 
-- `MAX_ACTIVE_LISTENERS`: keep 10. The cap leaves out the primary, so ten capped listeners mean at
+- `MAX_ACTIVE_LISTENERS`: keep 10 in code; the box sets 6 for launch, Peter plus five (EAR-67). The
+  cap counts the primary only once a user is linked to it. If none is, ten capped listeners mean at
   least eleven runs (`add-listener` listeners come on top). The primary's run ends by 1,038 s at
   worst; each further listener added at most 117 s of their own stages on the measured days (and no
   shared stages, once the day's stories are built). The primary plus ten listeners at concurrency 1

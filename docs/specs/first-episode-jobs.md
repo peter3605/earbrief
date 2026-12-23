@@ -9,7 +9,7 @@ differs.
 
 | Name | Where | Default | Meaning |
 |---|---|---|---|
-| `FIRST_EPISODE_JOBS` | web (box compose, left unset until the timer exists) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page keeps today's "first episode arrives tomorrow" line (EI-11). |
+| `FIRST_EPISODE_JOBS` | web (box compose, set to `1` since EAR-67) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page keeps today's "first episode arrives tomorrow" line (EI-11). |
 
 The job runner itself needs no setting: with no queued jobs it does nothing.
 

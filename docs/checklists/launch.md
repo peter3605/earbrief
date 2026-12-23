@@ -26,17 +26,21 @@ settings.
 
 ## 2. Turn mail on
 
-One commit to `main`, in the shared settings block of `box/docker-compose.box.yml`:
+**Merging this opens the public waitlist:** `/waitlist` and `/signin` go live when the deploy ends.
+Joining sends nothing; you send every invite. One commit to `main`, on the `web` service in
+`box/docker-compose.box.yml` (only `web` sends mail):
 
 ```yaml
     SMTP_HOST: email-smtp.us-east-1.amazonaws.com
     SMTP_PORT: "587"
     MAIL_FROM: signin@earbrief.peterho.dev
     MAX_ACTIVE_LISTENERS: "6"      # you plus five; raise it later, never above what the spend cap allows
+    FIRST_EPISODE_JOBS: "1"        # the timer is installed (apps-infra PR 25, 2026-12-22)
 ```
 
 `MAX_ACTIVE_LISTENERS` defaults to 10; set it to the number you mean to invite so a slip on `/admin`
-cannot invite more. Merge and let it deploy (watch the workflow to the end).
+cannot invite more. You count once your user is linked to the primary listener (after-merge EAR-54),
+and a test account holds a slot until you delete it. Merge and let it deploy (watch the workflow to the end).
 
 ## 3. Checks before opening the waitlist
 
