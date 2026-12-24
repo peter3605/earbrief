@@ -5,15 +5,15 @@ Summary: The diff is exactly the ten `uses:` version changes in the brief's tabl
 ci.yml and image.yml, `amazon-ecr-login@v2` unchanged, and nothing else in any workflow (inputs,
 comments, ordering and whitespace are unchanged; ci-gate.yml has no `uses:` and is untouched). Every
 input still passed (`enable-cache`, `node-version`, `role-to-assume`, `aws-region`, `provenance`,
-`sbom`, `cache-from/to type=gha`, `tags`) is one that decision 0025 checked against each
+`sbom`, `cache-from/to type=gha`, `tags`) is one that decision 0026 checked against each
 action's breaking changes. The deploy job keeps `id-token: write` for configure-aws-credentials@v6.
 
 Findings:
 - [Note] .github/workflows/ci.yml:50: `setup-uv@v10.4.2` is an exact tag, not a major. This is
-  deliberate and recorded in decision 0025 (no floating tags exist since v8). It will not pick up
+  deliberate and recorded in decision 0026 (no floating tags exist since v8). It will not pick up
   fixes on its own. Bumping it is a manual job until Dependabot is turned on, which is out of scope.
 - [Note] .github/workflows/ci.yml:50: since setup-uv v9, `prune-cache` defaults to false, so the
-  uv cache saved to the Actions cache will grow more than before. Decision 0025 accepts this and
+  uv cache saved to the Actions cache will grow more than before. Decision 0026 accepts this and
   names the fix (`prune-cache: true`) if it becomes a problem.
 - [Note] .github/workflows/image.yml:108,160: the new buildx/build-push majors may not reuse the
   existing `type=gha` cache entries, so the first PR build and the first main build may be slow,

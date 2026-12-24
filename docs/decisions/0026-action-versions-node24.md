@@ -1,4 +1,4 @@
-# 0025: GitHub Actions on their Node 24 majors; setup-uv pinned to an exact release
+# 0026: GitHub Actions on their Node 24 majors; setup-uv pinned to an exact release
 
 Date: 2026-12-15 · Story: EAR-B37 · Status: decided by the orchestrator.
 

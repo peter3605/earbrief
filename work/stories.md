@@ -371,3 +371,131 @@ Board: (see Launch Control, EAR-B37) · Estimate XS · Seq 95.8 (added 2026-12-1
 **Done when:** Every `uses:` in .github/workflows/ is on the current major release of its action that runs on Node 24 (actions/checkout, actions/setup-node, astral-sh/setup-uv, aws-actions/amazon-ecr-login, aws-actions/configure-aws-credentials, docker/build-push-action, docker/setup-buildx-action), still pinned to a major as today; CI, ci-gate and the PR's image build pass with no Node 20 deprecation annotation; nothing else in the workflows changes; docs/checklists/after-merge.md has a check for the first image run on main after merge.
 
 **Notes and traps:** From image run #1 on main (2026-12-10): GitHub forces checkout@v4, configure-aws-credentials@v4, build-push-action@v6 and setup-buildx-action@v3 onto Node 24 and warns. Look up each action's current major on its GitHub releases page (WebFetch) and read the changelog for removed or renamed inputs. The deploy job only runs on push to main, so the AWS sign-in, ECR login and push can't be proven on the PR: that check goes in after-merge.md, and Peter watches the first deploy.
+
+## EAR-B38: One listener's crash never costs another their episode
+
+Board: https://app.notion.com/p/440074d920fe81d3a97ffcb9d96f8024 · Estimate S · Seq 96 (added 2026-12-24)
+
+**Done when:** In the morning run, an unexpected exception while building one listener rolls back that listener, writes a `pipeline_runs` row with outcome `error` and the tokens and characters already spent, logs the exception type only, and every other listener still builds; this holds when the primary fails too; if the primary fails before the shared stories exist, the next listener builds them as today; exit status and the first-failure line are unchanged; tests cover listener 2 of 4 raising `RuntimeError` at `LISTENER_CONCURRENCY` 1 and 2, and the primary raising.
+
+**Notes and traps:** Phase I, run 13 (plan I1). `_Morning.run_one` in `run.py` re-raises when `self.plan is None`, which cancels the others in `run_concurrently`. ffmpeg failures in publish are plain `RuntimeError`. The hourly tick already contains this for everyone but the primary. Decide what a lost database connection does, and record it. `jobs._account_for_failed_run` is the pattern for spend. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B39: Share the spend cap fairly
+
+Board: https://app.notion.com/p/440074d920fe8160ae37db6bd55f3fe0 · Estimate S · Seq 97 · Blocked by EAR-B38 (added 2026-12-24)
+
+**Done when:** After the primary, listeners build in order of who has gone longest without a published episode, then a stable rotation keyed on the date; the same date always gives the same order; reruns stay idempotent; a test with a cap that fits half the listeners shows everyone gets an episode within two days.
+
+**Notes and traps:** Phase I, run 13 (plan I2). Today the order is listener id, so the newest always lose. Touches EI-6 and EI-11. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B40: Prune the voice cache, and clear it on account deletion
+
+Board: https://app.notion.com/p/440074d920fe8163a331d834b51fa678 · Estimate S · Seq 98 (added 2026-12-24)
+
+**Done when:** Files in `AUDIO_DIR/cache` unused for 7 days are removed by the existing best-effort cleanup; a file needed by a `scripted` or `rendered` episode is never removed; deleting an account removes its voiced segments from the cache unless another listener's segment uses the same key; a second run removes nothing; the privacy page's wording matches; tests cover each.
+
+**Notes and traps:** Phase I, run 13 (plan I3). `docs/specs/audio-cleanup.md` lists this as not covered. The web container mounts audio read-only, so deletion goes through `audio_deletions`. Cache keys come from text, voice, settings and model, and must be worked out before the segments are deleted. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B41: New look: tokens, type and shared parts
+
+Board: https://app.notion.com/p/440074d920fe81ee8680e5adeb190457 · Estimate M · Seq 99 (added 2026-12-24)
+
+**Done when:** `base.html` and `earbrief.css` carry the redesign's colours, type scale, buttons, fields, switches and header and footer in light and dark; there is one colour per section with a neutral fallback; every text and background pair passes the contrast test, section colours included; every existing page still renders and is readable; the new decision and `docs/specs/web-layout.md` are written.
+
+**Notes and traps:** Phase I, run 13 (plan I4). Colours, type and words: `docs/design/redesign/README.md`. Approvals (the font, replacing decision 0009, changing look-pinning tests) and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B42: Give each story a section
+
+Board: https://app.notion.com/p/440074d920fe81d39cf4c232e846c9b0 · Estimate S · Seq 100 (added 2026-12-24)
+
+**Done when:** A story segment's section is worked out by code from `config/sections.yaml`, in the web player context and as an optional `section` in `/api/v1` episode detail; the `/api/v1/episodes` list has each story's section and length as an optional field; an episode without one gives null; another listener's data never appears; `docs/api/openapi.json` is regenerated and the iOS tests still pass.
+
+**Notes and traps:** Phase I, run 13 (plan I5). Use the item the listener actually heard (`segments.item_id`), as `why.py` does. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B43: Rebuild the home page
+
+Board: https://app.notion.com/p/440074d920fe81ea95cccee5dcf2f893 · Estimate M · Seq 101 · Blocked by EAR-B41, EAR-B42 (added 2026-12-24)
+
+**Done when:** `/` matches `Main.dc.html`; the sample's running order is the hero with row heights set by story length, and drives the real `<audio>`; the waitlist form and the sign-in-off state both work; the page reads no database, makes no outside request and stays inside the page-weight test; every claim has its claims test.
+
+**Notes and traps:** Phase I, run 13 (plan I6). `sample/episode.json` has no sections. Add them by hand to the file and to `sample.py`'s format. The sample itself still needs replacing by Peter: two of its six stories are Formula 1, which nobody can pick. Run 13 stops after this so Peter can look at the page. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B44: Sign-up in two steps
+
+Board: https://app.notion.com/p/440074d920fe8122995cd07c7a776f7b · Estimate M · Seq 102 (added 2026-12-24)
+
+**Done when:** Step 1 is topics and free text, as in `Topics.dc.html`, with the episode preview filling as topics are picked; step 2 is choosing a podcast app, with the private link's warning; the time zone is detected and can be changed; both steps work without JavaScript; the first-episode progress still shows; the iOS onboarding calls still work.
+
+**Notes and traps:** Phase J, run 14 (plan J1): not started, waits for Peter to see run 13's home page. OPML import moves to Your mix. Keep the server functions that the API shares. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B45: Rebuild Today
+
+Board: https://app.notion.com/p/440074d920fe81ffa3a6c62e48843e77 · Estimate M · Seq 103 · Blocked by EAR-B44 (added 2026-12-24)
+
+**Done when:** `/account` matches `Today.dc.html`: one large player, a scrubber divided by story, one More like this / Less like this pair for the story playing, and sources inside the open story; ratings use the existing route and values; an episode with no sections, no reasons, or none published yet each reads well; dates are written as days, never ISO.
+
+**Notes and traps:** Phase J, run 14 (plan J2): not started, waits for Peter. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B46: Build Your mix
+
+Board: https://app.notion.com/p/440074d920fe810ab4cccfa7254486c4 · Estimate M · Seq 104 · Blocked by EAR-B45 (added 2026-12-24)
+
+**Done when:** `/account/mix` holds topics, the listener's own words with switches, OPML import and the time zone; `/account/topics` and `/account/rules` redirect to it; every form keeps its credential and origin checks.
+
+**Notes and traps:** Phase J, run 14 (plan J3): not started, waits for Peter. The design draws this screen only for iPhone (`AppMix`). Adapt it to the web. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B47: Move the remaining pages to the new look
+
+Board: https://app.notion.com/p/440074d920fe817aa633fdc4f68d6142 · Estimate M · Seq 105 · Blocked by EAR-B46 (added 2026-12-24)
+
+**Done when:** Waitlist, sign-in and its notices, how it works, privacy, terms, feedback, `/listen`, podcast app, and delete account all use the new system, with their meaning unchanged; admin pages stay readable; axe-core reports nothing on any page in light or dark.
+
+**Notes and traps:** Phase J, run 14 (plan J4): not started, waits for Peter. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B48: Plan shared stories (document only)
+
+Board: https://app.notion.com/p/440074d920fe81b5a0b0c91971abc2cd · Estimate S · Seq 106 (added 2026-12-24)
+
+**Done when:** `docs/specs/shared-segments.md` and a decision record, marked proposed, cover: shared story text and audio and their keys; the personal open, sign-off and order; what happens to style notes, comparing selection only, two or three set versions, and full personal writing for the primary; isolation of forwarded newsletters and `primary_only` sources (EI-4); grounding, the judge, caps and deletion; cost and run time at 10, 50, 100 and 500 listeners with every estimate labelled; a rollout behind a setting that is off by default; and the questions only Peter can answer. No code and no paid calls. `docs/DESIGN.md` is not edited.
+
+**Notes and traps:** Phase J, run 14 (plan J5): not started, waits for Peter. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B49: iPhone: theme, three tabs and a player that keeps playing
+
+Board: https://app.notion.com/p/440074d920fe81fb8a15f021f58b1d1e · Estimate M · Seq 107 (added 2026-12-24)
+
+**Done when:** One theme file holds colours, type that follows Dynamic Type, spacing and section colours; the tabs are Today, Earlier and Your mix; one player lives above the tabs, playback carries on when the player closes or the tab changes, and a mini player sits above the tab bar; listening events stay correct, with the spec and tests updated for when a session now ends.
+
+**Notes and traps:** Phase K, run 15 (plan K1): not started, waits for Peter. Today `HomeView` calls `services.closeCurrent()` when the player is popped. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B50: iPhone: Today and Earlier
+
+Board: https://app.notion.com/p/440074d920fe8106b531c73df1d44dc3 · Estimate M · Seq 108 · Blocked by EAR-B49 (added 2026-12-24)
+
+**Done when:** They match `AppToday`, `AppMaking`, `AppOffline`, `AppMissed` and `AppEarlier`; the older-episode panel shows only when one is downloaded; replies without sections still load.
+
+**Notes and traps:** Phase K, run 15 (plan K2): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B51: iPhone: Now playing, and sources and why
+
+Board: https://app.notion.com/p/440074d920fe81389ec1d6cff6c34260 · Estimate M · Seq 109 · Blocked by EAR-B49 (added 2026-12-24)
+
+**Done when:** They match `AppPlaying` and `AppWhy`; the scrubber is divided by story; there is one rating pair; lock-screen controls and downloads still work.
+
+**Notes and traps:** Phase K, run 15 (plan K3): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B52: iPhone: Your mix and Settings
+
+Board: https://app.notion.com/p/440074d920fe817c8a7ae77284822030 · Estimate M · Seq 110 · Blocked by EAR-B49 (added 2026-12-24)
+
+**Done when:** They match `AppMix` and `AppSettings`; topics save as they change and a failed save says so and restores the choice; sign out, delete account and Apple linking still work.
+
+**Notes and traps:** Phase K, run 15 (plan K4): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+
+## EAR-B53: iPhone: sign-in and sign-up
+
+Board: https://app.notion.com/p/440074d920fe8140aba5f08a011c143f · Estimate S · Seq 111 · Blocked by EAR-B52 (added 2026-12-24)
+
+**Done when:** They match `AppSignIn`, `AppPickTopics` and `AppPickApp`; Apple's own button is used; "I have a link" opens the paste field; an account with no invite gets a clear screen.
+
+**Notes and traps:** Phase K, run 15 (plan K5): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App: Sign-up, topics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#1D1A45}a:hover{color:#1D1A45}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #4A3FC4;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; font-family: 'Schibsted Grotesk', sans-serif; color: #1D1A45; background: #FFFFFF; display: flex; flex-direction: column">
+  <div style="padding: 60px 20px 0; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px">
+    <p style="margin: 0; font-size: 16px; color: #5F5C84">Step 1 of 2</p>
+    <h1 style="margin: 0; font-size: 36px; line-height: 1; letter-spacing: -0.045em; font-weight: 800">What do you want to hear about?</h1>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <sc-for list="{{ topics }}" as="t" hint-placeholder-count="9">
+        <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="height: 68px; padding: 0 14px; border: 2px solid {{ t.line }}; border-radius: 12px; background: {{ t.bg }}; color: #1D1A45; font-size: 17px; line-height: 1.15; font-weight: 700; text-align: left">{{ t.name }}</button>
+      </sc-for>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <label for="own" style="font-size: 17px; font-weight: 700">Anything more specific?</label>
+      <input id="own" type="text" placeholder="More about batteries" style="box-sizing: border-box; width: 100%; height: 52px; padding: 0 14px; border: 2px solid #1D1A45; border-radius: 12px; font: inherit; font-size: 17px; color: #1D1A45">
+    </div>
+  </div>
+  <div style="flex: none; background: #FFC633; padding: 14px 20px 32px; display: flex; flex-direction: column; gap: 12px">
+    <div aria-hidden="true" style="display: flex; gap: 3px; height: 22px; border-radius: 5px; overflow: hidden; background: #F0B31E"><sc-for list="{{ chosen }}" as="c" hint-placeholder-count="3"><span style="flex: 1; background: {{ c.color }}"></span></sc-for></div>
+    <a href="AppPickApp.dc.html" style="height: 56px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; text-decoration: none; background: #1D1A45; color: #FFFFFF">{{ next }}</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { 
+  constructor(props) { super(props); this.state = { on: [1, 0, 1, 0, 0, 1, 0, 0, 0] }; }
+  renderVals() {
+    const t = [['World news', '#8FD0F5'], ['Business and markets', '#9FE0B8'], ['Technology', '#C9C0FF'], ['Artificial intelligence', '#C9C0FF'], ['Software and cloud', '#C9C0FF'], ['Science', '#F5B6DA'], ['Health and medicine', '#F5B6DA'], ['MLB', '#FFA58B'], ['DC traffic and weather', '#CDD3E4']];
+    const on = this.state.on, n = on.filter(Boolean).length;
+    return {
+      topics: t.map((x, i) => ({ name: x[0], on: !!on[i], bg: on[i] ? x[1] : '#FFFFFF', line: on[i] ? '#1D1A45' : '#8582A6',
+        pick: () => this.setState({ on: on.map((v, j) => j === i ? (v ? 0 : 1) : v) }) })),
+      chosen: t.filter((x, i) => on[i]).map((x) => ({ color: x[1] })),
+      next: n === 0 ? 'Pick at least one' : n === 1 ? 'Continue with 1 topic' : 'Continue with ' + n + ' topics'
+    };
+  }
+ }
+</script>
+</body>
+</html>

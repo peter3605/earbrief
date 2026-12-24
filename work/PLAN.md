@@ -186,14 +186,54 @@ rebase, merge or reset.
     annotation. Say in the summary which annotations remain, if any.
 - **Nothing else.** EAR-47, EAR-B2 and EAR-B13 need real listeners' data and stay as they are.
 
+**Thirteenth run (Peter, 2026-12-24).** Phase I only: EAR-B38 to EAR-B43, in table order, then stop.
+Source: `docs/design/redesign/loop-plan.md`; the board wins if they differ. Peter merged origin/main
+into `loop/public` before the run (c137afe). The draft-PR number stays #3.
+- **Approved by Peter; do not reopen** (runs 13 to 15):
+  - Self-host Schibsted Grotesk (SIL Open Font License) as woff2 in `web/static`, and bundle it in the iOS app, with its licence file. If downloading it is refused, log it under Needs Peter and carry on with the system font behind the same token, so the font can drop in later.
+  - Replace decision 0009 with a new decision for the redesign. Still no CSS framework, no JavaScript build step and no third-party requests at run time.
+  - Change tests that pin old page wording, layout or colours to pin the new ones. Tests of isolation, credentials, claims, contrast, page weight and structure keep their strength.
+  - Rename pages and redirect the old addresses, as the stories say.
+- **Rules for every page and screen** (runs 13 to 15):
+  - The `.dc.html` files and `screens/*.png` are references. Match their layout, colour, type and wording. Do not copy their code.
+  - They show light mode at one size. Derive dark mode from the same tokens. Web pages must work at 375 and 1280 pixels wide.
+  - Keyboard use, visible focus, reduced motion, 44-pixel targets and no sideways scroll.
+  - Every form still works without JavaScript.
+  - **Looking is part of done.** Tests cannot judge this work. For each page story, after the tester passes, the orchestrator renders the pages with `scripts/render-pages.py` and takes screenshots at 375 and 1280, light and dark. Use a local browser or headless Chrome's `--screenshot`, with no new dependency. For iOS use `xcrun simctl io booted screenshot`. Compare each with its file in `screens/`, list the differences in the review report, and send visible ones back as a fix round. Save the final shots in `docs/screens/<story id>/`. If no screenshot can be taken, do not mark the story done.
+  - The text on public pages must be true of the code. "Checked" is claimed for news stories only.
+  - Listeners never see the words "feed", "RSS" or "rule". Say "podcast app" and "your mix".
+- **The stop.** End the run after EAR-B43, even though later phases have tasks. Peter looks at the
+  home page before the look spreads.
+- **The summary** says where to cut the merge. EAR-B38 to EAR-B40 change the morning run, so suggest
+  merging them as a piece of their own, after 07:00 ET, and list what the next morning's log should show.
+
+**Fourteenth run (planned 2026-12-24; waits for Peter).** Phase J only: EAR-B44 to EAR-B48, then stop.
+Do not start it until Peter has seen run 13's home page and said to go; Peter's go turns the
+phase's statuses to `todo`.
+- The approvals and rules in the thirteenth run's paragraph apply unchanged.
+- EAR-B48 is a document only: no code, no paid calls, and `docs/DESIGN.md` is not edited.
+- The summary says where to cut the merge.
+
+**Fifteenth run (planned 2026-12-24; waits for Peter).** Phase K only: EAR-B49 to EAR-B53, then stop.
+It can follow run 14 without waiting for a merge, because it all lives on `loop/public`, but it still
+needs Peter's go, which turns the phase's statuses to `todo`.
+- The approvals and rules in the thirteenth run's paragraph apply unchanged. Screenshots come from
+  `xcrun simctl io booted screenshot`.
+- Read `docs/specs/ios-app.md`, `docs/specs/listen-events.md` and decisions 0017, 0018 and 0020. Keep
+  the API client, auth, download store, listen queue and tracker. iOS 17, no packages.
+- Every story checks VoiceOver labels, the largest accessibility text size, dark mode, and a small and
+  a large iPhone.
+- The summary says where to cut the merge.
+
 **Done when:**
 
-- Every task below is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
+- Every task in the run's phase is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
 - Every commit is on `loop/public`, pushed, with CI green on the draft PR.
 - `docs/checklists/after-merge.md` lists everything only Peter can do or check, by story.
 - Each finished story is In Review on Launch Control (or its update is in `work/BOARD.md`).
 
-Status is one of `todo`, `in progress`, `done`, `blocked`.
+Status is one of `todo`, `in progress`, `done`, `blocked`, or `not started: waits for Peter` (never pick
+these up; only Peter turns them to `todo`).
 
 ## Phase A: fixes from the plan review
 
@@ -303,6 +343,41 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-B37 | Move every GitHub Action off Node 20 | | done |
+
+## Phase I: thirteenth run, safe mornings and the first page
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B38 | One listener's crash never costs another their episode |  | todo |
+| EAR-B39 | Share the spend cap fairly | EAR-B38 | todo |
+| EAR-B40 | Prune the voice cache, and clear it on account deletion |  | todo |
+| EAR-B41 | New look: tokens, type and shared parts |  | todo |
+| EAR-B42 | Give each story a section |  | todo |
+| EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | todo |
+
+## Phase J: fourteenth run, the rest of the web and the plan for shared stories
+
+not started: waits for Peter.
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B44 | Sign-up in two steps |  | not started: waits for Peter |
+| EAR-B45 | Rebuild Today | EAR-B44 | not started: waits for Peter |
+| EAR-B46 | Build Your mix | EAR-B45 | not started: waits for Peter |
+| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | not started: waits for Peter |
+| EAR-B48 | Plan shared stories (document only) |  | not started: waits for Peter |
+
+## Phase K: fifteenth run, the iPhone app
+
+not started: waits for Peter.
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B49 | iPhone: theme, three tabs and a player that keeps playing |  | not started: waits for Peter |
+| EAR-B50 | iPhone: Today and Earlier | EAR-B49 | not started: waits for Peter |
+| EAR-B51 | iPhone: Now playing, and sources and why | EAR-B49 | not started: waits for Peter |
+| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | not started: waits for Peter |
+| EAR-B53 | iPhone: sign-in and sign-up | EAR-B52 | not started: waits for Peter |
 
 ## Notes
 

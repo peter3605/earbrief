@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App: Now playing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#FFFFFF}a:hover{color:#FFC633}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #FFC633;outline-offset:3px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; font-family: 'Schibsted Grotesk', sans-serif; color: #FFFFFF; background: #1D1A45; padding: 56px 20px 32px; display: flex; flex-direction: column">
+  <div style="display: flex; align-items: center; justify-content: space-between">
+    <a href="AppToday.dc.html" aria-label="Close player" style="width: 44px; height: 44px; margin-left: -10px; display: grid; place-items: center"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5l8 8 8-8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></a>
+    <p style="margin: 0; font-size: 16px; font-weight: 600">Thursday’s episode</p>
+    <button type="button" aria-label="Playback speed, 1 times" style="width: 44px; height: 44px; border: 0; background: transparent; color: #FFFFFF; font-size: 17px; font-weight: 700">1×</button>
+  </div>
+  <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px">
+    <span style="align-self: flex-start; padding: 5px 12px; border-radius: 6px; background: {{ now.color }}; color: #1D1A45; font-size: 15px; font-weight: 700">{{ now.section }}</span>
+    <h1 style="margin: 0; font-size: 40px; line-height: 1.04; letter-spacing: -0.04em; font-weight: 800">{{ now.title }}</h1>
+    <a href="AppWhy.dc.html" style="align-self: flex-start; font-size: 17px; font-weight: 600; padding: 10px 0; text-underline-offset: 4px">Sources and why you got this</a>
+  </div>
+  <div style="display: flex; gap: 10px; margin-bottom: 24px">
+    <button type="button" onClick="{{ now.more }}" aria-pressed="{{ now.isMore }}" style="flex: 1; height: 52px; border: 0; border-radius: 12px; background: {{ now.moreBg }}; color: {{ now.moreFg }}; font-size: 17px; font-weight: 700">More like this</button>
+    <button type="button" onClick="{{ now.less }}" aria-pressed="{{ now.isLess }}" style="flex: 1; height: 52px; border: 0; border-radius: 12px; background: {{ now.lessBg }}; color: {{ now.lessFg }}; font-size: 17px; font-weight: 700">Less like this</button>
+  </div>
+  <div role="group" aria-label="Skip to a story" style="display: flex; gap: 3px">
+    <sc-for list="{{ stories }}" as="s" hint-placeholder-count="6">
+      <button type="button" onClick="{{ s.pick }}" aria-label="{{ s.title }}" style="flex: {{ s.sec }} 1 0; min-width: 0; height: 44px; padding: 13px 0; border: 0; background: transparent"><span style="display: block; height: 18px; border-radius: 4px; background: {{ s.bar }}"></span></button>
+    </sc-for>
+  </div>
+  <div style="display: flex; justify-content: space-between; font-size: 15px; color: #D5D2F0; font-variant-numeric: tabular-nums"><span>{{ now.start }}</span><span>6:22</span></div>
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 20px 4px 0">
+    <button type="button" onClick="{{ prev }}" aria-label="Previous story" style="width: 52px; height: 52px; border: 0; background: transparent; color: #FFFFFF"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L8 12l12 8zM4 4h3v16H4z" fill="currentColor"></path></svg></button>
+    <button type="button" aria-label="Back 15 seconds" style="width: 52px; height: 52px; border: 0; background: transparent; color: #FFFFFF; font-size: 18px; font-weight: 700">−15</button>
+    <button type="button" onClick="{{ toggle }}" aria-label="{{ playLabel }}" style="width: 84px; height: 84px; border: 0; border-radius: 50%; background: #FFC633; color: #1D1A45; display: grid; place-items: center">
+      <sc-if value="{{ paused }}" hint-placeholder-val="{{ false }}"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"></path></svg></sc-if>
+      <sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"></path></svg></sc-if>
+    </button>
+    <button type="button" aria-label="Forward 30 seconds" style="width: 52px; height: 52px; border: 0; background: transparent; color: #FFFFFF; font-size: 18px; font-weight: 700">+30</button>
+    <button type="button" onClick="{{ next }}" aria-label="Next story" style="width: 52px; height: 52px; border: 0; background: transparent; color: #FFFFFF"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l12 8-12 8zM17 4h3v16h-3z" fill="currentColor"></path></svg></button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { at: 1, playing: true, rate: {} }; }
+  renderVals() {
+    const st = this.state;
+    const rows = [
+      ['World', 'China investigates Politburo member Chen Jining', 60, '#8FD0F5', 11],
+      ['Business', 'Dell rises as AI demand more than doubles sales', 74, '#9FE0B8', 71],
+      ['Sports', 'Tom Hart is Max Verstappen’s new race engineer', 60, '#FFA58B', 145],
+      ['Business', 'Fed releases minutes from its discount rate meetings', 65, '#9FE0B8', 205],
+      ['Sports', 'Five drivers most likely to win in Qatar', 56, '#FFA58B', 270],
+      ['Sports', 'Orioles sign ‘Fastball Freddy’ to a record deal', 54, '#FFA58B', 326]
+    ];
+    const n = rows[st.at], r = st.rate[st.at] || 0, len = rows.length;
+    const go = (i) => () => this.setState({ at: (i + len) % len, playing: true });
+    const rate = (v) => () => this.setState({ rate: { ...st.rate, [st.at]: r === v ? 0 : v } });
+    return {
+      playing: st.playing, paused: !st.playing, playLabel: st.playing ? 'Pause' : 'Play',
+      toggle: () => this.setState({ playing: !st.playing }), next: go(st.at + 1), prev: go(st.at - 1),
+      now: { section: n[0], title: n[1], color: n[3], start: Math.floor(n[4] / 60) + ':' + String(n[4] % 60).padStart(2, '0'),
+        more: rate(1), less: rate(-1), isMore: r === 1, isLess: r === -1,
+        moreBg: r === 1 ? '#FFC633' : '#393572', moreFg: r === 1 ? '#1D1A45' : '#FFFFFF',
+        lessBg: r === -1 ? '#FFC633' : '#393572', lessFg: r === -1 ? '#1D1A45' : '#FFFFFF' },
+      stories: rows.map((x, i) => ({ title: x[1], sec: x[2], bar: i === st.at ? x[3] : '#5A568C', pick: go(i) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

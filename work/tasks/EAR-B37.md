@@ -9,7 +9,7 @@ Node 20 actions onto Node 24 and warning on every run.
 
 ## Context to read
 - `work/stories.md`, "EAR-B37": done-when and notes.
-- `docs/decisions/0025-action-versions-node24.md`: the version for each action, why, and the
+- `docs/decisions/0026-action-versions-node24.md`: the version for each action, why, and the
   breaking changes already checked against our inputs. Do not look the versions up again.
 - `.github/workflows/ci.yml`, `.github/workflows/image.yml`. `ci-gate.yml` has no `uses:`; leave it.
 
@@ -31,7 +31,7 @@ comments, step names, ordering or whitespace.
 | image.yml | 160 | `docker/setup-buildx-action@v3` | `docker/setup-buildx-action@v4` |
 | image.yml | 164 | `docker/build-push-action@v6` | `docker/build-push-action@v7` |
 
-`setup-uv` is pinned to an exact release on purpose (decision 0025): no `@v10` tag exists.
+`setup-uv` is pinned to an exact release on purpose (decision 0026): no `@v10` tag exists.
 
 ## Out of scope
 - Any other workflow change (inputs such as `prune-cache`, Node version 22, SHA pinning, Dependabot).
