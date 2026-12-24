@@ -9,7 +9,8 @@ and the replace/ask-permission rule; the Method section lists fetched and failed
 rows say the terms were unread and Peter confirms; the ESPN rows cite Section 2A and the Disney
 quote's punctuation; the NBCUniversal rows quote Section 2.1; Forwarded newsletters points to
 EAR-50; every source proposed for EAR-52 has a `keep` row (EAR-51); every row has one of the
-allowed decisions in its last column (EAR-49).
+allowed decisions in its last column (EAR-49); ``primary_only`` in config/sources.yaml matches that
+column, and the topic recount matches config/topics.yaml (EAR-70).
 """
 
 from __future__ import annotations
@@ -19,6 +20,9 @@ from pathlib import Path
 
 import yaml
 
+from earbrief.sources import load_sources
+from earbrief.topics import load_topics, outlets
+
 ROOT = Path(__file__).resolve().parent.parent
 TERMS = {"personal use only", "commercial use allowed", "no terms found", "public domain"}
 RECS = {"keep", "replace", "ask permission"}
@@ -26,13 +30,25 @@ DECISIONS = {
     "keep",
     "keep (forwarder only, EAR-50)",
     "primary only",
-    "primary only until read (EAR-71)",
+    "keep (Peter, EAR-71, 2026-12-21)",
+    "primary only until Peter decides (EAR-73)",
+}
+
+# EAR-73: second outlets whose terms could not be read. Making one public takes it off this list.
+AWAITING_PETER = {
+    "Politico",
+    "The 51st",
+    "The Guardian NFL",
+    "The Guardian NBA",
+    "Daily Faceoff",
+    "The Guardian Football",
 }
 
 
 def _full_rows() -> list[list[str]]:
     rows = []
-    for line in (ROOT / "docs" / "source-terms.md").read_text().splitlines():
+    table = (ROOT / "docs" / "source-terms.md").read_text().split("## Topic recount")[0]
+    for line in table.splitlines():
         if line.startswith("|") and not line.startswith("|---") and "Terms link" not in line:
             rows.append([c.strip() for c in line.strip().strip("|").split("|")])
     return rows
@@ -113,6 +129,12 @@ def test_method_section_lists_fetched_and_failed_pages() -> None:
         "MarketWatch Top Stories": "Dow Jones",
         "NPR News": "NPR",
         "NPR Science": "NPR",
+        "Politico": "Politico",
+        "The 51st": "The 51st",
+        "The Guardian NFL": "Guardian",
+        "The Guardian NBA": "Guardian",
+        "Daily Faceoff": "Daily Faceoff",
+        "The Guardian Football": "Guardian",
     }
     failed = method.split("Could not fetch", 1)[1].split("\n- ", 1)[0]
     for name, *_rest, notes in _rows():
@@ -339,7 +361,45 @@ def test_every_row_has_an_allowed_decision() -> None:
     for r in _full_rows():
         name, terms, decision = r[0], r[2], r[-1]
         assert decision in DECISIONS, name
-        # Only public-domain sources are public; the rest stay with one listener.
+        # Public: public-domain sources, and the 20 with unread terms that Peter decided on.
         assert (decision == "keep") == (terms == "public domain"), name
         assert (decision == "primary only") == (terms == "personal use only"), name
         assert (decision == "keep (forwarder only, EAR-50)") == (name == "Forwarded newsletters")
+        assert (decision == "keep (Peter, EAR-71, 2026-12-21)") == (
+            terms == "no terms found"
+            and name != "Forwarded newsletters"
+            and name not in AWAITING_PETER
+        ), name
+        waiting = decision == "primary only until Peter decides (EAR-73)"
+        assert waiting == (name in AWAITING_PETER), name
+        assert name not in AWAITING_PETER or terms == "no terms found", name
+
+
+# EAR-70: the decision is what the code runs on.
+
+
+def test_primary_only_marks_match_the_decision_column() -> None:
+    decided = {r[0] for r in _full_rows() if r[-1].startswith("primary only")}
+    marked = {spec.name for spec in load_sources() if spec.primary_only}
+    assert marked == decided and len(marked) == 12 + len(AWAITING_PETER)
+
+
+def test_the_topic_recount_matches_the_catalog() -> None:
+    sources = load_sources()
+    by_name = {spec.name: spec for spec in sources}
+    section = _text().split("## Topic recount")[1].split("## Method")[0]
+    rows = [
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in section.splitlines()
+        if line.startswith("|") and not line.startswith(("|---", "| Topic |"))
+    ]
+    expected = []
+    for topic in load_topics(sources=sources):
+        public = [n for n in topic.sources if not by_name[n].primary_only]
+        assert len(outlets(topic, sources)) == len(public), "name publishers, not feeds"
+        named = ", ".join(public) or "none"
+        if topic.local:
+            named = "none (live local data, no outlets)"
+        status = "hidden" if topic.hidden else "beta" if topic.beta else "public"
+        expected.append([topic.name, named, status])
+    assert rows == expected

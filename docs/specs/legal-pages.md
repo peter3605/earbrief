@@ -1,13 +1,12 @@
 # Legal pages and the AI disclosure
 
-Story: EAR-62. Drafts only, not legal advice; Peter reviews the text in EAR-63.
+Story: EAR-62. Not legal advice; Peter approved the text in EAR-63.
 
 ## Routes
 - `GET /privacy` and `GET /terms`: public, no credential, 200 for everyone. Rendered from checked-in
   templates (`web/templates/privacy.html`, `terms.html`) and config only, never from listener data
   (EI-5). Plain HTML in the style of `index.html`; no new dependency.
-- Each page starts with a visible notice: "Draft: under review, not yet in effect." It stays until
-  Peter removes it in EAR-63.
+- No draft notice: Peter approved the text in EAR-63 (2026-12-22).
 - Each page shows "Last updated: <date>" from a constant in the template (the date the text was
   written), not today's date.
 
@@ -19,31 +18,38 @@ Story: EAR-62. Drafts only, not legal advice; Peter reviews the text in EAR-63.
   both pages next to its submit button; there is no sign-up form today.
 
 ## Setting
-- `LEGAL_CONTACT_EMAIL` (non-secret; `box/docker-compose.box.yml` when Peter sets it). Default unset.
+- `LEGAL_CONTACT_EMAIL` (non-secret; set for `web` in `box/docker-compose.box.yml`). Default unset.
   Set: both pages show it as the address for questions and deletion requests. Unset: they say
   "A contact address will be added here before launch." Nothing else depends on it (EI-11).
-  The code sets no default address (Peter, 2026-12-01); Peter sets it on the box.
+  The code sets no default address (Peter, 2026-12-01); Peter chose the box's in EAR-63.
 
 ## What the privacy page must say
-Short, plain, specific to what the code does. Every claim below is true of the code today, except
-those marked *(with accounts)*, which describe EAR-54 and are worded as "when you sign up".
+Short, plain, specific to what the code does. Checked against the code on 2026-12-22 (EAR-63).
 
 | Claim | Where it is true |
 |---|---|
-| Email address, to sign in and to send sign-in links *(with accounts)* | EAR-54 (not built) |
-| The topics and interests you choose; preferences you type, stored as you typed them | `profile.interests`, `preferences.text_raw` |
-| Your thumbs up/down on stories, and which stories each episode had | `segment_ratings`, `segments`, `candidate_outcomes` |
-| Listening: which part of the audio was fetched, and keyed hashes of your IP address and user agent, never the raw values | `listen_events` (`ip_hash`, `ua_hash`: HMAC with `LISTEN_SALT`) |
-| Private feed link: we store only a hash of its token | `feed_tokens.token_hash` |
-| Newsletters you forward are used only for your own episodes | `raw_items.listener_id` (EAR-50) |
-| Newsletters you forward are sent to OpenAI to summarize them, including anything in their text (such as your address in a footer) | `email_in.py`, normalize |
-| OpenAI receives your typed preferences, interests and style notes (to understand them and write your episode) and the episode script (to voice it); not your email address or ratings | `preferences.py`, `profile.py`, `script.py`, `openai_client.py` |
-| AWS hosts the app, the database and the audio (us-east-1), and sends sign-in email *(with accounts)* | hosting; SES with EAR-54 |
-| Cloudflare provides DNS, and receives newsletters you forward by email | Email Routing worker |
-| No ads, no analytics, no selling or sharing data with anyone else | no analytics code |
-| Kept while your account exists. Database backups are kept for a limited time and then deleted; the page states no period until Peter confirms what RDS and the weekly copies keep. Episode audio is kept until it is cleaned up (EAR-65) | today nothing expires except feed tokens |
-| To delete everything: write to the contact address; self-serve deletion comes with the account pages *(with accounts)* | no deletion path today (EAR-60) |
+| Waitlist: email address and the topics ticked | `users.email`, `users.requested_topics` |
+| Email address, to sign in and to send sign-in links; time zone; Apple's account ID with Sign in with Apple | `users.email`, `listeners.time_zone`, `users.apple_sub` |
+| Topics and interests; preferences as typed; uploaded subscriptions' titles and descriptions | `listener_topics`, `profile.interests`, `preferences.text_raw`, `opml.py` |
+| Thumbs, and which stories each episode had, used to choose later stories | `segment_ratings`, `segments`, `candidate_outcomes` |
+| Listening: which part of the audio was fetched, and keyed hashes of IP address and user agent, never the raw values | `listen_events` |
+| The iPhone app sends start, finish, skip and stop, with the position | `app_listen_events` |
+| Private feed link: only a hash of its token | `feed_tokens.token_hash` |
+| Keyed hashes of the email and IP address used on forms | `rate_events.key_hash` |
+| One sign-in cookie, 30 days, renewed in use | `SESSION_COOKIE`, `accounts.SESSION_TTL` |
+| OpenAI receives preferences, interests, style notes, uploaded shows and the script; not the email address or ratings | `preferences.py`, `profile.py`, `script.py`, `judge.py`, `tts.py` |
+| AWS hosts everything (us-east-1) and sends email | hosting; SES (EAR-53) |
+| No ads, no analytics services, no selling or sharing | no analytics code |
+| Audio of the latest 50 episodes | `FEED_LIMIT` and `AUDIO_CLEANUP` on the box; the S3 copies only after EAR-60b's `--delete` |
+| Database backups deleted within 100 days | RDS keeps 14 days; weekly dumps expire at 90 days plus 7 for the old version (apps-infra `backups.tf`) |
+| Self-serve deletion, and what is left | `account.delete_account`, `retired_spend` |
+| Waitlist removal by writing to the contact address | no self-serve path |
 | Episodes are written and read by AI | the open's disclosure, below |
+
+Forwarded newsletters are not mentioned: only the primary listener's can arrive (`email_in.py`).
+
+The log and S3 claims rest on apps-infra PR #23 (`docs/checklists/apps-infra/EAR-62.md`,
+`EAR-60b.md`), live on the box since 2026-12-22. Undoing either makes the page untrue.
 
 Anything the text says that is not in this table is a claim the tester checks against the code.
 
@@ -51,14 +57,15 @@ Anything the text says that is not in this table is a claim the tester checks ag
 The privacy page's hashing claims must hold for logs too. The app side is built (EAR-62a) and its
 contract is `docs/specs/access-logs.md`; EAR-62 adds nothing to it. The shared Caddy's log for this
 host is an apps-infra change (`docs/checklists/apps-infra/EAR-62.md`): the privacy page's hashing
-claims are true on the box only after Peter applies it.
+claims depend on it; applied 2026-12-22.
 
 ## What the terms page must say
 Free and invite-only; places are capped and the service may change or stop. Episodes are AI-written
 summaries of other outlets' reporting: they can be wrong, are not advice, and link to the sources,
 which belong to their publishers. The feed link is personal: don't share or republish it. An
-account may be closed for abuse. No warranty. Contact as above. No governing-law or liability text:
-that is Peter's (EAR-63).
+account may be closed for abuse. No warranty. Contact as above. Added by Peter in EAR-63: a minimum
+age of 13 (stated, not checked at sign-up), and a limit on liability as far as the law allows. No governing-law
+clause: Peter chose to leave it out.
 
 ## The AI disclosure in the open
 - Every episode's open segment, as written and voiced, begins with the constant

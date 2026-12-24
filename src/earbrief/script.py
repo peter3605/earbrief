@@ -620,11 +620,16 @@ def load_candidates(
     return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
 
 
-#: The one visibility rule (EI-4): a raw item (alias ``r``) is shared, or the listener's own.
-#: ``why.py`` uses it too, so the sources a listener is shown are the ones ranking counted.
-VISIBLE_RAW_ITEM = "(r.listener_id IS NULL OR r.listener_id = :listener)"
+#: The one visibility rule (EI-4): a raw item (alias ``r``) is shared, or the listener's own;
+#: and its source (alias ``s``) is not ``primary_only``, unless the listener is the primary
+#: (EAR-70). Never NULL, so ``NOT`` gives exactly the hidden items. ``why.py`` uses it too, so
+#: the sources a listener is shown are the ones ranking counted.
+VISIBLE_RAW_ITEM = (
+    "((r.listener_id IS NULL OR r.listener_id = :listener)"
+    f" AND (NOT s.primary_only OR :listener = {PRIMARY}))"
+)
 
-# A story's members that listener ``:listener`` may hear: shared items and their own.
+# A story's members that listener ``:listener`` may hear.
 _VISIBLE_MEMBERS = text(f"""
     SELECT si.story_id, i.id AS item_id, i.title, i.summary, i.entities, i.claim_type,
            i.cites_source, i.importance, i.topics, s.name AS source, s.topics[1] AS source_topic,
@@ -637,13 +642,14 @@ _VISIBLE_MEMBERS = text(f"""
     WHERE si.story_id = ANY(:ids) AND {VISIBLE_RAW_ITEM}
 """)
 
-# Of these stories, the ones with a member private to someone else.
-_HAS_HIDDEN_MEMBER = text("""
+# Of these stories, the ones with a member this listener may not hear.
+_HAS_HIDDEN_MEMBER = text(f"""
     SELECT DISTINCT si.story_id
     FROM story_items si
     JOIN items i ON i.id = si.item_id
     JOIN raw_items r ON r.id = i.raw_item_id
-    WHERE si.story_id = ANY(:ids) AND r.listener_id IS NOT NULL AND r.listener_id <> :listener
+    JOIN sources s ON s.id = r.source_id
+    WHERE si.story_id = ANY(:ids) AND NOT {VISIBLE_RAW_ITEM}
 """)
 
 _ITEM_FIELDS = (
@@ -661,12 +667,12 @@ def _as_listener_sees(
 ) -> list[Pick]:
     """Candidate rows as the listener sees each story (EAR-50, docs/specs/private-items.md).
 
-    A story with every member visible keeps its stored values, so the owner of the private
-    items (today the primary listener) sees exactly what it always did. A story with a member
-    private to someone else is recomputed over the visible members: their representative item
-    supplies the text, and the outlet count and top trust count only what they can see. A story
-    with no visible member is not a candidate. Cluster's own rules do the counting, so there is
-    one rule (decisions 0001, 0004).
+    A story with every member visible keeps its stored values, so the primary listener, who owns
+    the private items and may hear ``primary_only`` sources (EAR-70), sees exactly what it always
+    did. A story with a member hidden from this listener is recomputed over the visible
+    members: their representative item supplies the text, and the outlet count and top trust count
+    only what they can see. A story with no visible member is not a candidate. Cluster's own rules
+    do the counting, so there is one rule (decisions 0001, 0004, 0025).
 
     Recency and the vector are theirs too (EAR-50b): ``last_seen_at`` is the latest visible
     member's, and a story whose visible ``last_seen_at`` is before ``window_start`` is left out,

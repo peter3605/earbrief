@@ -2,6 +2,9 @@
 # A topic names the sources in config/sources.yaml that cover it. The loader
 # (earbrief.topics) enforces the rules: at least two independent outlets (by publisher) unless
 # `beta` (exactly one outlet, primary, trust >= SINGLE_SOURCE_MIN_TRUST) or `local` (no sources).
+# `hidden` (EAR-70) keeps a topic here but offers it to nobody: too few of its sources are outlets
+# every listener may hear. A topic that is not hidden cannot name a `primary_only` source; a hidden
+# one lists the sources it is waiting for. The recount is in docs/source-terms.md.
 # File order is the order the page shows. Synced by `python -m earbrief.sources sync`.
 #
 # Left out for now (no second outlet whose terms row is `keep`, 2026-12-02): tennis (BBC
@@ -16,14 +19,14 @@ topics:
   - key: us_politics
     name: US politics and policy
     description: "US national politics and policy, the decisions made and what they change."
-    sources: [NPR News, PBS NewsHour Politics]
+    hidden: true
+    sources: [NPR News, PBS NewsHour Politics, Politico]
 
   - key: business_markets
     name: Business and markets
     description: "How the stock market moved, major earnings, the Federal Reserve, inflation and jobs."
     sources:
-      - CNBC Top News
-      - CNBC Earnings
+      # Not outlets while primary_only: CNBC Top News, CNBC Earnings.
       - MarketWatch Top Stories
       - Federal Reserve press releases
       - BLS latest numbers
@@ -42,7 +45,8 @@ topics:
   - key: cloud_software
     name: Software and cloud
     description: "Software engineering, cloud infrastructure and open-source news for developers."
-    sources: [AWS News Blog, The GitHub Blog, The Cloudflare Blog, Ars Technica]
+    # Not an outlet while primary_only: AWS News Blog.
+    sources: [The GitHub Blog, The Cloudflare Blog, Ars Technica]
 
   - key: science
     name: Science
@@ -58,33 +62,39 @@ topics:
   - key: nfl
     name: NFL
     description: "The NFL: games, trades, injuries and the league's business."
-    sources: [ESPN NFL, Pro Football Talk, New York Post NFL, Baltimore Ravens]
+    hidden: true
+    sources: [ESPN NFL, Pro Football Talk, New York Post NFL, The Guardian NFL, Baltimore Ravens]
 
   - key: nba
     name: NBA
     description: "The NBA: results, trades, injuries and the league's business."
-    sources: [ESPN NBA, New York Post NBA]
+    hidden: true
+    sources: [ESPN NBA, New York Post NBA, The Guardian NBA]
 
   - key: mlb
     name: MLB
     description: "Major League Baseball: results, trades, injuries and standings."
-    sources: [ESPN MLB, Baltimore Orioles (MLB.com)]
+    beta: true  # ESPN MLB is primary_only, which leaves the Orioles' own feed alone
+    sources: [Baltimore Orioles (MLB.com)]
 
   - key: nhl
     name: NHL
     description: "The NHL: results, trades, injuries and standings."
-    sources: [ESPN NHL, New York Post NHL]
+    hidden: true
+    sources: [ESPN NHL, New York Post NHL, Daily Faceoff]
 
   - key: soccer
     name: Soccer
     description: "Soccer results from the major leagues and competitions, with brief analysis."
-    sources: [ESPN Soccer, BBC Sport Football]
+    hidden: true
+    sources: [ESPN Soccer, BBC Sport Football, The Guardian Football]
 
   - key: dc_local
     name: DC local news
     description: "Washington DC area news: local government, transit and daily life in the region."
     region: dc
-    sources: [WTOP Local, WAMU]
+    hidden: true
+    sources: [WTOP Local, WAMU, The 51st]
 
   - key: dc_traffic_weather
     name: DC traffic and weather

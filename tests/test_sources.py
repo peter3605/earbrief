@@ -141,7 +141,8 @@ def test_sync_writes_the_publisher_and_a_second_sync_changes_nothing(conn: Conne
     assert stored(conn, "ESPN NFL")["publisher"] == "ESPN"
     assert stored(conn, "ESPN NBA")["publisher"] == "ESPN"
     assert stored(conn, "Pro Football Talk")["publisher"] == "NBC Sports"
-    assert stored(conn, "The Guardian World")["publisher"] is None
+    assert stored(conn, "The Guardian World")["publisher"] == "The Guardian"  # EAR-73
+    assert stored(conn, "Ars Technica")["publisher"] is None
     assert sync_sources(conn, load_sources()) == SyncReport()
 
 

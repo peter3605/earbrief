@@ -270,7 +270,8 @@ feeds and Pro Football Talk (NBC Sports) are listed as independent outlets (at
 the class default, 0.80; ESPN's score is unchanged), so a game both report has
 `independent_source_count = 2` and is eligible. The Post is New York coverage
 and Pro Football Talk is NFL only, so the Capitals and Wizards are still mostly
-ESPN-only; the file's comments say what was tried and left out.
+ESPN-only; the file's comments say what was tried and left out. EAR-73 added The
+Guardian's NFL and NBA feeds and Daily Faceoff (NHL), also at 0.80.
 
 Independence is counted by publisher, not by feed. An entry may set `publisher`
 (the outlet as a reader names it: "ESPN", "New York Post"); unset means the
@@ -281,6 +282,15 @@ corroborate ESPN. Every multi-feed publisher in the file sets it (decision
 `docs/decisions/0001-sources-have-a-publisher.md`).
 `uv run pytest tests/test_cluster.py tests/test_sources.py -k publisher` covers it.
 `uv run pytest tests/test_eligibility.py -k nfl_game` covers the rule.
+
+`primary_only: true` marks a source kept to the primary listener because its terms allow
+personal use only, or are unread and waiting for Peter's decision (the Decision column of
+`docs/source-terms.md`). Only the primary listener hears it. For everyone else its items are never candidates, count toward no story's sources,
+trust, recency or vector, and never appear in show notes or the sources view, exactly as
+with another listener's forwarded newsletters. Unset means false: everyone may hear the
+source. After changing a mark, run `sources sync`; otherwise it takes effect at the next
+morning run (decision `docs/decisions/0025-primary-only-sources.md`).
+`uv run pytest tests/test_primary_only.py` covers it.
 
 ```sh
 uv run python -m earbrief.sources check
@@ -304,14 +314,17 @@ max_age` covers the option.)
 `config/topics.yaml` lists the 15-25 topics a listener can choose from (onboarding
 and the account pages build on it): `key` (snake_case, stable), `name`, a one-line
 `description` (later the seed statement for the profile), the `sources` that cover
-it, and optional `region`, `beta` and `local`. A topic points at sources by name;
+it, and optional `region`, `beta`, `local` and `hidden`. A topic points at sources by name;
 sources do not point at topics. `earbrief.topics` enforces the rules when the file
 is loaded, so a bad file is refused at sync as well as in CI: 15-25 topics with
-unique keys and names; every source enabled and not `kind: email`; **at least two
+unique keys and names; every source enabled, not `kind: email` and not
+`primary_only`; **at least two
 independent outlets, counted by publisher** (two feeds of one publisher are one);
 a `beta` topic has exactly one outlet whose sources are all `primary` at or above
 `SINGLE_SOURCE_MIN_TRUST`; a `local` topic (DC traffic and weather, from
-`local.py`) has no sources and a region; `dc_local` and `dc_traffic_weather`
+`local.py`) has no sources and a region; a `hidden` topic has too few outlets
+everyone may hear, so it is offered to nobody and may list the `primary_only`
+sources it waits for (recount in `docs/source-terms.md`); `dc_local` and `dc_traffic_weather`
 carry `region: dc`. Topics left out for lack of a second outlet are listed in the
 file's header (decision `docs/decisions/0005-topic-catalog.md`, spec
 `docs/specs/topic-catalog.md`).
@@ -1108,10 +1121,9 @@ uv run pytest tests/test_web.py
   never drawn. A topic in the window without an arm gets one at `Beta(1, 3)`
   first. Those segments are written with `was_exploration`.
   `uv run pytest tests/test_bandit.py`
-- **`GET /privacy` and `GET /terms`** are the draft legal pages (EAR-62): public,
+- **`GET /privacy` and `GET /terms`** are the legal pages (EAR-62, EAR-63): public,
   no credential, rendered from templates and `LEGAL_CONTACT_EMAIL` only, so they
-  read no listener data. Each opens with "Draft: under review, not yet in effect."
-  and a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
+  read no listener data. Each opens with a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
 - **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision
@@ -1461,7 +1473,7 @@ and 2 when `NTFY_TOPIC` is unset.
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
 | `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. The box sets 300 once, in the shared settings, so every service that builds an episode (`worker`, `tick`, `jobs`) has it (Peter, 2026-12-10) |
-| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. Left unset on the box until the jobs timer is installed |
+| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. The box sets `1` on `web` (EAR-67) |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
@@ -1518,7 +1530,8 @@ and rerun the command.
 
 **Defaults the numbers imply** (implied by one-listener data; none is measured with two):
 
-- `MAX_ACTIVE_LISTENERS`: keep 10. The cap leaves out the primary, so ten capped listeners mean at
+- `MAX_ACTIVE_LISTENERS`: keep 10 in code; the box sets 6 for launch, Peter plus five (EAR-67). The
+  cap counts the primary only once a user is linked to it. If none is, ten capped listeners mean at
   least eleven runs (`add-listener` listeners come on top). The primary's run ends by 1,038 s at
   worst; each further listener added at most 117 s of their own stages on the measured days (and no
   shared stages, once the day's stories are built). The primary plus ten listeners at concurrency 1

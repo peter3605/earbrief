@@ -17,6 +17,14 @@
 #     The one exception is kind email, which is delivered rather than fetched
 #     (see "Email-in" at the end) and has url: null.
 #
+# primary_only: true marks a source Peter keeps to the primary listener because its terms allow
+# personal use only (the Decision column of docs/source-terms.md; EAR-70, EAR-71). Its items are seen by the
+# primary listener alone: for anyone else they are not candidates, count toward nothing and are
+# never shown, and the source cannot be a topic's outlet in config/topics.yaml. A test keeps
+# these marks and that column the same. Left out means false: everyone may hear it.
+# The six marked "terms unread, EAR-73" wait for Peter instead: delete the mark (and set the row's
+# Decision) to make one public.
+#
 # Wire gap: AP and Reuters are the §3 wire examples, but neither publishes an
 # official public feed. Reuters retired its RSS in 2020 (the old outbound URL
 # now 404s) and apnews.com answers its feed path with 403; the AP feeds that do
@@ -112,6 +120,24 @@
 #   - NASA Earth Observatory: redirects to an image-of-the-day feed, not news
 #   - Tennis, golf, entertainment and climate have no second outlet whose terms
 #     allow `keep`, so the catalog leaves those topics out
+#
+# Second outlets for the hidden topics (EAR-73, 2026-12-21). Added Politico, The 51st, Daily
+# Faceoff, and The Guardian's NFL, NBA and football feeds: each answered 200 with recent items, and
+# none of their terms could be read, so all six are primary_only until Peter decides. The Guardian
+# also runs agency copy (AP, Reuters), credited as such; Daily Faceoff also runs fantasy and
+# player-prop pieces. Tried and left out:
+#   - Terms say personal or noncommercial use only: Football365 (also bars AI use), Bleacher
+#     Report, FourFourTwo (Future), GovExec, ARLnow, WJLA (Sinclair), WUSA9 (TEGNA)
+#   - The Hill: its own terms page is 403, but its owner Nexstar's terms are personal use only and
+#     bar AI use; The Hockey News: its footer links Roundtable's terms, personal use only
+#   - Pro Football Network: live, but mostly round-ups of fan and pundit reactions
+#   - Sportsnet NHL, NFL and NBA: live, but nearly every item lacks an article link, so ingest
+#     keeps almost none (1 of 52 for NHL); NFL and NBA are also largely AP copy and video clips
+#   - Sky Sports football: live, but no bylines, and many live blogs, votes and paper round-ups
+#   - Roll Call: live and original, but no site terms found, and its owner FiscalNote's terms bar
+#     making its content available to others
+#   - Washington Informer: live, but runs sponsor and newswire copy; Washington City Paper: live,
+#     but carries betting picks
 
 sources:
   # ── World and national ────────────────────────────────────────────────────
@@ -132,6 +158,7 @@ sources:
     topics: [world news]
 
   - name: The Guardian World
+    publisher: The Guardian
     kind: rss
     class: outlet
     url: https://www.theguardian.com/world/rss
@@ -144,6 +171,15 @@ sources:
     url: https://www.pbs.org/newshour/feeds/rss/politics
     trust_score: 0.80
     topics: [US national politics and policy]
+    primary_only: true
+
+  - name: Politico
+    kind: rss
+    class: outlet
+    url: https://rss.politico.com/politics-news.xml
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: [US national politics and policy]
+    primary_only: true  # terms unread, EAR-73: Peter decides
 
   - name: NPR Science
     publisher: NPR
@@ -174,6 +210,7 @@ sources:
     url: https://wtop.com/local/feed/
     trust_score: 0.80
     topics: [Washington DC local news]
+    primary_only: true
 
   - name: WAMU
     kind: rss
@@ -181,6 +218,14 @@ sources:
     url: https://wamu.org/feed/
     trust_score: 0.80
     topics: [Washington DC local news]
+
+  - name: The 51st
+    kind: rss
+    class: outlet
+    url: https://51st.news/rss/
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: [Washington DC local news]
+    primary_only: true  # terms unread, EAR-73: Peter decides
 
   # ── US major-league sports ────────────────────────────────────────────────
   - name: ESPN NFL
@@ -190,6 +235,7 @@ sources:
     url: https://www.espn.com/espn/rss/nfl/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN NBA
     publisher: ESPN
@@ -198,6 +244,7 @@ sources:
     url: https://www.espn.com/espn/rss/nba/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN MLB
     publisher: ESPN
@@ -206,6 +253,7 @@ sources:
     url: https://www.espn.com/espn/rss/mlb/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: ESPN NHL
     publisher: ESPN
@@ -214,6 +262,7 @@ sources:
     url: https://www.espn.com/espn/rss/nhl/news
     trust_score: 0.80
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: New York Post NFL
     publisher: New York Post
@@ -239,6 +288,32 @@ sources:
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
 
+  - name: The Guardian NFL
+    publisher: The Guardian
+    kind: rss
+    class: outlet
+    url: https://www.theguardian.com/sport/nfl/rss
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true  # terms unread, EAR-73: Peter decides
+
+  - name: The Guardian NBA
+    publisher: The Guardian
+    kind: rss
+    class: outlet
+    url: https://www.theguardian.com/sport/nba/rss
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true  # terms unread, EAR-73: Peter decides
+
+  - name: Daily Faceoff
+    kind: rss
+    class: outlet
+    url: https://www.dailyfaceoff.com/feed
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true  # terms unread, EAR-73: Peter decides
+
   - name: Pro Football Talk
     publisher: NBC Sports
     kind: rss
@@ -246,6 +321,7 @@ sources:
     url: https://profootballtalk.nbcsports.com/feed/
     trust_score: 0.80  # proposed, EAR-38: the class default; Peter confirms in the PR
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: Baltimore Ravens
     kind: rss
@@ -253,6 +329,7 @@ sources:
     url: https://www.baltimoreravens.com/rss/news
     trust_score: 0.90
     topics: ["US major-league sports: NFL, NBA, MLB, NHL"]
+    primary_only: true
 
   - name: Baltimore Orioles (MLB.com)
     kind: rss
@@ -269,6 +346,7 @@ sources:
     url: https://www.espn.com/espn/rss/soccer/news
     trust_score: 0.80
     topics: [soccer]
+    primary_only: true
 
   - name: BBC Sport Football
     publisher: BBC
@@ -277,6 +355,15 @@ sources:
     url: https://feeds.bbci.co.uk/sport/football/rss.xml
     trust_score: 0.80
     topics: [soccer]
+
+  - name: The Guardian Football
+    publisher: The Guardian
+    kind: rss
+    class: outlet
+    url: https://www.theguardian.com/football/rss
+    trust_score: 0.80  # proposed, EAR-73: the class default; Peter confirms
+    topics: [soccer]
+    primary_only: true  # terms unread, EAR-73: Peter decides
 
   - name: BBC Sport Tennis
     publisher: BBC
@@ -336,6 +423,7 @@ sources:
     url: https://aws.amazon.com/blogs/aws/feed/
     trust_score: 0.90
     topics: [software engineering and cloud infrastructure]
+    primary_only: true
 
   - name: The GitHub Blog
     kind: rss
@@ -359,6 +447,7 @@ sources:
     url: https://www.cnbc.com/id/100003114/device/rss/rss.html
     trust_score: 0.80
     topics: ["stock market, earnings and macroeconomics", big tech business]
+    primary_only: true
 
   - name: CNBC Earnings
     publisher: CNBC
@@ -367,6 +456,7 @@ sources:
     url: https://www.cnbc.com/id/10001147/device/rss/rss.html
     trust_score: 0.80
     topics: ["stock market, earnings and macroeconomics"]
+    primary_only: true
 
   - name: MarketWatch Top Stories
     kind: rss

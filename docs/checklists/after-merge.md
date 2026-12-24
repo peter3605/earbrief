@@ -23,10 +23,10 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-37: the next episode's notes in Apple Podcasts start with "Rate this episode" and "Play in the browser"; tapping the first opens that episode's feedback page.
 - [ ] EAR-43: the first morning after deploy, listen: the open says the date and the sections coming and hands off ("We start in ..."); every story starts "In <section>:"; the lead is a multi-source story and says why it matters. If the open sounds templated ("Good morning. It's ..., and this is your briefing."), the model's open failed the check: `docker compose logs` on the run shows the reason.
 - [ ] EAR-62a: `docker logs --since 1h earbrief-api` (on the box) shows access lines starting `- - "GET ...`, with `t=REDACTED` on feed requests and `s=REDACTED` on audio, and no client IP or token anywhere.
-- [ ] EAR-62: set `LEGAL_CONTACT_EMAIL` in `box/docker-compose.box.yml` (non-secret) to the address for questions and deletion requests, and redeploy. Until then /privacy and /terms say "A contact address will be added here before launch."
+- [x] EAR-62: `LEGAL_CONTACT_EMAIL` is set for `web` in `box/docker-compose.box.yml` (EAR-63); it shows on /privacy and /terms after the next deploy.
 - [ ] EAR-62: confirm what backup retention RDS (`shared-postgres`) and the weekly `pg_dump` copies in `s3://apps-backups-426433020884/weekly/` actually have. The privacy page states no period until you do; then add it to the page and to `docs/specs/legal-pages.md` (or ask the loop to).
-- [ ] EAR-62: apply the Caddy log change, `docs/checklists/apps-infra/EAR-62.md`: no client address, user agent, URL credential or redirect `Location` (which carries the feed or admin token) in Caddy's earbrief log, and no query string at all on `/audio` and `/chapters`. Do it before the privacy page's draft notice comes off (EAR-63).
-- [ ] EAR-62: after deploy, https://earbrief.peterho.dev/privacy and /terms load with the draft notice, every page's footer links them, and the next morning's episode opens with "This briefing is written and read by AI."
+- [x] EAR-62: Caddy log change applied and checked on the box, 2026-12-22 (`docs/checklists/apps-infra/EAR-62.md`).
+- [ ] EAR-62: after deploy, https://earbrief.peterho.dev/privacy and /terms load with no draft notice, every page's footer links them, and the next morning's episode opens with "This briefing is written and read by AI."
 - [ ] EAR-65: if you agree, apply `docs/checklists/apps-infra/EAR-65.md` (an S3 rule that expires `episodes/` after 90 days; it reverses the "archive is the point" comment in `earbrief.tf`). The morning after deploy, the worker log has the audio cleanup summary line, and after a week `du -sh /opt/earbrief/audio/segments` has stopped growing.
 
 - [ ] EAR-45: read the DESIGN.md v0.3 diff (your document; the loop edits it only in EAR-45 and EAR-46). Note G2: the 70% target now applies to the thumbs-up share of rated segments (the old measure could not be counted); confirm or change the target. After deploy, the demo page at https://earbrief.peterho.dev shows step 8 as thumbs and episode-level fetches.
@@ -119,8 +119,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       - "late" cells look amber, clearly apart from "missed" red;
       - hovering a bar outlines it and does not fade it.
 - [ ] EAR-64: apply `docs/checklists/apps-infra/EAR-64.md` in its order: the deploy document
-      timeout, the `earbrief_staging` login and database (it must be able to create `vector`), the two
-      `/earbrief/staging/*` parameters, `DATABASE_URL` last. Then check:
+      timeout, then the script that creates the staging database and turns the check on. Then check:
       - the next deploy's log shows the staging morning publishing and the probe passing before step 1;
       - no staging containers or volume are left on the box;
       - one deliberate failure (the login set NOLOGIN) fails the deploy at `reset`, sends an ntfy push and leaves production on the previous image.

@@ -83,6 +83,21 @@ services:
       # Caddy proxies to :8000. Pinned so an SSM parameter called PORT cannot
       # move the app off the port the proxy uses.
       PORT: "8000"
+      # The public contact address on /privacy and /terms (Peter, 2026-12-22).
+      LEGAL_CONTACT_EMAIL: peterho.dev@gmail.com
+      # The launch switch (EAR-67). With SMTP_USERNAME and SMTP_PASSWORD from
+      # SSM, these turn on sign-in and the public waitlist. Remove SMTP_HOST and
+      # deploy to turn both off. MAIL_FROM must be exactly the address the SES
+      # user may send from (apps-infra earbrief-ses.tf).
+      SMTP_HOST: email-smtp.us-east-1.amazonaws.com
+      SMTP_PORT: "587"
+      MAIL_FROM: signin@earbrief.peterho.dev
+      # Peter plus the first five. Peter counts once linked to the primary
+      # listener. Raise it on purpose, never past what the spend cap allows.
+      MAX_ACTIVE_LISTENERS: "6"
+      # Finishing onboarding queues a first episode, which the
+      # earbrief-first-episodes timer builds within minutes (EAR-59).
+      FIRST_EPISODE_JOBS: "1"
       # Nothing but the shared Caddy can reach :8000 (no published port, and
       # `edge` holds only proxied containers), and Caddy overwrites
       # X-Forwarded-For with the real client address. So uvicorn trusts the
@@ -172,7 +187,7 @@ services:
 
   # The first-episode runner (earbrief-first-episodes.timer, every minute, EAR-59): builds
   # at most one queued first-episode job and exits. Does nothing with no jobs.
-  # FIRST_EPISODE_JOBS is a web setting and is deliberately not set here.
+  # FIRST_EPISODE_JOBS is a web setting, set there and not here.
   jobs:
     <<: *app
     profiles: ["jobs"]
