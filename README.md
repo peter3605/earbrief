@@ -870,7 +870,7 @@ uv run pytest tests/test_tts.py
 - **Cached by text hash.** The key is `sha256` of the text, voice, settings
   (bitrate included) and model. Audio is cached as files in `$AUDIO_DIR/cache/`,
   so a re-run makes no TTS calls, and a run that dies halfway keeps what it
-  already paid for.
+  already paid for. A hit sets the file's modified time, which Cleanup goes by.
 - **CBR only.** v1 listening data maps byte offsets to time, so audio that is
   not constant-bitrate is re-encoded. Files carry no Xing frame or ID3 tag.
 - **Failures.** A story segment or the traffic and weather the provider fails
@@ -891,13 +891,21 @@ uv run pytest tests/test_tts.py
   `segments/<id>/` directory of any episode dated more than 7 days before the
   run's date, except a `rendered` one (a resume from `scripted` rebuilds them
   from `cache/` with no TTS call, but `rendered` resumes at publish, which needs
-  the files). A path that cannot be removed is skipped and counted as failed. It never
-  touches `cache/`, temp files, or a name that is not an episode id with a row.
-  It is best effort: a failure is one log line and the run's exit code is
-  unchanged. It logs one summary line (files, directories, bytes). The S3 copy
+  the files). In `episodes/` and `segments/` it never touches temp files or a
+  name that is not an episode id with a row.
+  It also prunes the voice cache (EAR-B40, decision 0029): `cache/<key>.mp3`,
+  and the `.partial` a killed write leaves, not written or reused for more than
+  7 days by the clock, unless a `scripted` or `rendered` episode needs the key,
+  which would otherwise mean paying for it again. The age is read again just
+  before the unlink. Other names and symlinks are left, and if the keys cannot
+  be worked out (bad voice settings) no cache file goes.
+  A path that cannot be removed is skipped and counted as failed. It is best
+  effort: a failure is one log line and the run's exit code is unchanged, and
+  the cache step and the rest cannot stop each other. It logs one summary line
+  (files, directories, bytes). The S3 copy
   is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
   `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
-  still renders, with its audio a 404. `cache/` is not pruned.
+  still renders, with its audio a 404.
   Files of deleted accounts are removed separately, whatever `AUDIO_CLEANUP` says (see Account
   deletion).
   `uv run pytest tests/test_audio_cleanup.py`
@@ -1304,7 +1312,12 @@ uv run pytest tests/test_web.py
     The web mount of audio is read-only, so deleted episode ids go in the `audio_deletions`
     queue. The worker removes `episodes/<id>.mp3` and `segments/<id>/` at the start of each
     `jobs run-next` tick and at the end of every morning run, whether or not `AUDIO_CLEANUP` is
-    set (best effort, never fails the run). S3 copies go only after Peter applies
+    set (best effort, never fails the run). The cache holds the voiced texts under a hash of
+    each, so the same transaction queues those hashes, never the text, in `cache_deletions`
+    (migration 0033) before the segments go. The same drain removes `cache/<key>.mp3` unless
+    another remaining segment has that key. If web's voice settings are unreadable the account is
+    still deleted, one line is logged, and the 7-day cleanup (see Cleanup) removes the clips, as
+    it does clips no segment holds any more. S3 copies go only after Peter applies
     `docs/checklists/apps-infra/EAR-60b.md` (adds `--delete` to the sync); until then the EAR-65
     lifecycle rule expires them.
     `uv run pytest tests/test_account_deletion.py`

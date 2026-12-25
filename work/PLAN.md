@@ -350,8 +350,8 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 |---|---|---|---|
 | EAR-B38 | One listener's crash never costs another their episode |  | done |
 | EAR-B39 | Share the spend cap fairly | EAR-B38 | done |
-| EAR-B40 | Prune the voice cache, and clear it on account deletion |  | todo |
-| EAR-B41 | New look: tokens, type and shared parts |  | todo |
+| EAR-B40 | Prune the voice cache, and clear it on account deletion |  | done |
+| EAR-B41 | New look: tokens, type and shared parts |  | in progress |
 | EAR-B42 | Give each story a section |  | todo |
 | EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | todo |
 

@@ -63,7 +63,8 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -352,12 +353,16 @@ def profile_update_best_effort(engine: Engine) -> None:
             log.warning("profile update skipped for %s: %s", listener.name, exc)
 
 
-def audio_cleanup_best_effort(engine: Engine, audio_dir: Path, day: dt.date) -> None:
+def audio_cleanup_best_effort(
+    engine: Engine, audio_dir: Path, day: dt.date, *, now: dt.datetime | None = None
+) -> None:
     """Remove audio no feed or resume needs, once every listener's episode is published.
 
     Off unless ``AUDIO_CLEANUP`` is set. It runs last so it can never delay an
     episode, and a failure is one logged line: the run's exit code is unchanged
-    (EAR-65, EI-11).
+    (EAR-65, EI-11). The episodes' audio and the voice cache (EAR-B40) are two
+    transactions, so neither failing stops the other. ``now`` is what a cache
+    file's age is measured from: the clock, not the run's ``day``.
     """
     try:
         # Imported here: it pulls in the web app for the feed's query, and an
@@ -366,12 +371,29 @@ def audio_cleanup_best_effort(engine: Engine, audio_dir: Path, day: dt.date) -> 
 
         if not audio_cleanup.enabled():
             return
+    except Exception as exc:  # no cleanup failure is worth the run's exit status
+        log.warning("audio cleanup skipped: %s", exc)
+        return
+
+    @contextmanager
+    def step() -> Iterator[Connection]:
         with engine.begin() as conn:
             conn.execute(text(f"SET LOCAL lock_timeout = '{AUDIO_CLEANUP_LOCK_TIMEOUT}'"))
             conn.execute(text(f"SET LOCAL statement_timeout = '{AUDIO_CLEANUP_STATEMENT_TIMEOUT}'"))
-            audio_cleanup.log_summary(audio_cleanup.cleanup(conn, audio_dir, day))
+            yield conn
+
+    removed = audio_cleanup.Removed()
+    try:
+        with step() as conn:
+            removed += audio_cleanup.cleanup(conn, audio_dir, day)
     except Exception as exc:  # no cleanup failure is worth the run's exit status
         log.warning("audio cleanup skipped: %s", exc)
+    try:
+        with step() as conn:
+            removed += audio_cleanup.cleanup_cache(conn, audio_dir, now or dt.datetime.now(dt.UTC))
+    except Exception as exc:  # the type only: the message could quote a script (EI-8)
+        log.warning("voice cache cleanup skipped: %s", type(exc).__name__)
+    audio_cleanup.log_summary(removed)
 
 
 def audio_deletions_best_effort(engine: Engine, audio_dir: Path) -> None:

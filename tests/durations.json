@@ -88,6 +88,7 @@
   "tests/test_token_rotation.py": 2.9,
   "tests/test_topics.py": 5.9,
   "tests/test_tts.py": 17.4,
+  "tests/test_voice_cache.py": 4.8,
   "tests/test_waitlist.py": 24.2,
   "tests/test_waitlist_probes.py": 3.0,
   "tests/test_web.py": 14.3,

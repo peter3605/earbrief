@@ -69,6 +69,11 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       the schema, and `curl -si https://earbrief.peterho.dev/api/v1/me` answers 404 with body
       `{"error": "not_found"}` (EI-4). A body of `{"detail": "Not Found"}` instead means sign-in is
       off, so the whole API is off.
+- [ ] EAR-B40: read the two new sentences about voice clips on `/privacy` (clips are deleted within
+      8 days of their last use). They are legal text, so they are yours to approve.
+- [ ] EAR-B40: the first morning after the deploy, find the audio cleanup line in the `earbrief-run`
+      log. It should count voice-cache files removed: that run clears every clip unused for 7 days,
+      so expect a large number once and small ones after. Check the episode still published on time.
 
 ## Later (needs days of data)
 
