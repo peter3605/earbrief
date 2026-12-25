@@ -614,8 +614,20 @@ uv run pytest tests/test_script.py
     the open. `_write` adds it after the check and the judge, so no model or check
     sees it, and it is never added twice. Tested in `tests/test_legal_pages.py`.
 
+  - **Sections on pages and in the app (EAR-B42).** The spoken label is not
+    stored, so the section is worked out again for display from the item the
+    listener heard (`segments.item_id`, else the story's canonical item) and its
+    source's first topic, under the same visibility rule as ranking: an item this
+    listener may not see gives no section. `display` in `config/sections.yaml`
+    gives each section a key and a label (`world`, `politics`, `local`,
+    `science`, `sports`, `tech`, `business`). The keys are a public contract and
+    are never renamed, and a client treats one it does not know as neutral. The
+    default section has no entry, so an unlisted topic shows nothing. If the file
+    cannot be read, pages and replies go out without sections and one line is
+    logged. Spec: `docs/specs/story-sections.md`.
+
   ```sh
-  uv run pytest tests/test_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
+  uv run pytest tests/test_sections.py tests/test_story_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
   ```
 
 - **Grounding** (`earbrief/grounding.py`) then checks each segment against its
@@ -1459,6 +1471,11 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 - **Limits and logs.** Session and Apple sign-ins: 20 an hour per client address (keyed hash).
   No identity token, bearer token, link token or email is logged, and the access log writes no
   headers (EI-8).
+- **Sections and story lengths (EAR-B42).** Each segment of `GET /api/v1/episodes/{id}` has
+  `section` (`{"key", "label"}`, null for the open, sign-off, local segment and unlisted topics).
+  Each episode in `GET /api/v1/episodes` has `stories` (`[{"section", "duration_s"}]`, the story
+  chapters in order with the detail's lengths), null when no story is timed. Both are optional, so
+  installed apps ignore them. `uv run pytest tests/test_story_sections.py`
 - **The schema** is served at `GET /api/v1/openapi.json` (only `/api/v1` routes; the framework's
   `/openapi.json`, `/docs` and `/redoc` are off) and committed at `docs/api/openapi.json`. A test
   fails when they differ. After changing a route, regenerate the copy:

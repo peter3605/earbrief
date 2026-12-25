@@ -908,7 +908,7 @@ def player_context(
     config: WebConfig | None = None,
     listener_id: int = PRIMARY,
 ) -> dict:
-    """What the player shows: the episode's chapters, each story's with its thumb.
+    """What the player shows: the episode's chapters, each story's with its thumb and section.
 
     Chapters come from :func:`~earbrief.publish.chapters`, as the feed's do, so
     the player seeks to the same spans an app shows.
@@ -916,6 +916,7 @@ def player_context(
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
     ratings = episodes.ratings(conn, episode["id"])
     whys = segment_why(conn, listener_id=listener_id, episode_id=episode["id"])
+    tags = episodes.story_sections(conn, listener_id=listener_id, episode_ids=[episode["id"]])
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
@@ -936,6 +937,7 @@ def player_context(
                 "segment_id": s.id if s.kind == "story" else None,
                 "rating": ratings.get(s.id),
                 "why": whys.get(s.id) if s.kind == "story" else None,
+                "section": tags.get(s.id),
             }
             for s, c in zip(segments, chapters(segments), strict=True)
         ],

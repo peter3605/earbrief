@@ -184,12 +184,12 @@ _EPISODE = text("""
 """)
 
 _SEGMENTS = text("""
-    SELECT s.id, s.position, s.kind, s.audio_url, s.start_ms, s.end_ms, i.title
+    SELECT s.episode_id, s.id, s.position, s.kind, s.audio_url, s.start_ms, s.end_ms, i.title
     FROM segments s
     LEFT JOIN stories st ON st.id = s.story_id
     LEFT JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
-    WHERE s.episode_id = :episode_id
-    ORDER BY s.position
+    WHERE s.episode_id = ANY(:ids)
+    ORDER BY s.episode_id, s.position
 """)
 
 
@@ -305,7 +305,16 @@ async def measure_lufs(path: Path) -> float:
 
 def load_segments(conn: Connection, episode_id: int) -> list[_Segment]:
     """An episode's segments in order, each with its story's headline."""
-    return [_Segment(**r) for r in conn.execute(_SEGMENTS, {"episode_id": episode_id}).mappings()]
+    return load_segments_many(conn, [episode_id]).get(episode_id, [])
+
+
+def load_segments_many(conn: Connection, episode_ids: Sequence[int]) -> dict[int, list[_Segment]]:
+    """:func:`load_segments` for several episodes in one query, keyed by episode id."""
+    found: dict[int, list[_Segment]] = {}
+    for row in conn.execute(_SEGMENTS, {"ids": list(episode_ids)}).mappings():
+        fields = dict(row)
+        found.setdefault(fields.pop("episode_id"), []).append(_Segment(**fields))
+    return found
 
 
 def _chapter_title(segment: _Segment, story_number: int) -> str:

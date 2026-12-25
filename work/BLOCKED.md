@@ -5,6 +5,14 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### An older gap: a segment with no `item_id` can show a private headline (2026-12-24, from EAR-B42)
+When `segments.item_id` is null (segments made before that column was filled), the chapter title
+(`publish._SEGMENTS`) and the source title and link (`episodes._RATED_SEGMENTS`) come from the
+story's canonical item without the `VISIBLE_RAW_ITEM` check. If that item is another listener's
+newsletter, its headline could show (EI-4). Found by reading, confirmed by the reviewer, not
+reproduced. EAR-B42 does not widen it, and its own section field is filtered. New segments record
+the item heard. Please groom a story for it: apply the check, and fall back to "Story N".
+
 ### CLAUDE.md rule 14 names the old shard count (2026-12-24, from EAR-B39)
 `DEFAULT_SHARDS` is now 12; rule 14 still says "now 9". Nothing breaks, since the rule points to
 `scripts/shards.py`. Please change the number, or drop it.
