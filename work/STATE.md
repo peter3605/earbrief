@@ -336,10 +336,12 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38 done. Next: **EAR-B39**, then B40, B41, B42, B43. Fold into B39's brief: `run_concurrently` retries a refused `engine.connect()` once before calling the database unreachable (B38 review, "Should fix"). CI on 5261ec2 was green. origin/main has nothing `loop/public` lacks. Next free decision number: 0028. The machine is on battery and sleeps: agents should prefix test runs with `caffeinate -i` and use small groups; `FRESH_DB=1` clears rows a killed run left.
+2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38 and EAR-B39 done. Next: **EAR-B40**, then B41, B42, B43, then stop. CI on 69e7cbd (B38 plus its test fix) was green. origin/main has nothing `loop/public` lacks. Next free decision number: 0029. The machine sleeps: agents prefix test runs with `caffeinate -i`, one or two files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is now 12 shards.
 
 ## Log
 
+- 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
+- 2026-12-24 CI on 58e4efb (EAR-B38) hung: `test_fallback.py` held a lock the new spend read waits on. Fixed in 69e7cbd (test setup only), CI green. Lesson: `test_fallback.py` belongs in the narrowed list of any `run.py` change.
 - 2026-12-24 thirteenth run: EAR-B38 done. Crashes are contained for every listener in the morning run and the tick; real spend recorded; decision 0027. Tester PASS (287 passed, narrowed), reviewer PASS; no fix rounds. No paid calls.
 - 2026-12-24 thirteenth run started: Phase I (EAR-B38 to EAR-B43).
 - 2026-12-24 planning (plain session, not a run): stories EAR-B38 to EAR-B53 created on the board, design files added, runs 13 to 15 planned.

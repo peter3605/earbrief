@@ -25,15 +25,45 @@ or `guards.py`).
    has also built them when it started past `cluster` (resumed past it, or found its episode
    already scripted, rendered or published), so that a rerun can still go concurrent.
 4. **Once they are built**, the remaining listeners run with `shared=False`, at most
-   `LISTENER_CONCURRENCY` at once, in `all_listeners` order (by id). Each concurrent run uses **its
+   `LISTENER_CONCURRENCY` at once, in build order ("Who goes first", below). Each concurrent run uses **its
    own connection** from the run's engine and commits its own checkpoints. With
    `LISTENER_CONCURRENCY=1` they run one after another (a connection of their own or the shared
    one, either is fine, but the observable behaviour must be today's).
 5. The audio cleanup, as today, after every listener's run has ended.
 
 One listener's failure never stops another's (today's rule). Exit status and outcome line are as
-today: 1 if any listener has no episode, naming the first failure in `all_listeners` order, not in
+today: 1 if any listener has no episode, naming the first failure in id order, not in
 finishing order.
+
+## Who goes first (EAR-B39, decision 0028)
+The global cap can stop a morning before everyone is built, so the order decides who loses.
+
+**Build order** for a run, a pure function of the listeners, their history and the date:
+1. The primary, if in the run. Always first and alone, whatever the query below does.
+2. Then by **waiting since**, oldest first: the `episode_date` of the listener's latest `published`
+   episode **before** the date being built, or, if there is none, the UTC date of `started_at`.
+3. Then, for equal dates, by SHA-256 of `"<date being built>:<listener id>"`, then id. This is the
+   rotation: it changes each day and never depends on who else is in the run.
+
+The date being built is the run's date; in a tick, each listener's own local date (`Due.day`).
+Episodes on or after that date are ignored, so a rerun gives the same order whatever the first run
+published. A `skipped`, `failed` or half-built episode is not a published one: the listener goes on
+waiting.
+
+- `listeners.build_order(conn, items: Sequence[tuple[Listener, date]]) -> list[Listener]`, one
+  query for all of them. `all_listeners` keeps its id order; its other callers do not change.
+- Used by the morning run and the tick, for both the one-at-a-time loop and `run_concurrently`,
+  whose limiter admits listeners in the order given.
+- **Best effort:** if ordering raises anything, a lost connection included, log one line (exception
+  type only), make the connection usable again with `_require_database` (roll back, reconnect once),
+  and use id order (EI-11). Only if that says the database is unreachable does the run end, as in
+  "When a listener's run crashes".
+- The final line of the run still names the first failure in **id** order, so it does not change
+  from day to day.
+
+**A refused connection is tried once more.** In `run_concurrently`, if `engine.connect()` itself
+raises `OperationalError`, connect once more, at once. If that fails too, the database is
+unreachable, as in "When a listener's run crashes". Only the connect is retried, never `run_one`.
 
 ## The global cap
 
@@ -108,7 +138,7 @@ for `cluster`. So a run that crashed after clustering counts as having built the
 (marker included), and one that crashed before has not: the next listener builds them, as after a
 `PipelineError`.
 
-**Outcome.** Unchanged: exit 1 and the first failure in `all_listeners` order, here
+**Outcome.** Unchanged: exit 1 and the first failure in id order, here
 `status=failed stage=error`, with `listener=<name>` when it is not the primary's.
 
 First-episode jobs keep their own handling (`jobs.py`): they run one listener.

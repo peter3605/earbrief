@@ -33,7 +33,6 @@ from run_crash_support import (
     published,
 )
 from test_delivery_tick import flag_env as flag_env
-from test_delivery_tick import tick_db as tick_db
 from test_run import config as config
 from test_run import ffmpeg as ffmpeg
 from test_run_concurrency import (
@@ -48,8 +47,6 @@ from test_run_concurrency import committed as committed
 from test_script import DAY
 
 pytestmark = pytest.mark.anyio
-
-TICK_DAY = dt.date(2026, 12, 3)
 
 
 def terminate(engine: Engine, conn: object) -> None:

@@ -24,17 +24,18 @@ listener's run goes first and alone. Listeners then run one at a time until the
 day's stories are built, and after that at most ``LISTENER_CONCURRENCY`` at once,
 each on its own connection. ``GLOBAL_DAILY_SPEND_CENTS`` stops new listener
 episodes (never the primary's) once the day has spent that much, with one alert
-per date. Both settings unset is the sequential run of before.
+per date. After the primary, listeners go longest wait first
+(:func:`earbrief.listeners.build_order`, EAR-B39, decision 0028). Both settings unset
+is one listener at a time with no global cap.
 
-**Every listener** (EAR-B11) gets their episode from the one run, primary
-first. The day's stories (ingest, normalize, cluster) are built once, by the
-first listener whose run reaches them; each listener's run then picks,
-writes, voices and publishes their own. One listener's failure does not stop
-the next, an unexpected crash included (EAR-B38, decision 0027): it is recorded
-as ``error`` with what it spent, and only an unreachable database ends the run.
-The exit status is 1 if any listener's episode failed, and the
-outcome line names the first failure (with ``listener=<name>`` when it is not
-the primary listener's).
+**Every listener** (EAR-B11) gets their episode from the one run. The day's
+stories (ingest, normalize, cluster) are built once, by the first listener whose
+run reaches them; each listener's run then picks, writes, voices and publishes
+their own. One listener's failure does not stop the next, an unexpected crash
+included (EAR-B38, decision 0027): it is recorded as ``error`` with what it
+spent, and only an unreachable database ends the run. The exit status is 1 if any
+listener's episode failed, and the outcome line names the first failure in id
+order (with ``listener=<name>`` when it is not the primary listener's).
 
 **First-episode jobs** (EAR-59, ``docs/specs/first-episode-jobs.md``). The run holds the
 episode-build lock from :mod:`earbrief.jobs` for its whole length (waiting up to 20 minutes for
@@ -97,7 +98,7 @@ from earbrief.guards import (
     spend_so_far,
 )
 from earbrief.ingest import new_client
-from earbrief.listeners import PRIMARY, Listener, all_listeners
+from earbrief.listeners import PRIMARY, Listener, all_listeners, build_order
 from earbrief.sources import SourceConfigError, SourceSpec, load_sources
 from earbrief.topics import Topic, load_best_effort
 from earbrief.worker.pipeline import (
@@ -131,6 +132,9 @@ PROFILE_STATEMENT_TIMEOUT = "60s"
 RUN_ROW_LOCK_TIMEOUT = "5s"
 #: The same for a crashed run's ``daily_spend`` row.
 CRASH_SPEND_LOCK_TIMEOUT = "5s"
+#: The build order is a convenience: it gives up rather than hold the morning (EAR-B39).
+ORDER_LOCK_TIMEOUT = "5s"
+ORDER_STATEMENT_TIMEOUT = "30s"
 #: ``pipeline_runs.outcome``, and the failed stage, of a listener's run that crashed (EAR-B38).
 CRASH_STAGE = "error"
 
@@ -595,6 +599,7 @@ async def _run_morning(
                 )
                 flow.before_ms = before_ms
                 pending = list(listeners)
+                ordered = False
                 # Each listener's run builds the day's stories until one has: a run
                 # that resumes past them, or finds its episode published, skips them.
                 shared_done = plan.reuse_shared if plan else False
@@ -602,6 +607,10 @@ async def _run_morning(
                 # The primary first and alone; then one at a time while the shared
                 # stages are not built (concurrent runs would race on them).
                 while pending and not (shared_done and limits.concurrency > 1):
+                    # Ordered only once the primary is done, so ordering can never
+                    # cost their episode (EI-11).
+                    if not ordered and pending[0].id != PRIMARY:
+                        pending, ordered = flow.in_build_order(conn, pending), True
                     listener = pending.pop(0)
                     result, stage = await flow.run_one(conn, listener, shared=not shared_done)
                     stages[listener.id] = stage
@@ -616,6 +625,8 @@ async def _run_morning(
                         # As before: only a run that ran the cluster stage built them.
                         shared_done = shared_done or "cluster" in result.stages_run
                 if pending:
+                    if not ordered:
+                        pending = flow.in_build_order(conn, pending)
                     await flow.run_concurrently(pending, stages)
                 await flow.alert_global_cap()
         audio_cleanup_best_effort(engine, config.publish.audio_dir, episode_date)
@@ -691,6 +702,23 @@ class _Morning:
     def date_of(self, listener: Listener) -> dt.date:
         """The episode date of this listener's run: their own local date in a tick."""
         return self.plan.dates[listener.id] if self.plan else self.episode_date
+
+    def in_build_order(self, conn: Connection, listeners: list[Listener]) -> list[Listener]:
+        """``listeners`` (in id order, without the primary) by who has waited longest.
+
+        Best effort: an ordering that fails, a lost connection included, leaves id order (EI-11).
+        Only an unreachable database ends the run.
+        """
+        try:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{ORDER_LOCK_TIMEOUT}'"))
+            conn.execute(text(f"SET LOCAL statement_timeout = '{ORDER_STATEMENT_TIMEOUT}'"))
+            found = build_order(conn, [(who, self.date_of(who)) for who in listeners])
+            conn.commit()
+            return found
+        except Exception as exc:  # no ordering failure is worth an episode
+            log.warning("build order not used, building in id order: %s", type(exc).__name__)
+            _require_database(conn)
+            return listeners
 
     def _capped(self, conn: Connection, listener: Listener) -> bool:
         """Whether the global cap keeps this listener's run from starting.
@@ -831,14 +859,17 @@ class _Morning:
     async def run_concurrently(
         self, listeners: Sequence[Listener], stages: dict[int, str | None]
     ) -> None:
-        """Run ``listeners`` (shared stages already built), each on its own connection."""
+        """Run ``listeners`` (shared stages already built), each on its own connection.
+
+        The limiter admits them in the order given.
+        """
         limiter = anyio.CapacityLimiter(self.limits.concurrency)
         unreachable: list[OperationalError] = []
 
         async def one(listener: Listener) -> None:
             async with limiter:
                 try:
-                    with self.engine.connect() as conn:
+                    with self._connect() as conn:
                         _, stage = await self.run_one(conn, listener, shared=False)
                 except OperationalError as exc:
                     unreachable.append(exc)
@@ -853,6 +884,17 @@ class _Morning:
                 tasks.start_soon(one, listener)
         if unreachable:
             raise unreachable[0]
+
+    def _connect(self) -> Connection:
+        """A connection for one concurrent run; a refused one is asked for once more.
+
+        A second refusal means the database is unreachable (decision 0027).
+        """
+        try:
+            return self.engine.connect()
+        except OperationalError as exc:
+            log.warning("connection refused, trying once more: %s", type(exc).__name__)
+            return self.engine.connect()
 
     async def alert_global_cap(self) -> None:
         """One alert per episode date, kept in ``global_cap_alerts`` (best effort)."""

@@ -44,10 +44,23 @@ order: the primary listener's run alone, then the other listeners one at a time
 until the day's stories (ingest, normalize, cluster) are built, then the rest
 at most `LISTENER_CONCURRENCY` at once. A run counts as having built the stories
 when it ran `cluster` or started past it. Ingest, normalize and cluster write
-tables every listener shares, so nothing runs beside them. Each concurrent run
+tables every listener shares, so nothing runs beside them.
+
+**Who builds first** (EAR-B39, `listeners.build_order`): after the primary,
+whoever has waited longest, by the date of their last published episode before
+the date being built (a skipped or failed one does not count), or the UTC date
+they started if there is none. Ties go by a hash of the date and the listener id,
+so they rotate daily. The global cap can stop a morning part-way, and in id order
+the newest listeners would lose every day; this way whoever was left out is ahead
+tomorrow. Episodes from the date itself are ignored, so a rerun keeps the order.
+If the ordering query fails the run logs one line and uses id order; only an
+unreachable database ends the run. Tests: `tests/test_build_order.py`,
+`tests/test_build_order_run.py`.
+
+Each concurrent run
 has its own database connection and commits its own checkpoints, and its own
 token, character and spend budgets. With `LISTENER_CONCURRENCY` unset (1) every
-listener runs one after another in id order, as before. The box sets 2
+listener runs one after another. The box sets 2
 (design 18.8), so at most two ffmpeg encodes run at once inside the worker's
 384m. One listener's failure never stops another's; the outcome line names the
 first failure in id order.
@@ -61,7 +74,8 @@ id and the exception's type, never its message (EI-8). The other listeners still
 run, the last line is `status=failed stage=error listener=<name>` (exit 1), and a
 rerun resumes the crashed listener from its last checkpoint. The day's stories
 count as built only once `cluster` has committed. A lost connection costs only
-its listener; if the database does not answer at all the run ends with `status=failed
+its listener, and a refused connection for a concurrent run is tried once more; if
+the database does not answer at all the run ends with `status=failed
 stage=database`, after any runs in flight finish. Recording the crash is best
 effort: a row or spend write that fails is logged by type and the run goes on.
 
@@ -196,13 +210,13 @@ The suite no longer fits one 10-minute call, so `scripts/test.sh` can run it in 
 test files, balanced by the seconds recorded in `tests/durations.json`:
 
 ```sh
-scripts/test.sh --shard 1/9     # lint, format, migrations, its files, the email Worker's tests
-scripts/test.sh --shard 2/9     # ... through 9/9: pytest on their files only
-scripts/test.sh --shard 3/9 -x  # extra arguments go to pytest
+scripts/test.sh --shard 1/12    # lint, format, migrations, its files, the email Worker's tests
+scripts/test.sh --shard 2/12    # ... through 12/12: pytest on their files only
+scripts/test.sh --shard 3/12 -x # extra arguments go to pytest
 ```
 
 Run shard 1 first: shards 2 and up stop if the loop database is not at the migration head. The
-default M is `DEFAULT_SHARDS` in `scripts/shards.py` (9): the smallest M for which every shard's
+default M is `DEFAULT_SHARDS` in `scripts/shards.py` (12): the smallest M for which every shard's
 recorded total is at most 240 s, 2.5x headroom under the 10-minute cap when the machine is loaded.
 Shard 1's total includes `SHARD1_EXTRA_S` (10 s) for its extra steps, so it gets fewer files. No
 recorded file may exceed 240 s: a bigger one is split by moving whole tests into a `_more` file
@@ -1583,7 +1597,8 @@ Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-ti
 
 A **tick** builds each started listener whose local time is in [05:00, 06:00) and who has no
 published episode for their local date. Two listeners due in one tick can carry different dates
-(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first. A failure choosing a listener
+(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, then whoever has waited
+longest, each judged by their own local date (see "Who builds first"). A failure choosing a listener
 is logged by id and skipped, and a crash while building one costs only that listener (see "With more
 than one listener"), so neither costs another's episode.
 A `time_zone` outside the list counts as `America/New_York`, logged once per tick. A rerun is
