@@ -971,14 +971,19 @@ uv run pytest tests/test_web.py
 - **Pages and the stylesheet.** Every page extends `templates/base.html` (the
   header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
   the viewport meta and `no-referrer`) and links the one stylesheet,
-  `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
-  tables in `.table-wrap`, each focusable with a region role and label). Pages are `noindex` unless they override the `robots`
+  `/static/earbrief.css` (tokens for light and dark, buttons, forms, switches, section
+  colours, notices, tables in `.table-wrap`, each focusable with a region role and label;
+  `docs/specs/web-layout.md`). There is one self-hosted font, Schibsted Grotesk, in
+  `/static/fonts/` with its licence: nothing is requested from another site, because a font
+  request from a private page would tell a third party it was opened. The system font stands
+  in until it loads. Pages are `noindex` unless they override the `robots`
   block (`/`, `/how-it-works`, `/privacy`, `/terms`). No template has a `<style>` element or a
   `style=` attribute. `tests/test_web_layout.py` renders every page and checks
   the structure (one h1, labels, button and link text, `alt`, wrapped tables),
   escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
   `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
-  data (rolled back, loop database only) plus `static/earbrief.css`, for
+  data (rolled back, loop database only) plus the stylesheet and fonts in `static/`, and
+  `components.html`, a sheet of every shared part in every state that no route serves, for
   screenshots and axe.
   `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
 - **The token is the only access control.** A missing or wrong token gets 404,

@@ -113,6 +113,7 @@ import datetime as dt
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import re
 from collections.abc import Iterator
@@ -1064,6 +1065,8 @@ def create_app(
     sample = samples.load()
     if sample is None:
         log.warning("no demo sample in %s: / will say so", samples.SAMPLE_DIR)
+    # The slim image has no system MIME table to tell Python what a .woff2 is.
+    mimetypes.add_type("font/woff2", ".woff2")
     app.mount("/static", StaticFiles(directory=samples.STATIC_DIR, check_dir=False), name="static")
 
     def share_context(path: str) -> dict[str, str | None]:

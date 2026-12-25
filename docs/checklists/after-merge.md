@@ -138,3 +138,6 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-47: the story stays blocked until real listeners have had three mornings after launch.
       Then take a new snapshot (as for the ninth run) and the loop measures again; revisit the
       300-cent cap from those numbers.
+- [ ] EAR-B41: open the home page, the player and `/account` on a phone and a laptop, in light and
+      dark mode. The type should be Schibsted Grotesk (not the system font), and the browser's network
+      list should show no request to any other site.

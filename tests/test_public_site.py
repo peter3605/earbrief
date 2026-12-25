@@ -179,6 +179,19 @@ def test_the_open_graph_image_is_a_1200_by_630_png_under_200_kb() -> None:
     assert (STATIC / "og/earbrief-og.svg").read_text().lstrip().startswith("<?xml")
 
 
+def test_the_stylesheet_and_fonts_stay_small_and_on_this_site() -> None:
+    css = (STATIC / "earbrief.css").read_text(encoding="utf-8")
+    assert len(css.encode()) < 32 * 1024
+    assert "@import" not in css
+    urls = re.findall(r"url\(\s*[\"']?([^\"')]*)", css)
+    assert urls and all(url.startswith("/static/") for url in urls), urls
+    fonts = sorted((STATIC / "fonts").glob("*.woff2"))
+    assert 1 <= len(fonts) <= 2
+    for font in fonts:
+        assert font.stat().st_size < 64 * 1024, font.name
+    assert {f"/static/fonts/{font.name}" for font in fonts} == set(urls)
+
+
 @pytest.mark.parametrize("route", PAGES)
 def test_the_page_budget_for_speed_and_accessibility(on: TestClient, route: str) -> None:
     response = on.get(route)

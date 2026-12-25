@@ -6,6 +6,7 @@ Pages are rendered by ``scripts/render-pages.py`` (fake data, rolled back) with 
 from __future__ import annotations
 
 import importlib.util
+import mimetypes
 import re
 from html import unescape
 from html.parser import HTMLParser
@@ -13,6 +14,14 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
+from web_layout_support import (
+    contrast_pairs,
+    hex_rgb,
+    ratio,
+    token_blocks,
+    unreadable,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
@@ -186,6 +195,7 @@ def test_every_page_renders(pages):
             "onboarding_topics",
             "onboarding_about",
             "onboarding_subscribe",
+            "components",
         }
     ),
 )
@@ -243,41 +253,16 @@ def test_hostile_text_stays_escaped(hostile_pages):
     assert any("&lt;script&gt;alert(1)&lt;/script&gt;" in html for html in hostile_pages.values())
 
 
-def hex_rgb(value: str) -> tuple[float, float, float]:
-    value = value.lstrip("#")
-    return tuple(int(value[i : i + 2], 16) / 255 for i in (0, 2, 4))
-
-
-def luminance(value: str) -> float:
-    def lin(c: float) -> float:
-        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-
-    r, g, b = (lin(c) for c in hex_rgb(value))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def ratio(a: str, b: str) -> float:
-    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
-
-
-def token_blocks() -> tuple[dict[str, str], dict[str, str]]:
-    css = CSS_PATH.read_text(encoding="utf-8")
-    blocks = re.findall(r":root\s*\{([^}]*)\}", css)
-    assert len(blocks) == 2, "expected exactly a light and a dark :root block"
-    parsed = [dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", block)) for block in blocks]
-    return parsed[0], parsed[1]
-
-
 def test_contrast_pairs_meet_wcag():
-    light, dark = token_blocks()
-    pairs = [(fg, bg) for fg in ("text", "muted", "accent") for bg in ("bg", "surface")]
-    pairs += [("text", bg) for bg in ("notice", "danger-soft", "ok-soft", "accent-soft")]
-    pairs += [("on-accent", "accent"), ("on-danger", "danger")]
-    for label, tokens in (("light", light), ("dark", dark)):
-        for fg, bg in pairs:
-            assert ratio(tokens[fg], tokens[bg]) >= 4.5, (label, fg, bg)
-        assert ratio(tokens["control"], tokens["bg"]) >= 3, (label, "control")
+    for label, tokens in zip(("light", "dark"), token_blocks(), strict=True):
+        assert unreadable(tokens) == [], label
+
+
+def test_an_unreadable_new_section_fails_the_contrast_check():
+    light, _ = token_blocks()
+    assert unreadable({**light, "section-new": "#333355"}) == [
+        ("on-section", "section-new", round(ratio(light["on-section"], "#333355"), 2))
+    ]
 
 
 def test_no_fixed_width_over_343px():
@@ -504,3 +489,261 @@ def test_chart_hover_keeps_the_fill():
                 assert not re.search(rf"(?<![\w-]){prop}\s*:", body), (selector, prop)
             width = re.search(r"\bstroke-width\s*:\s*([\d.]+)(px)?\s*;", body)
             assert width and 1 <= float(width.group(1)) <= 2, selector
+
+
+# ── The redesign (EAR-B41) ─────────────────────────────────────────────────
+
+SPEC_PATH = ROOT / "docs/specs/web-layout.md"
+SECTIONS = ("world", "business", "tech", "science", "sports")
+
+
+def spec_tokens() -> tuple[dict[str, str], dict[str, str]]:
+    """The spec's token table as (light, dark)."""
+    light: dict[str, str] = {}
+    dark: dict[str, str] = {}
+    for line in SPEC_PATH.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not line.startswith("| `--") or len(cells) < 3:
+            continue
+        names = re.findall(r"`--([\w-]+)`", cells[0])
+        lights = re.findall(r"`(#[0-9A-Fa-f]{6})`", cells[1])
+        darks = lights if cells[2] == "same" else re.findall(r"`(#[0-9A-Fa-f]{6})`", cells[2])
+        assert len(names) == len(lights) == len(darks), line
+        light.update(zip(names, lights, strict=True))
+        dark.update(zip(names, darks, strict=True))
+    return light, dark
+
+
+def test_every_token_has_the_specs_value_in_light_and_dark():
+    spec_light, spec_dark = spec_tokens()
+    assert len(spec_light) > 35
+    for spec, tokens in zip((spec_light, spec_dark), token_blocks(), strict=True):
+        assert {k: v.upper() for k, v in tokens.items()} == {k: v.upper() for k, v in spec.items()}
+
+
+def stylesheet() -> str:
+    return re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+
+
+def declarations() -> list[tuple[str, str, str]]:
+    """Every (selector, property, value) outside the token and metrics token blocks."""
+    found = []
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", stylesheet()):
+        selector = selector.strip()
+        if selector in {":root", ".page--metrics"}:
+            continue
+        for declaration in body.split(";"):
+            prop, _, value = declaration.partition(":")
+            if value:
+                found.append((selector, prop.strip(), value.strip()))
+    return found
+
+
+COLOUR = re.compile(
+    r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(|"
+    r"(?<![-\w])(?:white|black|red|green|blue|yellow|orange|purple|pink|gr[ae]y|silver|navy)(?![-\w])"
+)
+
+
+def test_no_colour_is_written_outside_the_token_blocks():
+    found = declarations()
+    assert len(found) > 200
+    for selector, prop, value in found:
+        if prop not in {"src", "content", "font-family", "white-space"}:
+            assert not COLOUR.search(value), (selector, prop, value)
+    for bad in ("#fff", "1px solid white", "rgb(0 0 0)"):
+        assert COLOUR.search(bad)
+
+
+def rule(selector: str) -> str:
+    """The declarations of every block whose selector is exactly ``selector``."""
+    return ";".join(f"{p}: {v}" for s, p, v in declarations() if s == selector)
+
+
+def test_a_section_is_neutral_unless_its_name_is_known():
+    base = rule(".section")
+    assert "background: var(--section-bg, var(--section-none))" in base
+    assert "color: var(--on-section)" in base
+    assert "--section-bg: initial" in base  # a nested section does not inherit a colour
+    used = {}
+    for name in SECTIONS:
+        assert rule(f".section--{name}") == f"--section-bg: var(--section-{name})"
+        used[name] = token_blocks()[0][f"section-{name}"]
+    assert len({*used.values(), token_blocks()[0]["section-none"]}) == len(SECTIONS) + 1
+    named = set(re.findall(r"\.section--([\w-]+)", stylesheet()))
+    assert named == set(SECTIONS)
+    assert "outline-color: var(--on-section)" in rule(".section :focus-visible")
+
+
+def test_every_component_is_on_the_sheet(pages):
+    page = parse(pages["components"])
+    classes = {c for _, a in page.tags for c in (a.get("class") or "").split()}
+    wanted = {
+        "button", "button--primary", "button--quiet", "button--danger", "button--signal",
+        "button--large", "field", "field--large", "field__hint", "switch", "section", "tag",
+        "panel", "card", "notice", "notice--ok", "notice--warn", "notice--error",
+        "table-wrap", "thumbs", "chapters", "visually-hidden", "skip-link", "site-header",
+        "site-footer", "wordmark", "legal-links",
+        *(f"section--{name}" for name in SECTIONS),
+    }  # fmt: skip
+    assert wanted <= classes, wanted - classes
+    switches = [(t, a) for t, a in page.tags if a.get("role") == "switch"]
+    states = {(t, "checked" in a, "disabled" in a) for t, a in switches if t == "input"}
+    states |= {
+        (t, a.get("aria-checked") == "true", "disabled" in a) for t, a in switches if t == "button"
+    }
+    assert states == {(t, on, off) for t in ("input", "button") for on in (True, False)
+                      for off in (True, False)}  # fmt: skip
+    assert any(a.get("aria-current") == "page" for _, a in page.tags)
+
+
+def test_switch_shows_state_by_position_and_survives_forced_colours():
+    off = rule("input.switch[type=checkbox][role=switch]")
+    on = rule("input.switch[type=checkbox][role=switch]:checked")
+    assert "var(--surface) 13px" in off and "var(--control) padding-box" in off
+    assert "var(--on-primary) 13px" in on and "var(--primary) padding-box" in on
+    assert "circle at 17px" in off and "circle at 43px" in on
+    assert "width: 60px" in rule("button.switch[role=switch]::before")
+    assert "left: 4px" in rule("button.switch[role=switch]::after")
+    assert "left: 30px" in rule('button.switch[role=switch][aria-checked="true"]::after')
+    assert "forced-color-adjust: none" in rule(".switch")
+
+
+def test_focus_motion_and_target_sizes():
+    assert "outline: 3px solid var(--accent)" in rule(":focus-visible")
+    # Nothing turns the ring off; the footer and sections only recolour it.
+    for selector, prop, value in declarations():
+        if prop in {"outline", "outline-width", "outline-style"}:
+            assert value not in {"0", "none"}, selector
+    assert "outline-color: var(--on-closing)" in rule(".site-footer :focus-visible")
+    for selector, prop, value in declarations():
+        if prop == "transition" and value != "none !important":
+            times = [float(t) for t in re.findall(r"(\d*\.?\d+)s\b", value)]
+            assert times and max(times) < 0.2, (selector, value)
+        assert prop != "animation" or value == "none !important", selector
+    reduced = re.search(r"prefers-reduced-motion: reduce\)\s*\{(.*?)\}", stylesheet(), re.S)
+    assert "transition: none !important" in reduced.group(1)
+    for selector, height in [
+        (".button,\nbutton", 48),
+        ("summary", 44),
+        (".site-footer a", 44),
+        (".site-header nav a,\n.site-header nav button", 44),
+        (".wordmark", 44),
+        ("button.switch[role=switch]", 44),
+        (".skip-link", 44),
+    ]:
+        assert f"min-height: {height}px" in rule(selector), selector
+    assert "height: 44px" in rule("input.switch[type=checkbox][role=switch]")
+
+
+def test_fonts_are_served_as_woff2_without_a_system_mime_table(monkeypatch):
+    renderer = load_renderer()
+    from earbrief.web import create_app
+    from earbrief.web.app import WebConfig
+
+    mimetypes.init()
+    monkeypatch.delitem(mimetypes.types_map, ".woff2", raising=False)
+    config = WebConfig(
+        feed_token="f" * 30,
+        public_base_url=renderer.BASE,
+        audio_dir=ROOT,
+        listen_salt="s" * 30,
+        admin_token="a" * 30,
+    )
+    client = TestClient(create_app(config))
+    urls = re.findall(r'url\("([^"]+)"\)', CSS_PATH.read_text(encoding="utf-8"))
+    assert len(urls) == 2
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 200, url
+        assert response.headers["content-type"] == "font/woff2", url
+        assert response.content[:4] == b"wOF2"
+    licence = client.get("/static/fonts/OFL.txt")
+    assert "SIL Open Font License" in licence.text
+
+
+def test_the_renderer_copies_the_fonts(tmp_path):
+    load_renderer().render(tmp_path)
+    assert {p.name for p in (tmp_path / "static/fonts").iterdir()} == {
+        "OFL.txt",
+        "schibsted-grotesk-latin.woff2",
+        "schibsted-grotesk-latin-ext.woff2",
+    }
+
+
+# ── EAR-B41 fix round 1: faults seen in the screenshots ────────────────────
+# These read the stylesheet; the suite has no browser to measure the layout in.
+
+
+def narrow_rules() -> str:
+    """Everything inside the narrow-window media queries."""
+    blocks = re.findall(
+        r"@media \(max-width: 40rem\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", stylesheet()
+    )
+    assert blocks, "no narrow-window rules"
+    return "".join(blocks)
+
+
+def test_a_narrow_chapter_row_gives_the_headline_its_own_line():
+    assert "flex-wrap: wrap" in rule(".page--player .chapters > li")
+    assert re.search(r"\.page--player \.seek\s*\{[^}]*flex-basis: 100%", narrow_rules())
+    assert "flex-basis: 100%" in rule(".page--player .chapters details[open]")
+    # Only the chapter rows: the lists inside an opened disclosure are not rows of controls.
+    assert rule(".page--player .chapters li") == ""
+
+
+def test_the_footer_uses_the_headers_inner_box():
+    # A wide page's content shares the same left and right edge as the two.
+    for selector in (".site-header__inner", ".legal-links", ".page--wide"):
+        body = rule(selector)
+        margins = rule(".page") if selector == ".page--wide" else body
+        assert "max-width: 76rem" in body and "margin: 0 auto" in margins, selector
+        assert "padding-left: 2rem;padding-right: 2rem" in body, selector
+    assert "padding: .75rem 1rem" in rule(".site-header__inner")
+    assert "padding: 1.5rem 1rem 2rem" in rule(".legal-links")
+    assert "padding" not in rule(".site-footer")
+
+
+def test_placeholder_text_is_muted_at_full_strength_and_contrast_checked():
+    assert rule("::placeholder") == "color: var(--muted);opacity: 1"
+    for tokens in token_blocks():
+        assert ("muted", "surface", 4.5) in contrast_pairs(tokens)
+
+
+def test_tabular_figures_are_only_on_numbers_and_times():
+    tabular = {
+        part.strip()
+        for selector, prop, value in declarations()
+        if prop == "font-variant-numeric" and value == "tabular-nums"
+        for part in selector.split(",")
+    }
+    assert tabular == {"time", ".num", ".page--metrics .headline"}
+    assert rule("::marker") == "font-variant-numeric: normal"
+
+
+def test_sign_out_sits_in_line_with_the_nav_links():
+    items = rule(".site-header nav a,\n.site-header nav button")
+    assert "border: 0" in items and "padding: 0 0 3px" in items
+    assert "line-height: 1.5" in items
+    assert "display: flex" in rule(".site-header nav form")
+    assert "padding-bottom: 0" in rule('.site-header nav a[aria-current="page"]')
+
+
+def test_a_link_button_in_the_footer_keeps_the_button_height():
+    assert rule(".site-footer a.button:not(.button--large)") == "min-height: 48px"
+
+
+# ── EAR-B41 fix round 2 ────────────────────────────────────────────────────
+
+
+def test_a_table_wrapper_contains_its_hidden_headings():
+    # .visually-hidden is absolute: without a positioned wrapper it escapes the sideways scroll
+    # and widens the whole page.
+    assert "position: absolute" in rule(".visually-hidden")
+    body = rule(".table-wrap")
+    assert "position: relative" in body and "overflow-x: auto" in body
+
+
+def test_a_count_in_a_heading_does_not_take_the_headings_weight_or_tracking():
+    selector = ":is(h1, h2, h3) :is(small, .muted)"
+    assert rule(selector) == "font-weight: 600;letter-spacing: normal"

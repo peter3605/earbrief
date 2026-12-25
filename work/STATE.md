@@ -336,11 +336,12 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38, EAR-B39 and EAR-B40 done. In progress: **EAR-B41** (orchestrator writing decision 0030, `docs/specs/web-layout.md` and the brief), then B42, B43, then stop. CI on 69e7cbd (B38 plus its test fix) was green. origin/main has nothing `loop/public` lacks. Next free decision number: 0030. The machine sleeps: agents prefix test runs with `caffeinate -i`, one or two files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is now 12 shards.
+2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38 to EAR-B41 done. In progress: **EAR-B42** (orchestrator writing the brief), then B43, then stop. CI on bf1b91d (B40) was still running when B41 was pushed. origin/main has nothing `loop/public` lacks. Next free decision number: 0031; next migration 0034. The machine sleeps: agents prefix test runs with `caffeinate -i`, one or two files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is now 12 shards. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
 - 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
+- 2026-12-24 EAR-B41 done. New tokens, Schibsted Grotesk self-hosted, shared parts (decision 0030). Two fix rounds: section colour hidden by `.card`, one-letter-wide headlines on the 375 player, then /admin overflow and two alignment items. Tester PASS after round 1, reviewer PASS; round 2 made after the review, 207 passed and checked in screenshots. Finals in `docs/screens/EAR-B41/`. No paid calls.
 - 2026-12-24 EAR-B40 done. Voice clips are pruned 7 days after last use in the morning cleanup, and queued for removal on account deletion (`cache_deletions`, migration 0033, decision 0029). Tester 374 passed; reviewer PASS; its one should-fix (stream the segment read) made after review, 47 passed. No paid calls.
 - 2026-12-24 CI on 58e4efb (EAR-B38) hung: `test_fallback.py` held a lock the new spend read waits on. Fixed in 69e7cbd (test setup only), CI green. Lesson: `test_fallback.py` belongs in the narrowed list of any `run.py` change.
 - 2026-12-24 thirteenth run: EAR-B38 done. Crashes are contained for every listener in the morning run and the tick; real spend recorded; decision 0027. Tester PASS (287 passed, narrowed), reviewer PASS; no fix rounds. No paid calls.

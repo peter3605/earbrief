@@ -4,7 +4,9 @@
 
 Builds the app with a TestClient against the database DATABASE_URL names, seeds fake demo rows
 inside one transaction, requests every page with valid (made-up) credentials, writes each to
-``<out-dir>/<page>.html`` and copies the stylesheet to ``<out-dir>/static/earbrief.css``. The
+``<out-dir>/<page>.html`` and copies the stylesheet and fonts to ``<out-dir>/static/``. It also
+writes ``<out-dir>/components.html``, a sheet of every shared part in the real base template
+(EAR-B41); it is built here and is never a route. The
 transaction is rolled back at the end, so the database is left as it was found. It needs no
 provider keys and sends no mail (the mailer is a fake). Not part of the test suite: serve
 ``<out-dir>`` locally to take screenshots and to run axe-core in a browser.
@@ -29,7 +31,7 @@ from earbrief import accounts, listeners, preferences
 from earbrief.db import database_url
 from earbrief.mailer import FakeMailer
 from earbrief.web import create_app
-from earbrief.web.app import SESSION_COOKIE, WebConfig, get_conn, get_tx
+from earbrief.web.app import SESSION_COOKIE, TEMPLATES, WebConfig, get_conn, get_tx
 
 FEED = "feed-" + "f" * 30
 ADMIN = "admin-" + "a" * 30
@@ -193,6 +195,132 @@ def seed(conn: Connection) -> dict[str, object]:
     }
 
 
+#: Every component in docs/specs/web-layout.md, in every state (EAR-B41).
+COMPONENTS = """{% extends "base.html" %}
+{% from "_account_nav.html" import account_nav %}
+{% block title %}Components{% endblock %}
+{% block wordmark %}<a class="wordmark" href="/">Earbrief</a>{% endblock %}
+{% block nav %}{{ account_nav("topics") }}{% endblock %}
+{% block page_class %}page--player{% endblock %}
+{% block content %}
+  <h1>Components</h1>
+
+  <h2>Buttons</h2>
+  <div class="cluster">
+    <button type="button">Default</button>
+    <button type="button" class="button--primary">Primary</button>
+    <button type="button" class="button--quiet">Quiet</button>
+    <button type="button" class="button--danger">Danger</button>
+    <a class="button" href="#main">Link button</a>
+    <button type="button" class="button--primary button--large">Large</button>
+    <button type="button" disabled>Disabled</button>
+    <a class="button" aria-disabled="true">Disabled link</a>
+  </div>
+  <div class="site-footer">
+    <div class="legal-links cluster">
+    <a class="button button--signal" href="#main">Signal</a>
+    <button type="button" class="button--signal" disabled>Signal, disabled</button>
+    </div>
+  </div>
+
+  <h2>Fields</h2>
+  <div class="field">
+    <label for="c-text">Text</label>
+    <span class="field__hint" id="c-hint">A hint under the label.</span>
+    <input id="c-text" type="text" aria-describedby="c-hint">
+  </div>
+  <div class="field field--large">
+    <label for="c-email">Large email</label>
+    <input id="c-email" type="email" placeholder="you@example.test">
+  </div>
+  <div class="field"><label for="c-number">Number</label><input id="c-number" type="number"></div>
+  <div class="field"><label for="c-area">Text area</label><textarea id="c-area"></textarea></div>
+  <div class="field">
+    <label for="c-select">Select</label>
+    <select id="c-select"><option>First</option><option>Second</option></select>
+  </div>
+  <div class="field"><label for="c-file">File</label><input id="c-file" type="file"></div>
+  <fieldset>
+    <legend>Choices</legend>
+    <label><input type="checkbox" checked> Checked box</label>
+    <label><input type="checkbox"> Unchecked box</label>
+    <label><input type="radio" name="c-radio" checked> Chosen</label>
+    <label><input type="radio" name="c-radio"> Not chosen</label>
+  </fieldset>
+
+  <h2>Switches</h2>
+  <label><input type="checkbox" role="switch" class="switch" checked> Checkbox, on</label>
+  <label><input type="checkbox" role="switch" class="switch"> Checkbox, off</label>
+  <label><input type="checkbox" role="switch" class="switch" checked disabled> On, disabled</label>
+  <label><input type="checkbox" role="switch" class="switch" disabled> Off, disabled</label>
+  <div class="cluster">
+    {% for checked, disabled, name in [
+        ("true", false, "Button, on"), ("false", false, "Button, off"),
+        ("true", true, "Button, on, disabled"), ("false", true, "Button, off, disabled")] %}
+      <button type="button" role="switch" class="switch" aria-checked="{{ checked }}"
+        {% if disabled %}disabled{% endif %}>
+        <span class="visually-hidden">{{ name }}</span></button>
+    {% endfor %}
+  </div>
+
+  <h2>Sections and tags</h2>
+  {% for name, label in [
+      ("world", "World"), ("business", "Business"), ("tech", "Technology"),
+      ("science", "Science"), ("sports", "Sports"),
+      ("politics", "Unknown name"), ("", "No name")] %}
+    <div class="section{% if name %} section--{{ name }}{% endif %} card">
+      <h3>{{ label }}</h3>
+      <p><a href="#main">A link</a> and <span class="muted">secondary text</span>.</p>
+    </div>
+    <p><span class="tag section{% if name %} section--{{ name }}{% endif %}">
+      {{ label }}</span></p>
+  {% endfor %}
+
+  <h2>Panel and card</h2>
+  <div class="cluster">
+    <div class="panel"><h3>Panel</h3><p>A quiet block with <code>code</code>.</p></div>
+    <div class="card"><h3>Card</h3><p class="muted">Secondary text.</p></div>
+  </div>
+
+  <h2>Notices</h2>
+  <p class="notice" role="status">Information, with <a href="#main">a link</a>.</p>
+  <p class="notice notice--ok" role="status">Saved.</p>
+  <p class="notice notice--warn" role="status">A warning.</p>
+  <p class="notice notice--error" role="alert">Something went wrong.</p>
+
+  <h2>Table and disclosure</h2>
+  <div class="table-wrap" role="region" aria-label="Example table" tabindex="0">
+    <table>
+      <thead><tr><th>Name</th><th class="num">Count</th></tr></thead>
+      <tbody>
+        <tr><td>Enabled</td><td class="num">12</td></tr>
+        <tr class="disabled"><td>Disabled</td><td class="num">3</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <details open><summary>Open disclosure</summary><p>Its contents.</p></details>
+  <details><summary>Closed disclosure</summary><p>Hidden contents.</p></details>
+
+  <h2>Lists, thumbs and chapters</h2>
+  <ul class="list-plain">
+    <li class="rule"><span class="what">A setting that is on</span></li>
+    <li class="rule off"><span class="what">A setting that is off</span></li>
+  </ul>
+  <ol class="chapters" aria-label="Chapters">
+    <li class="current">
+      <button type="button" class="seek"><time>0:00</time><span>Current chapter</span></button>
+      <div class="thumbs">
+        <button type="button" aria-label="thumbs up" aria-pressed="true">👍</button>
+        <button type="button" aria-label="thumbs down" aria-pressed="false">👎</button>
+      </div>
+      <details class="why"><summary>Sources and why</summary><p>Backed by 1 source</p></details>
+    </li>
+    <li><button type="button" class="seek"><time>1:00</time><span>Next chapter</span></button></li>
+  </ol>
+{% endblock %}
+"""
+
+
 def render(out: Path) -> list[Path]:
     engine = create_engine(database_url(), poolclass=NullPool, hide_parameters=True)
     written: list[Path] = []
@@ -277,10 +405,15 @@ def render(out: Path) -> list[Path]:
                     print(f"{name}: {response.status_code}")
         finally:
             transaction.rollback()
-    css = Path(__file__).resolve().parent.parent / "src/earbrief/web/static/earbrief.css"
+    sheet = out / "components.html"
+    sheet.write_text(TEMPLATES.env.from_string(COMPONENTS).render(), encoding="utf-8")
+    written.append(sheet)
+    static = Path(__file__).resolve().parent.parent / "src/earbrief/web/static"
     (out / "static").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(css, out / "static/earbrief.css")
+    shutil.copyfile(static / "earbrief.css", out / "static/earbrief.css")
+    shutil.copytree(static / "fonts", out / "static/fonts", dirs_exist_ok=True)
     written.append(out / "static/earbrief.css")
+    written += sorted((out / "static/fonts").iterdir())
     return written
 
 

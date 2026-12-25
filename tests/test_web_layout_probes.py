@@ -22,6 +22,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
+from web_layout_support import contrast_pairs, token_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
@@ -195,27 +196,19 @@ def snapshot() -> dict[str, object]:
 def test_render_script_leaves_the_database_unchanged(renderer, tmp_path, capsys, engine):
     before = snapshot()
     pages, _ = render(renderer, tmp_path, capsys)
-    assert len(pages) == len(EXPECTED_STATUS)
+    assert set(pages) == set(EXPECTED_STATUS) | {"components"}
     assert snapshot() == before
 
 
 def test_no_scoped_block_overrides_a_contrast_checked_token():
     css = re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
     checked = {
-        "bg",
-        "surface",
-        "text",
-        "muted",
-        "accent",
-        "notice",
-        "danger-soft",
-        "ok-soft",
-        "accent-soft",
-        "danger",
-        "on-accent",
-        "on-danger",
-        "control",
+        name
+        for tokens in token_blocks()
+        for fg, bg, _ in contrast_pairs(tokens)
+        for name in (fg, bg)
     }
+    assert {"faint", "on-section", "section-none", "player-muted", "control"} <= checked
     for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
         if selector.strip() == ":root":
             continue
@@ -248,3 +241,90 @@ def test_tables_scroll_instead_of_breaking_words():
     assert re.search(r"overflow-wrap\s*:\s*anywhere\b", rules.get("body", ""))
     assert re.search(r"overflow-wrap\s*:\s*normal\b", rules.get("table", "")), rules.get("table")
     assert ".table-wrap" in rules and re.search(r"overflow-x\s*:\s*auto", rules[".table-wrap"])
+
+
+# ── The redesign (EAR-B41) ─────────────────────────────────────────────────
+
+
+def winning(prop: str, tag: str, classes: set[str]) -> str:
+    """The value the cascade gives ``prop`` on an element, from plain (no combinator, no state)
+    selectors outside media queries: highest specificity first, then the later rule."""
+    css = re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+    best: tuple[tuple[int, int], int, str] | None = None
+    for order, (selectors, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", css)):
+        values = re.findall(rf"(?:^|;)\s*{prop}\s*:\s*([^;]+)", body)
+        for selector in (s.strip() for s in selectors.split(",")):
+            match = re.fullmatch(r"([a-z][a-z0-9]*)?((?:\.[\w-]+)*)", selector)
+            if not values or not selector or not match:
+                continue
+            names = match.group(2).split(".")[1:]
+            if match.group(1) not in (None, tag) or not set(names) <= classes:
+                continue
+            key = ((len(names), int(bool(match.group(1)))), order, values[-1].strip())
+            best = key if best is None else max(best, key)
+    assert best is not None, (prop, tag, classes)
+    return best[2]
+
+
+def test_the_cascade_helper_orders_rules():
+    assert winning("background", "div", {"card"}) == "var(--surface)"
+    assert winning("background", "div", {"section"}) == "var(--section-bg, var(--section-none))"
+    assert winning("background", "p", {"notice", "notice--ok"}) == "var(--ok-soft)"
+
+
+@pytest.mark.parametrize("shape", ["", "tag", "card", "panel"])
+def test_a_section_keeps_its_colour_whatever_shape_it_takes(shape):
+    """``--on-section`` is ink, which is the dark surface colour: a card that covers the section
+    colour would hide its own text."""
+    classes = {"section", "section--world"} | ({shape} if shape else set())
+    assert winning("color", "div", classes) == "var(--on-section)"
+    assert winning("background", "div", classes) == "var(--section-bg, var(--section-none))"
+
+
+def test_every_section_on_the_sheet_shows_its_colour(renderer, tmp_path, capsys):
+    pages, _ = render(renderer, tmp_path, capsys)
+    found = re.findall(r'<(\w+)[^>]*\bclass="([^"]*)"', pages["components"])
+    sections = [(tag, set(value.split())) for tag, value in found if "section" in value.split()]
+    assert len(sections) >= 7
+    for tag, classes in sections:
+        value = winning("background", tag, classes)
+        assert value == "var(--section-bg, var(--section-none))", sorted(classes)
+
+
+def test_no_page_loads_anything_from_another_site(renderer, tmp_path, capsys):
+    """EI-8: a third-party request would say that a private page was opened."""
+    pages, _ = render(renderer, tmp_path, capsys)
+    assert len(pages) > 20
+    for name, html in pages.items():
+        loads = re.findall(
+            r"<(?!a\b|link\b|meta\b)\w+[^>]*\s(?:src|srcset|poster|data)=\"([^\"]*)", html
+        )
+        for link in re.findall(r"<link\b[^>]*>", html):
+            if not re.search(r'rel="(?:canonical|alternate)"', link):
+                loads += re.findall(r'href="([^"]*)', link)
+        assert "/static/earbrief.css" in loads, name
+        for url in loads:
+            own = url.startswith((renderer.BASE + "/", "data:")) or re.match(r"/(?!/)", url)
+            assert own, (name, url)
+        assert "@import" not in html and "fonts.g" not in html, name
+
+
+def test_the_component_sheet_is_not_a_route(renderer):
+    from fastapi.testclient import TestClient
+
+    from earbrief.web import create_app
+    from earbrief.web.app import WebConfig
+
+    config = WebConfig(
+        feed_token="f" * 30,
+        public_base_url=renderer.BASE,
+        audio_dir=ROOT,
+        listen_salt="s" * 30,
+        admin_token="a" * 30,
+    )
+    client = TestClient(create_app(config))
+    for path in ("/components", "/components.html", "/static/components.html"):
+        assert client.get(path).status_code == 404, path
+    templates = ROOT / "src/earbrief/web/templates"
+    assert not list(templates.rglob("*component*"))
