@@ -345,6 +345,9 @@ async def test_every_provider_down_publishes_nothing_and_pushes_an_alert(
     # The run's row, kept here for the same reason.
     written: list[run_command.runs.RunRecord] = []
     monkeypatch.setattr(run_command, "write_run_best_effort", lambda _e, row: written.append(row))
+    # And the spend read before the run (EAR-B38): the real one, on the test's connection.
+    real_spend = run_command.spend_so_far
+    monkeypatch.setattr(run_command, "spend_so_far", lambda _c, **kw: real_spend(conn, **kw))
 
     assert await run_command._main(DAY) == 1
 

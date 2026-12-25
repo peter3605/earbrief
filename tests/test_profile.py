@@ -425,7 +425,7 @@ def test_the_daily_run_survives_a_profile_update_failure(
 
 
 def test_the_daily_run_updates_the_profile_before_the_pipeline(
-    monkeypatch: pytest.MonkeyPatch,
+    conn: Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import contextlib
 
@@ -454,6 +454,9 @@ def test_the_daily_run_updates_the_profile_before_the_pipeline(
     monkeypatch.setattr(run, "sessionize_best_effort", lambda engine: order.append("sessionize"))
     monkeypatch.setattr(run, "profile_update_best_effort", lambda engine: order.append("profile"))
     monkeypatch.setattr(run, "run_pipeline", stop)
+    # The spend read before the run (EAR-B38): the real one; the fake connection cannot run SQL.
+    real_spend = run.spend_so_far
+    monkeypatch.setattr(run, "spend_so_far", lambda _c, **kw: real_spend(conn, **kw))
     monkeypatch.setattr(run, "all_listeners", lambda conn: [Listener(1, "primary")])
     monkeypatch.setattr(run, "write_run_best_effort", lambda engine, row: order.append("row"))
 
