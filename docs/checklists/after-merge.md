@@ -141,3 +141,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-B41: open the home page, the player and `/account` on a phone and a laptop, in light and
       dark mode. The type should be Schibsted Grotesk (not the system font), and the browser's network
       list should show no request to any other site.
+- [ ] EAR-B43: on a real phone, open the home page and tap a story in the running order. It should play
+      from that story, and the dark row should follow the audio. Try the play button and the waitlist form.
+- [ ] EAR-B43: run Lighthouse on https://earbrief.peterho.dev/ (mobile). Performance and
+      accessibility should be 95 or more.
+- [ ] EAR-B43: paste the home page's address into Messages or Slack. The preview should show the new
+      yellow picture with the running order (old previews can be cached for days).

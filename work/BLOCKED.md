@@ -5,6 +5,21 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### The home page headline says "A few minutes", not "Six minutes" (2026-12-24, from EAR-B43)
+Your design says "Six minutes of news, made for you every morning". Public text has to be true of the
+code: scripts aim for seven minutes (`SCRIPT_LENGTH_S` 420), lengths vary, and a day with no eligible
+story has no episode. The page says "A few minutes of news, made for you each morning". If you want
+the original line, say so; it is one line in `index.html` and its test.
+
+### "Only outlets we chose by hand" and forwarded newsletters (2026-12-24, from EAR-B43)
+The home page says this in your words. One source is not an outlet you chose: the newsletters you
+forward, which are stored as yours and can only be used in your own episode. The wording was kept,
+since it is true for every other listener. Say if you want it qualified.
+
+### The sample episode still needs replacing (2026-12-24, from EAR-B43)
+Two of its six stories are Formula 1. After installing a new one (`python -m earbrief.web.sample
+install`), add `section` and `short_title` to each story in `static/sample/episode.json` by hand.
+
 ### An older gap: a segment with no `item_id` can show a private headline (2026-12-24, from EAR-B42)
 When `segments.item_id` is null (segments made before that column was filled), the chapter title
 (`publish._SEGMENTS`) and the source title and link (`episodes._RATED_SEGMENTS`) come from the

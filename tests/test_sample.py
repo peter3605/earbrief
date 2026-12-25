@@ -90,6 +90,25 @@ def test_install_drops_every_tag_but_the_chapters(episode: Path, tmp_path: Path)
     assert probed["format"].get("tags", {}) == {}
 
 
+def test_install_writes_no_section_or_short_title_and_says_to_add_them(
+    episode: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    install = samples.install
+    out = tmp_path / "sample"
+    monkeypatch.setattr(samples, "install", lambda source, **kw: install(source, out, **kw))
+
+    assert samples.main(["install", str(episode)]) == 0
+
+    for chapter in json.loads((out / samples.META_NAME).read_text())["chapters"]:
+        assert sorted(chapter) == ["start_s", "title"]
+    assert 'add each story\'s "section" and "short_title" to episode.json by hand' in (
+        capsys.readouterr().out
+    )
+
+
 def test_placeholder_is_recorded_for_the_page(episode: Path, tmp_path: Path) -> None:
     assert samples.install(episode, tmp_path / "s", placeholder=True).placeholder
 

@@ -994,7 +994,8 @@ uv run pytest tests/test_web.py
   the structure (one h1, labels, button and link text, `alt`, wrapped tables),
   escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
   `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
-  data (rolled back, loop database only) plus the stylesheet and fonts in `static/`, and
+  data (rolled back, loop database only; `index_off.html` is `/` with sign-in off) plus the
+  stylesheet, fonts and sample files in `static/`, and
   `components.html`, a sheet of every shared part in every state that no route serves, for
   screenshots and axe.
   `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
@@ -1178,19 +1179,23 @@ uv run pytest tests/test_web.py
   read no listener data. Each opens with a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
-- **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision
-  `docs/decisions/0014-public-site.md`). It opens with what earbrief is and, with sign-in on, an inline
-  waitlist form (one email field posting to `/waitlist`, no topics boxes) and an "Already invited?
-  Sign in" line; with sign-in off there is no form and no link, and a line says earbrief is not open
-  to new listeners yet. Then the sample episode with an inline player (`preload="none"`) and its
-  chapters, "Why you can trust it" (each point maps to code or DESIGN), and a link to
-  `/how-it-works`. No token is needed and it is indexable.
+- **`GET /`** is the public product page (EAR-B43; spec `docs/specs/home-page.md`, decision
+  `docs/decisions/0014-public-site.md`), in five blocks: what Earbrief is, with the waitlist form
+  (one email field posting to `/waitlist`) and "Already invited? Sign in" when sign-in is on, or a
+  line saying it is not open to new listeners yet when it is off; the sample episode's running
+  order; how news stories are checked; example switches (they send and save nothing); and the
+  podcast apps. The running order is one button per story, coloured by section and taller the longer
+  it runs, driving the one `<audio>` (`preload="none"`). Without JavaScript the browser's own
+  controls show and the rows are a list. A chapter whose `section` or `short_title` is missing or
+  unknown is a neutral row under its full title; an unreadable sample is no sample. No token is
+  needed and it is indexable.
+  `uv run pytest tests/test_home_page.py tests/test_public_site_claims.py`
 - **`GET /how-it-works`** is the engineering write-up that used to be on `/`: the architecture
   diagram, how listeners join, and the stages. Public and indexable. Both pages read only the sample's
   files, the sign-in switch, `PUBLIC_BASE_URL` and (`/how-it-works`'s first-episode sentence)
   `FIRST_EPISODE_JOBS`, all config: never the database or listener data (EI-5). The
   public header has a short nav (How it works; Sign in only with sign-in on) and the footer links
-  How it works, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
+  How it’s built, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
   listen.
   - **Sharing.** Both pages carry Open Graph and Twitter tags. `og:url` and the `og:image` tags are
     absolute, so they need `PUBLIC_BASE_URL`; unset, they are left out and the pages still render.
@@ -1199,7 +1204,7 @@ uv run pytest tests/test_web.py
 
     ```sh
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
-        --hide-scrollbars --window-size=1200,630 \
+        --allow-file-access-from-files --hide-scrollbars --window-size=1200,630 \
         --screenshot=src/earbrief/web/static/og/earbrief-og.png \
         file://$PWD/src/earbrief/web/static/og/earbrief-og.svg
     ```
@@ -1217,6 +1222,8 @@ uv run pytest tests/test_web.py
 
     This copies the audio byte for byte with every tag but the chapters
     dropped, and writes `episode.json` with the chapter list the page shows.
+    Then add each story chapter's `"section"` (a key in `config/sections.yaml`)
+    and `"short_title"` to that file by hand; the command does not write them.
     `--drop-chapter TITLE` (repeatable, exact title) cuts that segment's audio
     out first and moves the later chapters up; drop the traffic and weather
     segment, which says where the listener lives. The cut is a stream copy, so

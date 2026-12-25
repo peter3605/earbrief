@@ -4,7 +4,9 @@
 
 Builds the app with a TestClient against the database DATABASE_URL names, seeds fake demo rows
 inside one transaction, requests every page with valid (made-up) credentials, writes each to
-``<out-dir>/<page>.html`` and copies the stylesheet and fonts to ``<out-dir>/static/``. It also
+``<out-dir>/<page>.html`` and copies the stylesheet, the fonts and the sample episode to
+``<out-dir>/static/``, so the home page can be photographed and its audio played. ``index_off`` is
+the home page with sign-in off. It also
 writes ``<out-dir>/components.html``, a sheet of every shared part in the real base template
 (EAR-B41); it is built here and is never a route. The
 transaction is rolled back at the end, so the database is left as it was found. It needs no
@@ -16,6 +18,7 @@ Every email, name and token below is fake. Nothing prints a token.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import shutil
 import sys
@@ -403,6 +406,14 @@ def render(out: Path) -> list[Path]:
                     target.write_text(response.text, encoding="utf-8")
                     written.append(target)
                     print(f"{name}: {response.status_code}")
+            # The home page as it is with sign-in off (no salt, no mailer): no form, no link.
+            off = create_app(dataclasses.replace(config, listen_salt=None, mailer=None))
+            with TestClient(off, base_url="https://testserver") as client:
+                response = client.get("/")
+                target = out / "index_off.html"
+                target.write_text(response.text, encoding="utf-8")
+                written.append(target)
+                print(f"index_off: {response.status_code}")
         finally:
             transaction.rollback()
     sheet = out / "components.html"
@@ -412,8 +423,10 @@ def render(out: Path) -> list[Path]:
     (out / "static").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(static / "earbrief.css", out / "static/earbrief.css")
     shutil.copytree(static / "fonts", out / "static/fonts", dirs_exist_ok=True)
+    shutil.copytree(static / "sample", out / "static/sample", dirs_exist_ok=True)
     written.append(out / "static/earbrief.css")
     written += sorted((out / "static/fonts").iterdir())
+    written += sorted((out / "static/sample").iterdir())
     return written
 
 

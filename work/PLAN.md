@@ -353,7 +353,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B40 | Prune the voice cache, and clear it on account deletion |  | done |
 | EAR-B41 | New look: tokens, type and shared parts |  | done |
 | EAR-B42 | Give each story a section |  | done |
-| EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | in progress |
+| EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | done |
 
 ## Phase J: fourteenth run, the rest of the web and the plan for shared stories
 

@@ -123,7 +123,7 @@ def test_the_footer_links_how_it_works_on_every_public_page(on: TestClient) -> N
 
 def test_home_pitches_and_links_to_the_write_up_without_holding_it(on: TestClient) -> None:
     page = on.get("/").text
-    assert "<h1>earbrief</h1>" in page
+    assert "<h1>A few minutes of news, made for you each morning</h1>" in page
     assert 'id="sample-heading"' in page and 'id="trust-heading"' in page
     assert 'href="/how-it-works"' in page
     assert "one-listener project" not in page
@@ -154,7 +154,7 @@ def test_open_graph_tags_carry_absolute_urls_when_the_base_url_is_set(
     tags = og(page)
     description = re.search(r'<meta name="description" content="([^"]+)"', page).group(1)
     assert tags["og:description"] == description
-    assert tags["og:title"] and tags["og:site_name"] == "earbrief" and tags["og:type"] == "website"
+    assert tags["og:title"] and tags["og:site_name"] == "Earbrief" and tags["og:type"] == "website"
     assert tags["twitter:card"] == "summary_large_image"
     assert tags["og:url"] == BASE + route
     assert tags["og:image"] == BASE + "/static/og/earbrief-og.png"

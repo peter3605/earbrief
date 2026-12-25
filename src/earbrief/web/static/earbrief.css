@@ -467,28 +467,16 @@ summary { cursor: pointer; font-weight: 700; padding: .6rem 0; min-height: 44px;
 .section :focus-visible { outline-color: var(--on-section); }
 .tag.section { display: inline-block; padding: .15rem .5rem; font-size: .9375rem; font-weight: 700; border-radius: 6px; }
 
-/* ── Index (public demo page) ───────────────────────────────────────────── */
+/* ── Write-up (/how-it-works) ───────────────────────────────────────────── */
 
 .page--index { max-width: 44rem; line-height: 1.6; }
 .page--index .lede { font-size: 1.1875rem; margin: 0; }
 .page--index .hero { padding: 1.5rem 0 .5rem; }
 .page--index h2 { margin-top: 3rem; }
-.page--index .player h2 { margin: 0 0 .25rem; font-size: 1.1875rem; letter-spacing: -.015em; }
-.page--index .player { background: var(--surface); border: 1px solid var(--rule); border-radius: 1rem; padding: 1rem; }
-.page--index .chapters { list-style: none; padding: 0; margin: .5rem 0 0; }
-.page--index .chapters li { border-top: 1px solid var(--rule); }
-.page--index .chapters button {
-  display: flex; gap: .75rem; width: 100%; justify-content: flex-start;
-  padding: .5rem .25rem; border: 0; border-radius: 0; background: none;
-  color: var(--text); font-weight: 400; text-align: left;
-}
-.page--index .chapters button:hover { background: var(--accent-soft); }
-.page--index .chapters time { color: var(--muted); min-width: 2.75rem; }
 .page--index figure { margin: 1rem 0 0; }
 .page--index figcaption { font-size: .9375rem; margin-top: .75rem; }
 .page--index ol.stages { padding-left: 1.25rem; }
 .page--index ol.stages li { margin: .75rem 0; }
-.page--index .page-note { border-top: 1px solid var(--rule); margin-top: 3.5rem; padding: 1.25rem 0 1rem; font-size: .9375rem; }
 
 .diagram { display: block; width: 100%; max-width: 30rem; height: auto; margin: 0 auto; }
 .diagram .box { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
@@ -500,6 +488,113 @@ summary { cursor: pointer; font-weight: 700; padding: .6rem 0; min-height: 44px;
 .diagram text { fill: var(--text); font-family: var(--font); font-size: 13px; }
 .diagram .title { font-weight: 700; font-size: 14px; }
 .diagram .sub { fill: var(--muted); font-size: 12px; }
+
+/* ── Home (EAR-B43, docs/specs/home-page.md) ────────────────────────────── */
+
+/* Every block runs the width of the window; its contents line up with the header and footer. */
+.page--home { display: flex; flex-direction: column; max-width: none; padding: 0; }
+.page--home h2 { font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 1rem; text-wrap: balance; }
+.home__wrap { width: 100%; max-width: 76rem; margin: 0 auto; padding-left: 1rem; padding-right: 1rem; }
+.home__split { display: flex; flex-wrap: wrap; align-items: center; gap: 3rem 4.5rem; }
+.home__col { flex: 1 1 27.5rem; min-width: 0; }
+.home__lede { font-size: 1.3125rem; line-height: 1.45; max-width: 30em; margin: 0 0 1.5rem; }
+
+/* The header and hero are one block. */
+.home .site-header, .home__hero { background: var(--hero); color: var(--on-hero); }
+.home .wordmark, .home .site-header nav a, .home__hero a { color: var(--on-hero); }
+.home .site-header :focus-visible, .home__hero :focus-visible { outline-color: var(--on-hero); }
+.home__hero { padding: 2rem 0 3.5rem; }
+.page--home h1 { font-size: clamp(2.75rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.045em; margin: 0 0 1.5rem; text-wrap: balance; }
+.home__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; margin: 0 0 1rem; }
+.home__form .field { flex: 1 1 15rem; margin: 0; }
+.home__hero p a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+
+.home__player { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.page--home .home__player h2 { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
+.home__player p { margin: .125rem 0 0; }
+.page--home .play { flex: none; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; background: var(--on-hero); color: var(--hero); }
+.play__pause, .play.is-playing .play__go { display: none; }
+.play.is-playing .play__pause { display: block; }
+
+/* The running order: a row is as tall as its story is long. */
+.run { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.page--home .run button {
+  justify-content: flex-start; gap: .75rem; width: 100%; padding: .75rem 1rem;
+  text-align: left; border: 0; border-radius: 0;
+  background: var(--section-bg, var(--section-none)); color: var(--on-section);
+}
+.run li:first-child button { border-radius: 16px 16px 0 0; }
+.run li:last-child button { border-radius: 0 0 16px 16px; }
+.run li:only-child button { border-radius: 16px; }
+.page--home .run button:hover { filter: brightness(1.06); }
+/* Without script the rows are a list, not a set of broken controls. */
+.page--home .run button:disabled { opacity: 1; cursor: default; filter: none; }
+.page--home .run button[aria-pressed="true"] { background: var(--closing); color: var(--on-closing); }
+/* In the dark the hero is ink too, so the row being heard takes a ring. */
+@media (prefers-color-scheme: dark) {
+  .page--home .run button[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--signal); }
+}
+@media (forced-colors: active) {
+  .page--home .run button[aria-pressed="true"] { outline: 3px solid; outline-offset: -3px; }
+}
+.run__section { flex: none; width: 4.75rem; font-size: .9375rem; font-weight: 600; }
+.run__title { flex: 1; min-width: 0; font-size: 1.0625rem; line-height: 1.25; letter-spacing: -.01em; }
+.run__length { flex: none; font-size: .9375rem; font-weight: 400; font-variant-numeric: normal; }
+.page--home .run .run--30 { min-height: 44px; }
+.page--home .run .run--35 { min-height: 45.5px; }
+.page--home .run .run--40 { min-height: 52px; }
+.page--home .run .run--45 { min-height: 58.5px; }
+.page--home .run .run--50 { min-height: 65px; }
+.page--home .run .run--55 { min-height: 71.5px; }
+.page--home .run .run--60 { min-height: 78px; }
+.page--home .run .run--65 { min-height: 84.5px; }
+.page--home .run .run--70 { min-height: 91px; }
+.page--home .run .run--75 { min-height: 97.5px; }
+.page--home .run .run--80 { min-height: 104px; }
+.page--home .run .run--85 { min-height: 110.5px; }
+.page--home .run .run--90 { min-height: 117px; }
+.page--home .run .run--95 { min-height: 123.5px; }
+.page--home .run .run--100 { min-height: 130px; }
+.page--home .run .run--105 { min-height: 136.5px; }
+.page--home .run .run--110 { min-height: 143px; }
+.page--home .run .run--115 { min-height: 149.5px; }
+.page--home .run .run--120 { min-height: 156px; }
+.page--home .run .run--125 { min-height: 162.5px; }
+.page--home .run .run--130 { min-height: 169px; }
+.page--home .run .run--135 { min-height: 175.5px; }
+.page--home .run .run--140 { min-height: 182px; }
+.page--home .run .run--145 { min-height: 188.5px; }
+.page--home .run .run--150 { min-height: 195px; }
+
+.home__checks { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2rem 4.5rem; padding-top: 4rem; padding-bottom: 4rem; }
+.home__checks h2 { flex: 1 1 21rem; }
+.home__points { flex: 2 1 27.5rem; min-width: 0; }
+.home__point { padding: 1.75rem 0; border-top: 2px solid var(--text); }
+.home__point:first-child { padding-top: 0; border-top: 0; }
+.home__point h3 { font-size: 1.5rem; margin: 0 0 .375rem; }
+.home__point p { max-width: 36em; margin: 0; color: var(--muted); }
+
+.home__band { background: var(--band); color: var(--on-band); padding: 4rem 0; }
+.home__band :focus-visible { outline-color: var(--on-band); }
+.home__examples { color: var(--text); padding: .75rem 1.25rem; border: 0; }
+.home__examples :focus-visible { outline-color: var(--accent); }
+.home__examples label:has(> input) { justify-content: space-between; gap: 1.25rem; min-height: 76px; font-size: 1.25rem; line-height: 1.3; font-weight: 600; }
+.home__examples label:has(> input:not(:checked)) { color: var(--faint); }
+
+/* In a window taller than the page the closing block takes the spare height, so no gap of page
+   colour opens above the footer, which is the same colour. Its contents stay beside the footer. */
+.home__closing { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: flex-end; background: var(--closing); color: var(--on-closing); padding-top: 4rem; }
+.home__closing :focus-visible { outline-color: var(--on-closing); }
+.home__closing-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2rem; padding-bottom: 4rem; border-bottom: 1px solid var(--closing-rule); }
+.page--home .home__closing h2 { flex: 1 1 18rem; margin: 0; }
+
+@media (min-width: 48rem) {
+  .home__wrap { padding-left: 2rem; padding-right: 2rem; }
+  .page--home .run button { gap: 1.25rem; padding-left: 1.25rem; padding-right: 1.25rem; }
+  .run__title { font-size: 1.125rem; }
+  .home__checks, .home__band { padding-top: 6rem; padding-bottom: 6rem; }
+  .home__closing { padding-top: 6rem; }
+}
 
 /* ── Player and feedback (listener pages) ───────────────────────────────── */
 
@@ -581,11 +676,8 @@ svg.chart .not-yet { fill: var(--none); }
 
 /* ── Public site (EAR-61) ───────────────────────────────────────────────── */
 
-.page--index .hero__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; margin: 1.25rem 0 .5rem; }
-.page--index .hero__form .field { flex: 1 1 14rem; margin: 0; }
 .page--index ul.points { padding-left: 1.25rem; }
 .page--index ul.points li { margin: .75rem 0; }
-.page--index a.button { text-decoration: none; }
 
 /* ── Motion ─────────────────────────────────────────────────────────────── */
 

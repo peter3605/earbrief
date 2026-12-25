@@ -25,7 +25,7 @@ from web_layout_support import (
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
-INDEXABLE = {"index", "how_it_works", "privacy", "terms"}
+INDEXABLE = {"index", "index_off", "how_it_works", "privacy", "terms"}
 TABLE_PAGES = {"admin", "admin_listeners", "metrics", "setup"}
 XSS = "<script>alert(1)</script>"
 
@@ -139,6 +139,7 @@ def test_stylesheet_is_served_as_css():
 def test_every_page_renders(pages):
     expected = {
         "index",
+        "index_off",
         "how_it_works",
         "privacy",
         "terms",
