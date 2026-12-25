@@ -30,7 +30,9 @@ per date. Both settings unset is the sequential run of before.
 first. The day's stories (ingest, normalize, cluster) are built once, by the
 first listener whose run reaches them; each listener's run then picks,
 writes, voices and publishes their own. One listener's failure does not stop
-the next. The exit status is 1 if any listener's episode failed, and the
+the next, an unexpected crash included (EAR-B38, decision 0027): it is recorded
+as ``error`` with what it spent, and only an unreachable database ends the run.
+The exit status is 1 if any listener's episode failed, and the
 outcome line names the first failure (with ``listener=<name>`` when it is not
 the primary listener's).
 
@@ -91,6 +93,8 @@ from earbrief.guards import (
     alert_best_effort,
     global_cap_reached,
     global_spent_cents,
+    set_spend,
+    spend_so_far,
 )
 from earbrief.ingest import new_client
 from earbrief.listeners import PRIMARY, Listener, all_listeners
@@ -125,6 +129,10 @@ PROFILE_LOCK_TIMEOUT = "5s"
 PROFILE_STATEMENT_TIMEOUT = "60s"
 #: How long writing the run's ``pipeline_runs`` row may wait on a lock.
 RUN_ROW_LOCK_TIMEOUT = "5s"
+#: The same for a crashed run's ``daily_spend`` row.
+CRASH_SPEND_LOCK_TIMEOUT = "5s"
+#: ``pipeline_runs.outcome``, and the failed stage, of a listener's run that crashed (EAR-B38).
+CRASH_STAGE = "error"
 
 #: Where ``LISTENER_CONCURRENCY`` may go. 1 is the sequential run of before.
 MAX_LISTENER_CONCURRENCY = 8
@@ -390,7 +398,8 @@ def write_run_best_effort(engine: Engine, run: runs.RunRecord) -> None:
             conn.execute(text(f"SET LOCAL lock_timeout = '{RUN_ROW_LOCK_TIMEOUT}'"))
             runs.write(conn, run)
     except Exception as exc:  # no bookkeeping failure is worth the run's exit status
-        log.warning("pipeline_runs row not written: %s", exc)
+        # The type only: a crashed run's row comes through here too (EI-8).
+        log.warning("pipeline_runs row not written: %s", type(exc).__name__)
 
 
 async def _main(episode_date: dt.date) -> int:
@@ -713,11 +722,22 @@ class _Morning:
     async def run_one(
         self, conn: Connection, listener: Listener, *, shared: bool
     ) -> tuple[PipelineResult, str | None]:
+        """One listener's run, with a crash contained to them (EAR-B38, decision 0027).
+
+        Raises :class:`OperationalError` only when the database is unreachable.
+        """
         before_ms, self.before_ms = self.before_ms, {}
         if self._capped(conn, listener):
             return self._skip(listener, before_ms)
         day = self.date_of(listener)
+        # Made here so that a crash leaves them behind for the row and the spend.
+        started_at = dt.datetime.now(dt.UTC)
+        tokens = llm.TokenBudget.from_env()
+        chars = tts.CharacterBudget.from_env()
+        result = PipelineResult(episode_date=day, listener_id=listener.id)
+        earlier: tuple[int, int] | None = None
         try:
+            earlier = spend_so_far(conn, listener_id=listener.id, episode_date=day)
             return await _run_listener(
                 conn,
                 self.engine,
@@ -730,33 +750,56 @@ class _Morning:
                 labelled=self.labelled,
                 before_ms=before_ms,
                 window_end=self.plan.window_end if self.plan else None,
+                started_at=started_at,
+                tokens=tokens,
+                chars=chars,
+                result=result,
             )
-        except OperationalError:
-            raise
-        except Exception as exc:
-            # In a tick, another listener's failure never costs the primary's episode (which
-            # is built first); the listener is skipped and the next tick's check names them.
-            if self.plan is None or listener.id == PRIMARY:
-                raise
-            log.error("tick: listener %d failed: %s", listener.id, type(exc).__name__)
-            delivery.with_rollback(conn)
-            result = PipelineResult(episode_date=day, listener_id=listener.id)
-            # Record the attempt, so a tick that waited on the lock does not build them again.
-            now = dt.datetime.now(dt.UTC)
-            write_run_best_effort(
-                self.engine,
-                runs.record(
+        except Exception as exc:  # no one listener's crash costs another their episode
+            _require_database(conn)
+            if earlier is not None:  # unread: the run stopped before it could spend
+                self._record_crash_spend(
                     result,
-                    failed_stage="error",
-                    started_at=now,
-                    finished_at=now,
-                    tokens=0,
-                    characters=0,
-                    spend=self.config.spend,
-                    before_ms=before_ms,
-                ),
+                    tokens=earlier[0] + tokens.used,
+                    characters=earlier[1] + chars.used,
+                )
+            try:
+                write_run_best_effort(
+                    self.engine,
+                    runs.record(
+                        result,
+                        failed_stage=CRASH_STAGE,
+                        started_at=started_at,
+                        finished_at=dt.datetime.now(dt.UTC),
+                        tokens=tokens.used,
+                        characters=chars.used,
+                        spend=self.config.spend,
+                        before_ms=before_ms,
+                    ),
+                )
+            except Exception as acc:  # the run goes on without the row
+                log.warning("pipeline_runs row not written: %s", type(acc).__name__)
+            # The type only: a message or traceback can carry script text or a URL (EI-8).
+            log.error("listener %d failed: %s", listener.id, type(exc).__name__)
+            return result, CRASH_STAGE
+
+    def _record_crash_spend(self, result: PipelineResult, *, tokens: int, characters: int) -> None:
+        """The rolled-back stage was paid for too, and both caps read ``daily_spend`` (EI-9)."""
+        try:
+            with self.engine.begin() as other:
+                other.execute(text(f"SET LOCAL lock_timeout = '{CRASH_SPEND_LOCK_TIMEOUT}'"))
+                set_spend(
+                    other,
+                    listener_id=result.listener_id,
+                    episode_date=result.episode_date,
+                    tokens=tokens,
+                    characters=characters,
+                    never_lower=True,
+                )
+        except Exception as exc:  # the run goes on either way
+            log.warning(
+                "listener %d spend not recorded: %s", result.listener_id, type(exc).__name__
             )
-            return result, "error"
 
     def _skip(
         self, listener: Listener, before_ms: dict[str, int]
@@ -800,6 +843,9 @@ class _Morning:
                 except OperationalError as exc:
                     unreachable.append(exc)
                     return
+                except Exception as exc:  # nothing may cancel the other listeners' runs
+                    log.error("listener %d failed: %s", listener.id, type(exc).__name__)
+                    stage = CRASH_STAGE
                 stages[listener.id] = stage
 
         async with anyio.create_task_group() as tasks:
@@ -860,6 +906,34 @@ async def alert_global_cap_once(
         log.error("global spend cap alert not sent: %s", type(exc).__name__)
 
 
+def _require_database(conn: Connection) -> None:
+    """After a crash, roll back and check the database answers, reconnecting once.
+
+    It answering means the crash was that listener's alone (a dropped connection included).
+    Not answering raises :class:`OperationalError`, which ends the run (decision 0027).
+    """
+
+    def ping() -> None:
+        conn.execute(text("SELECT 1"))
+        conn.rollback()
+
+    delivery.with_rollback(conn)
+    try:
+        ping()
+        return
+    except Exception as exc:
+        log.warning("database check failed, reconnecting: %s", type(exc).__name__)
+    with contextlib.suppress(Exception):  # the second ping says whether it worked
+        conn.invalidate()
+    delivery.with_rollback(conn)
+    try:
+        ping()
+    except OperationalError:
+        raise
+    except Exception as exc:
+        raise OperationalError("SELECT 1", None, exc) from None
+
+
 async def _run_listener(
     conn: Connection,
     engine: Engine,
@@ -876,13 +950,17 @@ async def _run_listener(
     tokens: llm.TokenBudget | None = None,
     chars: tts.CharacterBudget | None = None,
     window_end: dt.datetime | None = None,
+    started_at: dt.datetime | None = None,
+    result: PipelineResult | None = None,
 ) -> tuple[PipelineResult, str | None]:
     """One listener's run: their result, and the stage that failed (None: published).
 
     ``checkpoint`` is what commits after each stage; a first-episode job passes one that also
     enforces its deadline (EAR-59), and keeps the budgets so it can account for a run it stops.
+    The morning run passes ``started_at``, the budgets and an empty ``result`` for the same
+    reason: to account for a run that crashes (EAR-B38).
     """
-    started_at = dt.datetime.now(dt.UTC)
+    started_at = started_at or dt.datetime.now(dt.UTC)
     # Each listener's run has budgets of its own, as each has a spend cap of its own.
     tokens = tokens or llm.TokenBudget.from_env()
     chars = chars or tts.CharacterBudget.from_env()
@@ -916,6 +994,7 @@ async def _run_listener(
             shared=shared,
             topics=ready.topics,
             window_end=window_end,
+            result=result,
         )
     except PipelineError as exc:
         conn.rollback()

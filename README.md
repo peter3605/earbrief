@@ -52,6 +52,19 @@ listener runs one after another in id order, as before. The box sets 2
 384m. One listener's failure never stops another's; the outcome line names the
 first failure in id order.
 
+**A crash costs only that listener** (EAR-B38), in the morning run and the tick,
+the primary included. An unexpected exception (ffmpeg, a full disk, a bug, a
+dropped connection) gets a `pipeline_runs` row whose outcome is `error`, holding
+the tokens, characters and cost the run really used, and `daily_spend` records
+them on top of what earlier runs spent that day. The log line holds the listener
+id and the exception's type, never its message (EI-8). The other listeners still
+run, the last line is `status=failed stage=error listener=<name>` (exit 1), and a
+rerun resumes the crashed listener from its last checkpoint. The day's stories
+count as built only once `cluster` has committed. A lost connection costs only
+its listener; if the database does not answer at all the run ends with `status=failed
+stage=database`, after any runs in flight finish. Recording the crash is best
+effort: a row or spend write that fails is logged by type and the run goes on.
+
 `GLOBAL_DAILY_SPEND_CENTS` caps what one episode date may spend across all
 listeners, priced like the per-listener cap. It is checked before each listener
 after the primary starts, never inside a run, so a run already started finishes
@@ -1570,8 +1583,9 @@ Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-ti
 
 A **tick** builds each started listener whose local time is in [05:00, 06:00) and who has no
 published episode for their local date. Two listeners due in one tick can carry different dates
-(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, and a failure choosing or
-building any other listener is logged by id and skipped, so it never costs the primary's episode.
+(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first. A failure choosing a listener
+is logged by id and skipped, and a crash while building one costs only that listener (see "With more
+than one listener"), so neither costs another's episode.
 A `time_zone` outside the list counts as `America/New_York`, logged once per tick. A rerun is
 idempotent per (listener, date): a published episode is left alone and a failed one resumes (EI-6).
 Ticks run on the hour in UTC, so a zone on the :30 or :45 (Asia/Kolkata, Asia/Kathmandu) is built

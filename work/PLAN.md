@@ -348,7 +348,7 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B38 | One listener's crash never costs another their episode |  | todo |
+| EAR-B38 | One listener's crash never costs another their episode |  | done |
 | EAR-B39 | Share the spend cap fairly | EAR-B38 | todo |
 | EAR-B40 | Prune the voice cache, and clear it on account deletion |  | todo |
 | EAR-B41 | New look: tokens, type and shared parts |  | todo |

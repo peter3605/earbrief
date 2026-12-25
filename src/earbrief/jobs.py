@@ -37,7 +37,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief import audio_deletions, delivery, llm, runs, tts
 from earbrief.db import database_url, display_database_url
-from earbrief.guards import global_cap_reached
+from earbrief.guards import global_cap_reached, set_spend, spend_so_far
 from earbrief.ingest import new_client
 from earbrief.listeners import Listener
 from earbrief.local import TIMEZONE
@@ -460,14 +460,7 @@ async def _run_job(
 
 
 def _earlier_spend(conn: Connection, listener_id: int, day: dt.date) -> tuple[int, int]:
-    row = conn.execute(
-        text(
-            "SELECT tokens, tts_characters FROM daily_spend "
-            "WHERE listener_id = :l AND episode_date = :d"
-        ),
-        {"l": listener_id, "d": day},
-    ).one_or_none()
-    return (int(row[0]), int(row[1])) if row is not None else (0, 0)
+    return spend_so_far(conn, listener_id=listener_id, episode_date=day)
 
 
 def _account_for_failed_run(
@@ -493,19 +486,12 @@ def _account_for_failed_run(
     try:
         with engine.begin() as other:
             other.execute(text("SET LOCAL lock_timeout = '5s'"))
-            other.execute(
-                text("""
-                    INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters)
-                    VALUES (:l, :d, :t, :c)
-                    ON CONFLICT (listener_id, episode_date) DO UPDATE SET
-                      tokens = EXCLUDED.tokens, tts_characters = EXCLUDED.tts_characters
-                """),
-                {
-                    "l": listener.id,
-                    "d": day,
-                    "t": earlier[0] + tokens,
-                    "c": earlier[1] + characters,
-                },
+            set_spend(
+                other,
+                listener_id=listener.id,
+                episode_date=day,
+                tokens=earlier[0] + tokens,
+                characters=earlier[1] + characters,
             )
     except Exception as exc:  # the job's outcome matters more than its bookkeeping
         log.warning("job spend not recorded: %s", type(exc).__name__)

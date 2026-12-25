@@ -336,10 +336,12 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-24: runs 13 to 15 are planned (Phases I, J, K; source `docs/design/redesign/loop-plan.md`). Nothing is built yet. Next: run 13, Phase I only, starting with EAR-B38; stop after EAR-B43. Phases J and K wait for Peter. origin/main was merged into `loop/public` by Peter (c137afe), and the setup-uv decision is now 0026, because main also used 0025. Start with `gh pr checks 3` on the planning commit; that is the first CI run on the merged code, and no local suite was run on it.
+2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38 done. Next: **EAR-B39**, then B40, B41, B42, B43. Fold into B39's brief: `run_concurrently` retries a refused `engine.connect()` once before calling the database unreachable (B38 review, "Should fix"). CI on 5261ec2 was green. origin/main has nothing `loop/public` lacks. Next free decision number: 0028. The machine is on battery and sleeps: agents should prefix test runs with `caffeinate -i` and use small groups; `FRESH_DB=1` clears rows a killed run left.
 
 ## Log
 
+- 2026-12-24 thirteenth run: EAR-B38 done. Crashes are contained for every listener in the morning run and the tick; real spend recorded; decision 0027. Tester PASS (287 passed, narrowed), reviewer PASS; no fix rounds. No paid calls.
+- 2026-12-24 thirteenth run started: Phase I (EAR-B38 to EAR-B43).
 - 2026-12-24 planning (plain session, not a run): stories EAR-B38 to EAR-B53 created on the board, design files added, runs 13 to 15 planned.
 - 2026-12-15 twelfth run: EAR-B37 done (963101e). Actions bumped per decision 0026 (setup-uv exact v10.4.2: no major tags since v8). Versions read via `gh api` (releases + action.yml runs.using at each tag). Implementer DONE (9 passed, narrowed), no tester (plan), reviewer PASS; reviewer's after-merge item added. New draft PR #3. Image build green, no annotations; CI/ci-gate pending at end of run. No paid calls.
 - 2026-12-10 eleventh run: EAR-47d done. GLOBAL_DAILY_SPEND_CENTS "300" moved into the shared *settings block (once), removed from worker and tick; jobs now has it. Only the cap moved: jobs.py never uses limits.concurrency and does not read AUDIO_CLEANUP. web, check, check-tick and oneshot (worker --dry-run) receive it but never read it. EAR-47c's two tests parametrized over worker, tick, jobs. Implementer BLOCKED once (narrowed run too wide for 600 s; answered by narrowing to 3 files, no src change); then DONE, 107 passed. No tester (plan); reviewer PASS. after-merge EAR-59 warning removed, EAR-56 item reworded. No paid calls.

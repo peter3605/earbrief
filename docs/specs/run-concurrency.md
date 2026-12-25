@@ -82,6 +82,37 @@ finishing order.
 - Memory: at most `LISTENER_CONCURRENCY` publish stages (ffmpeg) at once, since only that many runs
   exist at once. The worker's `mem_limit` (384m in `box/docker-compose.box.yml`) is not changed.
 
+## When a listener's run crashes (EAR-B38, decision 0027)
+
+A crash is any `Exception` from a listener's run other than `PipelineError`. It is handled the same
+way for every listener, the primary included, in the morning run and in the delivery tick, at any
+`LISTENER_CONCURRENCY`:
+
+1. Roll that listener's connection back. Its earlier checkpoints stay.
+2. Ask the database `SELECT 1` on that connection; if that fails, invalidate the connection and ask
+   once more. If it still fails, the database is unreachable: raise `OperationalError`, which ends
+   the run as today (`status=failed stage=database`, exit 1; concurrent siblings finish first).
+3. Set the listener's `daily_spend` row for the date to what it held before this run plus everything
+   this run used (own transaction, `lock_timeout` 5 s), as first-episode jobs do. Never lower.
+4. Write the `pipeline_runs` row: `outcome = 'error'`, the real start time, the run's whole token and
+   character use and its cost, and the partial result (`started_from`, `stage_ms`).
+5. Log the listener id and the exception's type name. Never its message or a traceback: either can
+   carry script text or a URL.
+6. Return the partial result with stage `error`. The run goes on with the next listener.
+
+Steps 3 to 5 are best effort: a failure in one is logged by type and never stops the others or the
+run. In the concurrent phase nothing but cancellation escapes a listener's task.
+
+**Stories.** The partial result lists a stage as run only once its checkpoint has committed, at least
+for `cluster`. So a run that crashed after clustering counts as having built the day's stories
+(marker included), and one that crashed before has not: the next listener builds them, as after a
+`PipelineError`.
+
+**Outcome.** Unchanged: exit 1 and the first failure in `all_listeners` order, here
+`status=failed stage=error`, with `listener=<name>` when it is not the primary's.
+
+First-episode jobs keep their own handling (`jobs.py`): they run one listener.
+
 ## Box
 
 `box/docker-compose.box.yml` sets `LISTENER_CONCURRENCY: "2"` on the worker service(s) that run the
