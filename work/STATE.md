@@ -5,6 +5,41 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Thirteenth run, finished 2026-12-25.** Phase I: EAR-B38 to EAR-B43 are all done and In Review.
+Nothing is blocked, nothing is stashed, no paid calls. The run stops here so Peter can look at the home
+page before the look spreads; Phases J and K were not started. The loop merged nothing, and
+origin/main has nothing `loop/public` lacks. Draft PR: **#3**.
+
+- **EAR-B38 (58e4efb, 69e7cbd):** an unexpected crash in one listener's build no longer stops the others
+  (decision 0027).
+- **EAR-B39 (fa52ee6):** after the primary, the listener who has waited longest builds first, so the
+  spend cap does not always stop the same people (decision 0028).
+- **EAR-B40 (bf1b91d):** voice clips are deleted 7 days after last use, and when an account is deleted
+  (decision 0029, migration 0033).
+- **EAR-B41 (08de3da):** new colours, Schibsted Grotesk and shared page parts (decision 0030).
+- **EAR-B42 (41193d0):** each story carries a section and length, on the web and in the API.
+- **EAR-B43 (71dabc2):** the new home page. Pictures in `docs/screens/EAR-B43/`; spec
+  `docs/specs/home-page.md`. Two fix rounds; tester and reviewer PASS.
+- **CI:** green on 41193d0, which covers B38 to B42. 71dabc2 and this summary commit were not finished
+  when the run ended: `gh pr checks 3` must be green before merging B43. If it is red, restart the loop.
+- **Needs Peter** (top of `work/BLOCKED.md`): the headline says "A few minutes", not "Six minutes"; the
+  "outlets we chose by hand" wording; a new sample episode (two of six stories are Formula 1); a story
+  for the older private-headline gap; the shard count in CLAUDE.md rule 14.
+- **Merge in two pieces:**
+  1. **The morning run, up to bf1b91d** (EAR-B37 to EAR-B40; B37 is not on main yet). Merge it after
+     07:00 ET. It has migration 0033, and two new sentences on `/privacy` to approve first. To cut it:
+     `git push origin bf1b91d:refs/heads/safe-mornings`, then open a PR from that branch and merge it
+     with a merge commit, not a squash, so `loop/public` still lines up with main.
+     The next morning's `earbrief-run` log should:
+     - look as it does today and end `status=published`;
+     - have one audio cleanup line counting voice-cache files, a large number the first time;
+     - have no "build order not used", "voice cache cleanup skipped" or "database check failed".
+       "connection refused, trying once more" is harmless if the listener still publishes.
+  2. **The new look** (EAR-B41 to EAR-B43): the rest of PR #3, any time after that morning looks right.
+     No migration, secret or infra change. Pages other than the home page have the new colours and
+     type but keep their old layouts until Phase J.
+- **After merge:** the EAR-B37, B38, B40, B41 and B43 items in `docs/checklists/after-merge.md`.
+
 **Twelfth run, finished 2026-12-15.** Phase H: EAR-B37 done. The draft PR is now **#3**
 (`gh pr checks 3`); PR #1 is merged. origin/main has nothing loop/public lacks; the loop merged
 nothing.
@@ -336,10 +371,11 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38 to EAR-B42 done. In progress: **EAR-B43** (orchestrator writing the brief), then stop. CI on 08de3da (B41) was still running when B42 was pushed. origin/main has nothing `loop/public` lacks. Next free decision number: 0031; next migration 0034. The machine sleeps: agents prefix test runs with `caffeinate -i`, one or two files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is now 12 shards. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
+2026-12-25: thirteenth run finished; no task in progress. Next is Phase J (EAR-B44), which waits for Peter. Next free decision number: 0031; next migration 0034. First check CI on the summary commit (`gh pr checks 3`). The machine sleeps: agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is 12 shards. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
+- 2026-12-25 EAR-B43 done (71dabc2). Fix round 1: non-finite numbers and null titles in `episode.json`, a gap above the footer in tall windows, the outlets claim test. Fix round 2: a stronger rating claim test, the marked row clears on an audio error. The tester once ran alongside the implementer by the orchestrator's mistake; that FAIL was void and it was rerun. Tester PASS, reviewer PASS. Known and left: while Chrome retries a cut download the row stays marked. No paid calls.
 - 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
 - 2026-12-24 EAR-B42 done. Section per story from `config/sections.yaml` (`docs/specs/story-sections.md`), in the player context, the episode detail and the list. Tester PASS (621, iOS checks passed), reviewer PASS, no fix round. An older EI-4 gap found by reading: logged under Needs Peter. No paid calls.
 - 2026-12-24 EAR-B41 done. New tokens, Schibsted Grotesk self-hosted, shared parts (decision 0030). Two fix rounds: section colour hidden by `.card`, one-letter-wide headlines on the 375 player, then /admin overflow and two alignment items. Tester PASS after round 1, reviewer PASS; round 2 made after the review, 207 passed and checked in screenshots. Finals in `docs/screens/EAR-B41/`. No paid calls.
