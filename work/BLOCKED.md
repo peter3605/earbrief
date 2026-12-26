@@ -5,6 +5,19 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Should guests share stories? (2026-12-26, from EAR-B48)
+The plan is `docs/specs/shared-segments.md` (decision 0034, proposed). In short: write and voice each story once a day, and keep only the choice,
+the order, the open and the sign-off personal. On estimates, 100 listeners cost about $1.90 a day instead of $10.90, and guests'
+style notes stop working. Your own episode would not change. Nothing is built, and nothing waits on this. The questions:
+1. Should guests hear shared stories at all, or is a script written for one person the point of the product?
+2. Selection only, or set versions from the start? What happens to style notes guests have already saved?
+3. Does your own episode stay fully personal? (The plan assumes yes.)
+4. At how many listeners is it worth building? The estimates suggest between 10 and 50.
+5. What daily cap for shared stories, and what global cap at that size?
+6. Can the site still say "made for you"?
+7. When a story changes after some people have heard it: rewrite for later time zones, or one version a day?
+8. May a second listener run on the box for three mornings, so the costs can be measured?
+
 ### One term changed in the privacy page and terms (2026-12-26, from EAR-B47)
 Listeners no longer see the word "feed", so "feed link" now reads "private podcast link" in three places on
 `/privacy` and `/terms`. Nothing else in the legal text changed, and "Last updated" still says 22 December 2026.

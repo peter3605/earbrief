@@ -368,7 +368,7 @@ Ready to start (Peter, 2026-12-25).
 | EAR-B45 | Rebuild Today | EAR-B44 | done |
 | EAR-B46 | Build Your mix | EAR-B45 | done |
 | EAR-B47 | Move the remaining pages to the new look | EAR-B46 | done |
-| EAR-B48 | Plan shared stories (document only) |  | todo |
+| EAR-B48 | Plan shared stories (document only) |  | done |
 
 ## Phase K: fifteenth run, the iPhone app
 
