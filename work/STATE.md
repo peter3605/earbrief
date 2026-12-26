@@ -5,6 +5,32 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Fourteenth run, finished 2026-12-26.** Phase J: EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and
+EAR-B48 are done and pushed. Nothing is blocked, nothing is stashed, no paid calls, no migration, secret or
+infra change. The run stops here; Phase K was not started. The loop merged nothing, and origin/main has nothing
+`loop/public` lacks. PR: **#3**.
+
+- **EAR-B54 (ee29eb5):** a private headline is never shown for a segment with no item.
+- **EAR-B44 (1c641b9, CI fix in 8bb32ac):** sign-up in two steps.
+- **EAR-B45a (b784cbe):** signed-in forms work in a real browser. They answer 403 on the live site today.
+- **EAR-B45 (8bb32ac):** `/account` is Today: the player, the stories, More/Less like this.
+- **EAR-B46 (c7fd0d9):** `/account/mix`, Your mix, replaces the topics and rules pages.
+- **EAR-B47 (7fb4f9b):** every other page has the new look; listeners no longer see "feed", "RSS" or "rule".
+- **EAR-B48 (69dac5a):** a proposed plan for shared stories. Document only.
+- **CI:** green on c7fd0d9 (EAR-B46). Not finished on EAR-B47 when the run ended; the summary commit starts a new run that
+  covers everything. Check `gh pr checks 3` before merging. If it is red, restart the loop: it fixes that first.
+- **Needs Peter** (`work/BLOCKED.md`): shared stories, eight questions; the one changed legal term; topic edits after sign-up
+  that do not change the episode; two small podcast-import gaps; an optional early merge of EAR-B45a; and, from EAR-B54, a
+  read-only query about old MP3s.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-B45a, B45, B46 and B47 items.
+- **PR #3 is not a draft.** It was marked ready from Peter's account on 2026-12-16. The loop left it so.
+- **Merge in three pieces**, in order, each with a merge commit, not a squash:
+  1. **The morning run, up to bf1b91d.** After 07:00 ET. Has migration 0033 and two `/privacy` sentences to approve first.
+  2. **The new look, up to 380f49c.** Any time after that morning looks right.
+  3. **The new pages, everything after 380f49c** (this run). EAR-B44 and EAR-B46 must go together, so do not cut inside it.
+  Commands and what to look for in the log are under the thirteenth run, below. To fix the 403s sooner, b784cbe can be
+  cherry-picked to a branch from main on its own; that has not been tried.
+
 **Thirteenth run, finished 2026-12-25.** Phase I: EAR-B38 to EAR-B43 are all done and In Review.
 Nothing is blocked, nothing is stashed, no paid calls. The run stops here so Peter can look at the home
 page before the look spreads; Phases J and K were not started. The loop merged nothing, and
@@ -371,7 +397,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-25: fourteenth run (Phase J) in progress: EAR-B54, then EAR-B44 to EAR-B48, then stop. EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and EAR-B48 done. CI on 1c641b9 was red (stylesheet over 32 KB); the fix is in the EAR-B45 commit, 8bb32ac, whose CI is green. Next free decision number: 0035; next migration 0034. Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
+2026-12-26: fourteenth run (Phase J) finished; nothing in progress. Next: check CI on the last push, then wait for Peter before Phase K. EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and EAR-B48 done. CI on 1c641b9 was red (stylesheet over 32 KB); the fix is in the EAR-B45 commit, 8bb32ac, whose CI is green. Next free decision number: 0035; next migration 0034. Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
