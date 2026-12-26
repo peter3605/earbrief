@@ -345,10 +345,26 @@ class WebConfig:
         return self.public_base_url.rstrip("/") + path
 
 
-#: What ``/account/rules?added=`` says.
-RULES_MESSAGES = {
-    "1": "Added.",
-    "0": "Saved your words, but no rule could be read from them. Try saying it another way.",
+#: What ``/account/mix?done=`` says. An unknown value says nothing.
+MIX_MESSAGES = {
+    "topics": "Topics saved.",
+    "zone": "Saved.",
+    "words": "Added.",
+    "no-change": (
+        "Saved your words, but we couldn\u2019t turn them into a change. Try saying it another way."
+    ),
+    "shows": "Imported. Your next episode takes them into account.",
+    "shows-known": "There was nothing new to add from that list.",
+}
+
+#: The status and alert for each ``OnboardingError`` of an import.
+IMPORT_ERRORS = {
+    "opml": (400, "That file isn\u2019t a podcast list we can read. Nothing was saved."),
+    "no-shows": (400, "We found no podcasts in that file. Nothing was saved."),
+    "unavailable": (
+        503,
+        "We couldn\u2019t read that right now. Nothing was saved. Try again later.",
+    ),
 }
 
 
@@ -943,6 +959,17 @@ def day_heading(episode_date: dt.date, today: dt.date) -> str:
         return f"{episode_date:%A}\u2019s episode"
     year = "" if episode_date.year == today.year else f", {episode_date.year}"
     return f"Episode for {episode_date:%B} {episode_date.day}{year}"
+
+
+def said_day(said: dt.datetime, now: dt.datetime, zone: dt.tzinfo) -> str:
+    """The day something was said, in the listener's zone (``docs/specs/your-mix.md``)."""
+    day, today = said.astimezone(zone).date(), now.astimezone(zone).date()
+    if day == today:
+        return "Today"
+    if day == today - dt.timedelta(days=1):
+        return "Yesterday"
+    year = "" if day.year == today.year else f", {day.year}"
+    return f"{day:%B} {day.day}{year}"
 
 
 def player_context(
@@ -1561,55 +1588,65 @@ def create_app(
 
     account_post = [*signin_guard, session_post_guard]
 
-    def topics_form(
+    def mix_page(
         request: Request,
         user: accounts.SessionUser,
         conn: Connection,
         listener: int,
-        checked: set[str],
+        now: dt.datetime,
         status: int = 200,
         error: str | None = None,
-        saved: bool = False,
-        zone_saved: bool = False,
-        time_zone: str | None = None,
+        message: str | None = None,
+        typed: str = "",
+        checked: set[str] | None = None,
     ) -> HTMLResponse:
+        """Your mix. ``typed`` and ``checked`` keep what a refused form held."""
         offered, regions = onboarding.topic_groups(conn)
+        zone = listener_zones.listener_time_zone(conn, listener)
+        said = [(g, said_day(g.created_at, now, zone)) for g in account.rules(conn, listener)]
         return account_page(
             request,
             user,
-            "account_topics.html",
+            "account_mix.html",
             status,
             topics=offered,
             regions=regions,
-            checked=checked,
+            cards=onboarding.topic_cards(),
+            checked=set(onboarding.saved_keys(conn, listener)) if checked is None else checked,
+            said=said,
             error=error,
-            saved=saved,
-            zone_saved=zone_saved,
-            time_zone=time_zone or listener_zones.listener_time_zone(conn, listener).key,
+            message=message,
+            typed=typed,
+            max_text=preferences.MAX_TEXT,
+            time_zone=zone.key,
         )
 
-    @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
-    def account_topics(
-        request: Request,
-        conn: Tx,
-        user: CurrentUser,
-        saved: str | None = None,
-        zone: str | None = None,
+    @app.get("/account/mix", include_in_schema=False, dependencies=signin_guard)
+    def account_mix(
+        request: Request, conn: Tx, user: CurrentUser, now: Now, done: str | None = None
     ) -> Response:
         listener = started_listener(request, conn, user)
         if isinstance(listener, Response):
             return listener
         assert user is not None
-        checked = set(onboarding.saved_keys(conn, listener))
-        return topics_form(
-            request, user, conn, listener, checked, saved=saved == "1", zone_saved=zone == "1"
-        )
+        return mix_page(request, user, conn, listener, now, message=MIX_MESSAGES.get(done or ""))
+
+    @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
+    @app.get("/account/rules", include_in_schema=False, dependencies=signin_guard)
+    def account_old_pages(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        """The pages Your mix replaced: a redirect for bookmarks and open tabs."""
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return redirect_to(request, user, "/account/mix")
 
     @app.post("/account/time-zone", include_in_schema=False, dependencies=account_post)
     def account_time_zone_save(
         request: Request,
         conn: Tx,
         user: CurrentUser,
+        now: Now,
     ) -> Response:
         listener = started_listener(request, conn, user)
         if isinstance(listener, Response):
@@ -1617,17 +1654,17 @@ def create_app(
         assert user is not None
         zone = posted_zone(request, missing="")
         if not listener_zones.valid_time_zone(zone):
-            return topics_form(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
-                set(onboarding.saved_keys(conn, listener)),
+                now,
                 400,
                 error="Pick a time zone from the list.",
             )
         listener_zones.set_time_zone(conn, listener, zone)
-        return redirect_to(request, user, "/account/topics?zone=1")
+        return redirect_to(request, user, "/account/mix?done=zone")
 
     @app.post("/account/topics", include_in_schema=False, dependencies=account_post)
     def account_topics_save(
@@ -1644,47 +1681,17 @@ def create_app(
         try:
             onboarding.save_topics(conn, listener, topics or [], now=now)
         except onboarding.OnboardingError:
-            return topics_form(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
-                set(topics or []),
+                now,
                 400,
                 error="Pick at least one topic.",
+                checked=set(topics or []),
             )
-        return redirect_to(request, user, "/account/topics?saved=1")
-
-    def rules_page(
-        request: Request,
-        user: accounts.SessionUser,
-        conn: Connection,
-        listener: int,
-        status: int = 200,
-        error: str | None = None,
-        message: str | None = None,
-        typed: str = "",
-    ) -> HTMLResponse:
-        return account_page(
-            request,
-            user,
-            "account_rules.html",
-            status,
-            groups=account.rules(conn, listener),
-            error=error,
-            message=message,
-            typed=typed,
-        )
-
-    @app.get("/account/rules", include_in_schema=False, dependencies=signin_guard)
-    def account_rules(
-        request: Request, conn: Tx, user: CurrentUser, added: str | None = None
-    ) -> Response:
-        listener = started_listener(request, conn, user)
-        if isinstance(listener, Response):
-            return listener
-        assert user is not None
-        return rules_page(request, user, conn, listener, message=RULES_MESSAGES.get(added or ""))
+        return redirect_to(request, user, "/account/mix?done=topics")
 
     # Sync with one async step, like POST /feedback: the model call runs on the event loop.
     @app.post("/account/rules", include_in_schema=False, dependencies=account_post)
@@ -1703,11 +1710,12 @@ def create_app(
         # The limit comes first: each add is a model call (decision 0012). The key is a keyed hash.
         key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
         if not accounts.allow(conn, "rules", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now):
-            return rules_page(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
+                now,
                 429,
                 error="Too many tries. Wait an hour and try again.",
                 typed=rules_text,
@@ -1721,21 +1729,22 @@ def create_app(
             model=config.preferences_model,
         )
         if result.status == "empty":
-            return rules_page(
-                request, user, conn, listener, 400, error="Say what you want to change."
+            return mix_page(
+                request, user, conn, listener, now, 400, error="Say what you want to change."
             )
         if result.status == "too-long":
-            return rules_page(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
+                now,
                 400,
                 error=f"Too long: keep it under {preferences.MAX_TEXT} characters.",
                 typed=rules_text,
             )
-        added = "1" if result.rule_count else "0"
-        return redirect_to(request, user, f"/account/rules?added={added}")
+        done = "words" if result.rule_count else "no-change"
+        return redirect_to(request, user, f"/account/mix?done={done}")
 
     @app.post("/account/rules/toggle", include_in_schema=False, dependencies=account_post)
     def account_rules_toggle(
@@ -1754,7 +1763,51 @@ def create_app(
             account.set_rule(conn, listener, preference_id, index, active)
         except account.NotFound:
             return notice(request, "Not found", "Not found.", 404)
-        return redirect_to(request, user, "/account/rules")
+        return redirect_to(request, user, "/account/mix#words")
+
+    # Sync with one async step, like POST /account/rules: the embedding runs on the event loop.
+    @app.post("/account/mix/shows", include_in_schema=False, dependencies=account_post)
+    def account_mix_shows(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        subscriptions: Annotated[UploadFile | None, File()] = None,
+    ) -> Response:
+        assert config.listen_salt
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
+        if not accounts.allow(
+            conn, "import", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now
+        ):
+            return mix_page(
+                request,
+                user,
+                conn,
+                listener,
+                now,
+                429,
+                error="Too many tries. Wait an hour and try again.",
+            )
+        # A browser sends an unfilled file field as a part with no file name.
+        if subscriptions is None or not subscriptions.filename:
+            return mix_page(request, user, conn, listener, now, 400, error="Choose a file first.")
+        try:
+            added = onboarding.import_shows(
+                conn,
+                listener,
+                subscriptions.file.read(opml.MAX_OPML_BYTES + 1),
+                llm=llm_client,
+                embed_model=config.embed_model,
+            )
+        except onboarding.OnboardingError as exc:
+            status, error = IMPORT_ERRORS[exc.args[0]]
+            return mix_page(request, user, conn, listener, now, status, error=error)
+        done = "shows" if added else "shows-known"
+        return redirect_to(request, user, f"/account/mix?done={done}")
 
     @app.get("/account/feed", include_in_schema=False, dependencies=signin_guard)
     def account_feed(request: Request, conn: Tx, user: CurrentUser) -> Response:

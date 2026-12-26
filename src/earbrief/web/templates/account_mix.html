@@ -1,0 +1,110 @@
+{#- Your mix (EAR-B46, docs/specs/your-mix.md). Every control is a plain form, so it works without
+    script. Typed words, notes and entities reach the page only through autoescaping. -#}
+{% extends "base.html" %}
+{% from "_account_nav.html" import account_nav %}
+{% block title %}Your mix{% endblock %}
+{% block nav %}{{ account_nav("topics") }}{% endblock %}
+{% block page_class %}page--wide{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/mix.css">{% endblock %}
+{% macro chips(group) %}
+  <div class="chips">
+    {% for topic in group %}
+      {%- set card = cards.get(topic.key) %}
+      <label class="chip{% if card and card.section %} section--{{ card.section }}{% endif %}">
+        <input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}>
+        <span class="chip__face">{{ topic.name }}</span>
+      </label>
+    {% endfor %}
+  </div>
+{% endmacro %}
+{% block content %}
+  <h1>Your mix</h1>
+  {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
+  {% if message %}<p class="notice notice--ok" role="status">{{ message }}</p>{% endif %}
+  <div class="mix">
+    <section class="panel mix__part" aria-labelledby="topics-title">
+      <h2 id="topics-title">Topics</h2>
+      <p>Your topics shaped your mix when you signed up. To hear more or less of something now, say it in your own words.</p>
+      <form class="mix__form" method="post" action="/account/topics">
+        <fieldset>
+          <legend class="visually-hidden">Topics</legend>
+          {{ chips(topics|rejectattr("region")|list) }}
+        </fieldset>
+        {% for region_name, region_topics in regions %}
+          <fieldset>
+            <legend>Local to {{ region_name }}</legend>
+            {{ chips(region_topics) }}
+          </fieldset>
+        {% endfor %}
+        <button type="submit" class="button--primary">Save topics</button>
+      </form>
+    </section>
+
+    <section class="panel mix__part mix__words" id="words" aria-labelledby="words-title">
+      <h2 id="words-title">In your own words</h2>
+      <p>Changes start with your next episode.</p>
+      <form class="mix__form" method="post" action="/account/rules">
+        <div class="field">
+          <label for="text">Say what you want to change</label>
+          <div class="mix__add">
+            <input type="text" id="text" name="text" maxlength="{{ max_text }}" placeholder="Less celebrity news" value="{{ typed }}" required>
+            <button type="submit" class="button--primary">Add</button>
+          </div>
+        </div>
+      </form>
+      {% if said %}
+        <ul class="said-list">
+          {% for group, day in said %}
+            <li>
+              {% if group.from_signup %}
+                <h3 class="said-list__head">From sign-up</h3>
+              {% else %}
+                <h3 class="said-list__head">“{{ group.text }}”</h3>
+              {% endif %}
+              <p class="muted said-list__day">{{ day }}</p>
+              {% if group.rules %}
+                <ul class="switches">
+                  {% for index, rule in group.rules %}
+                    <li class="setting{% if not rule.active %} setting--off{% endif %}">
+                      <span class="setting__what">{{ rule.plain() }}</span>
+                      <form method="post" action="/account/rules/toggle">
+                        <input type="hidden" name="preference_id" value="{{ group.id }}">
+                        <input type="hidden" name="index" value="{{ index }}">
+                        <input type="hidden" name="active" value="{{ 'false' if rule.active else 'true' }}">
+                        <button type="submit" role="switch" class="switch" aria-checked="{{ 'true' if rule.active else 'false' }}" aria-label="{{ rule.plain() }}"></button>
+                      </form>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p>We couldn’t turn this into a change. Try saying it another way.</p>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">Nothing yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel mix__part" aria-labelledby="shows-title">
+      <h2 id="shows-title">Podcasts you already follow</h2>
+      <p>Import the list your podcast app exports (an OPML file). We use the show names and descriptions to shape your mix.</p>
+      <form class="mix__form" method="post" action="/account/mix/shows" enctype="multipart/form-data">
+        <div class="field">
+          <label for="subscriptions">Your exported file</label>
+          <input type="file" id="subscriptions" name="subscriptions">
+        </div>
+        <button type="submit" class="button--primary">Import</button>
+      </form>
+    </section>
+
+    <section class="panel mix__part" aria-labelledby="zone-title">
+      <h2 id="zone-title">Time zone</h2>
+      <form class="mix__form" method="post" action="/account/time-zone">
+        {% include "_time_zone_select.html" %}
+        <button type="submit" class="button--primary">Save time zone</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

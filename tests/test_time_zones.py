@@ -141,7 +141,7 @@ def test_an_invalid_zone_re_renders_and_saves_nothing(
 
 
 def test_topics_page_shows_the_current_zone_and_saves_a_change(env: Env) -> None:
-    page = env.client.get("/account/topics").text
+    page = env.client.get("/account/mix").text
     assert (
         'action="/account/time-zone"' in page
         and '<option value="America/New_York" selected>' in page
@@ -149,9 +149,9 @@ def test_topics_page_shows_the_current_zone_and_saves_a_change(env: Env) -> None
     r = env.client.post(
         "/account/time-zone", data={"time_zone": "Europe/London"}, follow_redirects=False
     )
-    assert r.status_code == 303 and r.headers["location"] == "/account/topics?zone=1"
+    assert r.status_code == 303 and r.headers["location"] == "/account/mix?done=zone"
     assert zone_of(env.conn, env.me) == "Europe/London"
-    page = env.client.get("/account/topics?zone=1").text
+    page = env.client.get("/account/mix?done=zone").text
     assert '<option value="Europe/London" selected>' in page and "Saved." in page
 
 

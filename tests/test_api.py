@@ -533,7 +533,7 @@ def test_an_api_token_sent_as_the_web_cookie_is_no_session(site: Api) -> None:
     uid, _ = listener_user(site.conn)
     token = site.token_for(uid)
     site.client.cookies.set(SESSION_COOKIE, token)
-    for path in ("/account", "/account/topics", "/account/rules"):
+    for path in ("/account", "/account/mix", "/account/topics", "/account/rules"):
         assert site.client.get(path, follow_redirects=False).status_code == 404
 
 

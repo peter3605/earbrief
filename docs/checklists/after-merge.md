@@ -19,6 +19,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 ## After deploy
 
 - [ ] EAR-B45a: signed in, in a real browser, save something on your topics page. Good: it says saved. Before this fix it was a 403 page.
+- [ ] EAR-B46: export your podcast list from an app on a real phone and import it on Your mix. Good: "Imported. Your next episode takes them into account."
 - [ ] EAR-B45: open Today on a real iPhone in Safari. Play an episode, jump to a story, change the speed, and press "More like this" and "Less like this". Good: the audio keeps playing and the pressed choice is still marked after a reload.
 
 - [ ] EAR-B38: merge after 07:00 ET. The next morning's `earbrief-run` log looks as it does today and ends `status=published`. If a listener's build ever crashes, the log has one line with their id and the exception's type, the others still publish, and the last line is `status=failed stage=error`.

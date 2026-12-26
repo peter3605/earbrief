@@ -2,7 +2,7 @@
     ``current`` marks the section you are in. Sign out is on the Account page. -#}
 {% macro account_nav(current) %}
 <nav aria-label="Account">
-  {% for key, href, label in [("today", "/account", "Today"), ("topics", "/account/topics", "Your mix"), ("account", "/account/settings", "Account")] %}
+  {% for key, href, label in [("today", "/account", "Today"), ("topics", "/account/mix", "Your mix"), ("account", "/account/settings", "Account")] %}
     <a href="{{ href }}"{% if key == current %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

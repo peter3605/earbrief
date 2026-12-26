@@ -32,7 +32,9 @@ from sqlalchemy.pool import NullPool
 
 from earbrief import accounts, listeners, preferences
 from earbrief.db import database_url
+from earbrief.llm import OfflineLLMClient
 from earbrief.mailer import FakeMailer
+from earbrief.preferences import RESPONDERS
 from earbrief.web import create_app
 from earbrief.web.app import SESSION_COOKIE, TEMPLATES, WebConfig, get_conn, get_tx
 
@@ -410,6 +412,67 @@ def _today_variants(seeded: dict) -> list[tuple[str, str, list]]:
     ]
 
 
+#: A made-up podcast export, for Your mix after an import.
+OPML = (
+    b'<opml version="2.0"><body><outline type="rss" text="Demo Science Hour"'
+    b' xmlUrl="https://example.invalid/science.xml"/></body></opml>'
+)
+
+
+def _mix_pages(conn: Connection, client: TestClient, seeded: dict) -> Iterator[tuple[str, object]]:
+    """``(page name, response)`` for /account/mix: empty, filled, refused and after an import."""
+    client.cookies.clear()
+    client.cookies.update({SESSION_COOKIE: seeded["leaving_session"]})
+    yield "account_mix_empty", client.get("/account/mix")
+
+    listener = conn.execute(text("SELECT id FROM listeners ORDER BY id LIMIT 1")).scalar_one()
+    for key in ("world", "ai"):
+        conn.execute(
+            text(
+                "INSERT INTO listener_topics (listener_id, topic_key) VALUES (:l, :k)"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"l": listener, "k": key},
+        )
+    signup = preferences.store(
+        conn,
+        "What I want: more about batteries",
+        [preferences.Rule(scope=("topic", "batteries"), action="multiply_score", factor=1.5)],
+        episode_id=None,
+        setup=True,
+        listener_id=listener,
+    )
+    unparsed = preferences.store(
+        conn, "surprise me now and then", [], episode_id=None, listener_id=listener
+    )
+    preferences.store(
+        conn,
+        "less celebrity news",
+        [
+            preferences.Rule(scope=("topic", "celebrity_gossip"), action="exclude"),
+            preferences.Rule(
+                scope=("claim_type", "speculation"),
+                action="multiply_score",
+                factor=0.5,
+                active=False,
+            ),
+        ],
+        episode_id=None,
+        listener_id=listener,
+    )
+    for preference, days in ((signup, 40), (unparsed, 1)):
+        conn.execute(
+            text("UPDATE preferences SET created_at = :at WHERE id = :id"),
+            {"at": NOW - dt.timedelta(days=days), "id": preference},
+        )
+    client.cookies.clear()
+    client.cookies.update({SESSION_COOKIE: seeded["session"]})
+    yield "account_mix", client.get("/account/mix")
+    yield "account_mix_error", client.post("/account/topics")
+    files = {"subscriptions": ("shows.opml", OPML, "text/xml")}
+    yield "account_mix_imported", client.post("/account/mix/shows", files=files)
+
+
 def render(out: Path) -> list[Path]:
     engine = create_engine(database_url(), poolclass=NullPool, hide_parameters=True)
     written: list[Path] = []
@@ -426,7 +489,8 @@ def render(out: Path) -> list[Path]:
                 mailer=FakeMailer(),
                 first_episode_jobs=True,
             )
-            app = create_app(config)
+            # Offline answers: nothing here may reach a provider.
+            app = create_app(config, llm_client=OfflineLLMClient(RESPONDERS))
 
             def _conn() -> Iterator[Connection]:
                 yield conn
@@ -458,8 +522,6 @@ def render(out: Path) -> list[Path]:
                 ),
                 "account": ("GET", "/account", {"cookies": {SESSION_COOKIE: seeded["session"]}}),
                 "account_settings": ("GET", "/account/settings", {"cookies": mine}),
-                "account_topics": ("GET", "/account/topics", {"cookies": mine}),
-                "account_rules": ("GET", "/account/rules", {"cookies": mine}),
                 "account_feed": ("GET", "/account/feed", {"cookies": mine}),
                 "account_feed_link": ("POST", "/account/feed-link", {"cookies": mine}),
                 "account_delete": (
@@ -517,6 +579,11 @@ def render(out: Path) -> list[Path]:
                     client.cookies.clear()
                     client.cookies.update({SESSION_COOKIE: cookie})
                     response = client.get("/account")
+                    target = out / f"{name}.html"
+                    target.write_text(response.text, encoding="utf-8")
+                    written.append(target)
+                    print(f"{name}: {response.status_code}")
+                for name, response in _mix_pages(conn, client, seeded):
                     target = out / f"{name}.html"
                     target.write_text(response.text, encoding="utf-8")
                     written.append(target)

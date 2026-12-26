@@ -104,6 +104,7 @@ def episode_for(env: Env, listener: int, day: str = "2026-11-06", **kw) -> int:
 
 GETS = [
     "/account",
+    "/account/mix",
     "/account/topics",
     "/account/rules",
     "/account/feed",
@@ -114,6 +115,7 @@ POSTS = [
     ("/account/rules", {"text": "less sport"}),
     ("/account/rules/toggle", {"preference_id": 1, "index": 0, "active": "0"}),
     ("/account/feed-link", {}),
+    ("/account/mix/shows", {}),
 ]
 
 
@@ -159,12 +161,10 @@ def test_the_header_nav_lists_the_account_pages(env: Env) -> None:
     nav = html.split("<nav", 1)[1].split("</nav>", 1)[0]
     assert re.findall(r'href="([^"]+)"', nav) == [
         "/account",
-        "/account/topics",
+        "/account/mix",
         "/account/settings",
     ]
     assert "Sign out" not in html
-    assert 'href="/account/rules"' in env.client.get("/account/topics").text
-    assert 'href="/account/topics"' in env.client.get("/account/rules").text
     settings = env.client.get("/account/settings").text
     assert 'href="/account/feed"' in settings
     assert 'action="/signout"' in settings and "Sign out" in settings
@@ -226,10 +226,10 @@ async def test_thumbs_given_on_account_are_stored_for_that_listener(
 
 def test_topics_are_saved_and_pre_checked_on_return(env: Env) -> None:
     r = env.client.post("/account/topics", data={"topics": ["world", "ai"]}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/account/topics?saved=1"
+    assert r.status_code == 303 and r.headers["location"] == "/account/mix?done=topics"
     assert topics_of(env.conn, env.me) == ["ai", "world"]
     assert topics_of(env.conn, env.them) == []
-    page = env.client.get("/account/topics?saved=1").text
+    page = env.client.get("/account/mix?done=topics").text
     assert "Topics saved." in page
     checked = re.findall(r'<input[^>]*value="(\w+)"[^>]*checked', page)
     assert sorted(checked) == ["ai", "world"]
@@ -244,7 +244,7 @@ def test_no_topic_is_400_and_saves_nothing(env: Env) -> None:
 
 
 def test_beta_and_disabled_topics_are_absent(env: Env) -> None:
-    page = env.client.get("/account/topics").text
+    page = env.client.get("/account/mix").text.split("<select")[0]
     assert "Health" not in page and "Old topic" not in page
     assert "World news" in page
 
@@ -259,20 +259,20 @@ def submissions(env: Env, listener: int):
 def test_add_rules_stores_one_submission_for_this_listener(env: Env) -> None:
     r = env.client.post("/account/rules", data={"text": "less celebrity news"},
                         follow_redirects=False)  # fmt: skip
-    assert r.status_code == 303 and r.headers["location"] == "/account/rules?added=1"
+    assert r.status_code == 303 and r.headers["location"] == "/account/mix?done=words"
     [s] = submissions(env, env.me)
     assert s.text_raw == "less celebrity news" and len(s.rules) == 1
     assert submissions(env, env.them) == []
     assert len(env.llm.requests) == 1
-    page = env.client.get("/account/rules?added=1").text
+    page = env.client.get("/account/mix?done=words").text
     assert "Added." in page and "less celebrity news" in page
-    assert "Turn off" in page
+    assert 'aria-checked="true"' in page
 
 
 def test_rules_are_listed_for_this_listener_only(env: Env) -> None:
     preferences.store(env.conn, "only for bea", [], episode_id=None, listener_id=env.them)
     preferences.store(env.conn, "only for ada", [], episode_id=None, listener_id=env.me)
-    page = env.client.get("/account/rules").text
+    page = env.client.get("/account/mix").text
     assert "only for ada" in page and "only for bea" not in page
 
 
@@ -302,9 +302,9 @@ def test_toggle_flips_active_and_another_listeners_preference_is_404(env: Env) -
     r = env.client.post("/account/rules/toggle",
                         data={"preference_id": pid, "index": 0, "active": "0"},
                         follow_redirects=False)  # fmt: skip
-    assert r.status_code == 303 and r.headers["location"] == "/account/rules"
+    assert r.status_code == 303 and r.headers["location"] == "/account/mix#words"
     assert submissions(env, env.me)[0].rules[0][1].active is False
-    assert "Turn on" in env.client.get("/account/rules").text
+    assert 'aria-checked="false"' in env.client.get("/account/mix").text
     env.client.post("/account/rules/toggle", data={"preference_id": pid, "index": 0, "active": "1"})
     assert submissions(env, env.me)[0].rules[0][1].active is True
 
@@ -318,7 +318,7 @@ def test_toggle_flips_active_and_another_listeners_preference_is_404(env: Env) -
 def test_hostile_rule_text_is_escaped(env: Env) -> None:
     hostile = "<script>alert(1)</script>"
     preferences.store(env.conn, hostile, [], episode_id=None, listener_id=env.me)
-    page = env.client.get("/account/rules").text
+    page = env.client.get("/account/mix").text
     assert hostile not in page and "&lt;script&gt;" in page
 
 

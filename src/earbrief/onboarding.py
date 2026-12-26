@@ -28,14 +28,16 @@ log = logging.getLogger(__name__)
 
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
+#: The most interest statements an import may leave a profile with.
+MAX_INTERESTS = 300
 
 #: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
 REGION_NAMES = {"dc": "Washington, DC"}
 
 
 class OnboardingError(ValueError):
-    """``args[0]`` is a short code: ``no-topics``, and from ``submit_about`` ``time-zone`` or
-    ``opml`` too."""
+    """``args[0]`` is a short code: ``no-topics``; from ``submit_about`` ``time-zone`` or
+    ``opml`` too; from ``import_shows`` ``opml``, ``no-shows`` or ``unavailable``."""
 
 
 @dataclass(frozen=True)
@@ -321,6 +323,58 @@ def submit_about(
     if first_episode_jobs:
         jobs.enqueue_first_episode(conn, listener_id, now=now)
     return token
+
+
+def import_shows(
+    conn: Connection,
+    listener_id: int,
+    data: bytes,
+    *,
+    llm: LLMClient | None,
+    embed_model: str,
+) -> int:
+    """Add the shows of an OPML export to a started listener's interests; return how many.
+
+    One embeddings call and nothing else: rules, bandit arms, ratings, the learned vector and
+    topics are not touched (docs/specs/your-mix.md). Raises ``OnboardingError`` (``opml``,
+    ``no-shows``, ``unavailable``) with nothing stored. Titles are never logged (EI-8).
+    """
+    try:
+        shows = opml.parse(data[: opml.MAX_OPML_BYTES + 1])
+    except opml.OPMLError:
+        log.info("import: OPML upload refused")
+        raise OnboardingError("opml") from None
+    if not shows:
+        raise OnboardingError("no-shows")
+    current = profiles.load(conn, listener_id=listener_id)
+    stored = list(current.interests) if current else []
+    seen = {statement.casefold() for statement in stored}
+    new: list[str] = []
+    for statement in opml.statements(shows):
+        if statement.casefold() not in seen:
+            seen.add(statement.casefold())
+            new.append(statement)
+    new = new[: max(MAX_INTERESTS - len(stored), 0)]
+    if not new:
+        return 0
+    if llm is None:
+        raise OnboardingError("unavailable")
+    try:
+        seed = _run(
+            profiles.build_seed,
+            llm,
+            [*stored, *new],
+            (),
+            model=embed_model,
+            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+        )
+    except Exception as exc:
+        # The type only: a provider's message can repeat what it was sent (EI-8).
+        log.warning("import: embedding failed (%s)", type(exc).__name__)
+        raise OnboardingError("unavailable") from None
+    profiles.save_seed(conn, seed, listener_id=listener_id, keep_seeded_at=True)
+    log.info("import: added %d of %d shows", len(new), len(shows))
+    return len(new)
 
 
 def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:

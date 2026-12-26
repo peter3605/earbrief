@@ -12,9 +12,8 @@ episode" and the nav line in `docs/specs/account-pages.md`, and the "Web" sectio
   no listener or sign-in off; 303 to `/onboarding/topics` when unstarted). Holds "Signed in as {email}",
   a link to `/account/feed` ("Your podcast app"), Sign out, and "Delete account" when `can_delete`. These
   leave `/account`.
-- `_account_nav`: **Today** (`/account`), **Your mix** (`/account/topics` until EAR-B46), **Account**
+- `_account_nav`: **Today** (`/account`), **Your mix** (`/account/mix`), **Account**
   (`/account/settings`, current on `/account/feed` and `/account/delete` too). Sign out leaves the nav.
-  Until EAR-B46, `/account/topics` and `/account/rules` link to each other so neither is stranded.
 - `/listen/{id}` keeps its guard, its token in every form and link, and takes the new player body. The rest
   of that page belongs to EAR-B47.
 

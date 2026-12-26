@@ -135,7 +135,7 @@ Rendered by `POST /onboarding/topics`, `POST /onboarding/feed-link` and `GET /on
   share it.", the read-only field labelled "Your private link", and Copy (needs script, hidden without).
 - **Done** goes to `/account`.
 - **Time zone**: one line saying which zone is set, with a "Change" link to where it is changed now
-  (`/account/topics`, until EAR-B46 moves it).
+  (`/account/mix`).
 - **The link was already shown** (`GET /onboarding/subscribe`, started): no URL, the sentence that it
   was shown once, and the `POST /onboarding/feed-link` form, "Get a new link", with the hint that the
   old one keeps working for seven days. An unstarted user goes to step 1 (303).

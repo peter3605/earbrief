@@ -58,6 +58,9 @@ The header nav and `GET /account/settings` are in `docs/specs/today-page.md`.
 ### `GET /account`: today's episode
 Replaced by `docs/specs/today-page.md` (EAR-B45).
 
+The topics and rules pages below became one page, `/account/mix`, in EAR-B46: `docs/specs/your-mix.md` says
+where each GET and redirect goes now. The POST addresses, limits and checks here still hold.
+
 ### `GET /account/topics`, `POST /account/topics`
 - The same fieldsets as onboarding step 1 (main topics; region topics opt-in, never pre-checked
   unless saved), pre-checked from the listener's saved topics. Beta topics are left out, as in

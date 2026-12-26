@@ -149,6 +149,33 @@ class Rule:
             return f"Score {target} {self.value:+g}"
         return f"Script style: {self.note}"
 
+    def plain(self) -> str:
+        """The rule as a listener reads it on ``/account/mix``: no numbers, no jargon.
+
+        ``/feedback`` and the admin page keep :meth:`describe`.
+        """
+        if self.action == "style":
+            note = self.note or ""
+            return note[:1].upper() + note[1:]
+        kind, value = self.scope
+        if kind == "global":
+            target = "everything"
+        elif kind == "topic":
+            target = (value or "").replace("_", " ")
+        elif kind == "claim_type":
+            target = f"{(value or '').replace('_', ' ')} stories"
+        else:
+            target = value or ""
+        if self.action == "exclude":
+            return f"No {target}"
+        # A factor of 1 and an addition of 0 change nothing, so they are neither more nor less.
+        neutral = 1.0 if self.action == "multiply_score" else 0.0
+        amount = self.factor if self.action == "multiply_score" else self.value
+        assert amount is not None
+        if amount == neutral:
+            return f"The same amount of {target}"
+        return f"{'More' if amount > neutral else 'Less'} {target}"
+
 
 def _number(value: Any) -> float | None:
     # bool is an int subclass; True is not a factor.

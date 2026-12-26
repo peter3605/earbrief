@@ -73,7 +73,9 @@ def parse(data: bytes) -> list[Show]:
         raise OPMLError("a DOCTYPE is not allowed")
     try:
         root = ET.fromstring(data)
-    except ET.ParseError as exc:
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        # LookupError is a declared encoding nobody knows, ValueError one this parser cannot
+        # read (Shift JIS, GBK and other multi-byte ones).
         raise OPMLError(f"not XML: {exc}") from exc
     if root.tag.casefold() != "opml" or (body := root.find("body")) is None:
         raise OPMLError("not an OPML document")

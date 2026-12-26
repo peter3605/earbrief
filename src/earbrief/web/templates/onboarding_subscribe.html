@@ -49,7 +49,7 @@
     <p class="notice notice--warn" role="status">Podcast links are switched off right now; yours will appear on your account page.</p>
   {% endif %}
     <p class="done-row"><a class="button button--primary button--large app-done" href="/account">Done</a></p>
-    <p class="zone-line">Time zone: <strong>{{ time_zone.split("/")|last|replace("_", " ") }}</strong> <a href="/account/topics">Change</a></p>
+    <p class="zone-line">Time zone: <strong>{{ time_zone.split("/")|last|replace("_", " ") }}</strong> <a href="/account/mix">Change</a></p>
 {% endblock %}
 {% block scripts %}
   {% if first_state in ("queued", "running") %}

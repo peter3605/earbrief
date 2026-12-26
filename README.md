@@ -1331,7 +1331,7 @@ uv run pytest tests/test_web.py
     `docs/decisions/0015-time-zone-delivery.md`): onboarding step 1 asks for one
     (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
     browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
-    changed on `/account/topics` (`POST /account/time-zone`; a missing field is a 400 and changes
+    changed on `/account/mix` (`POST /account/time-zone`; a missing field is a 400 and changes
     nothing). With `DELIVERY_BY_TIME_ZONE` on, the hourly tick and check schedule by it (see
     "Delivery by time zone" under "Alarms"); with it unset nothing does and the run, the check and
     the feed are unchanged.
@@ -1341,10 +1341,15 @@ uv run pytest tests/test_web.py
     started user, with a header nav (Today, Your mix, Account). `/account` is "Today": the latest
     published episode in the player (see `/listen`) with a link to add it to a podcast app, or
     the first-episode state. `/account/settings` says who is signed in and links to the podcast
-    app page, sign out and account deletion. `/account/topics` changes the saved
-    topics (beta ones left out, none gives 400). `/account/rules` lists the rules, lets you add
-    some in your own words (a model call, 5 an hour, then 429; empty text makes no call) and
-    turn each on or off. `/account/feed` explains that the private feed link cannot be shown
+    app page, sign out and account deletion. `/account/mix` is "Your mix" (EAR-B46; spec
+    `docs/specs/your-mix.md`): the saved topics (beta ones left out, none gives 400); changes in
+    your own words (a model call, 5 an hour, then 429; empty text makes no call), newest first,
+    each with a plain sentence and an on/off switch per setting; importing the OPML file a podcast
+    app exports (`POST /account/mix/shows`, 5 an hour: one embeddings call that adds the shows to
+    the listener's interests, at most 300 in all, and touches no rules, topics or ratings; a
+    failure stores nothing); and the time zone. No script is needed. The old `/account/topics`
+    and `/account/rules` pages redirect to it. `/account/feed` explains that the private feed
+    link cannot be shown
     again; `POST /account/feed-link` issues a new one, shown once with `no-store`, and the old
     link keeps working for seven days. With the feed off there is no form. Every page is a 404
     without a session or with sign-in off, and a redirect to onboarding for an unstarted user.

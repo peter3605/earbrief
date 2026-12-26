@@ -374,7 +374,7 @@ def test_step_two_has_whole_row_app_links_the_zone_and_done_in_every_state(
     for html in (shown, again):
         assert "Where do you want to listen?</h1>" in html and "Step 2 of 2" in html
         assert "Time zone: <strong>London</strong>" in html
-        assert '<a href="/account/topics">Change</a>' in html
+        assert '<a href="/account/mix">Change</a>' in html
         assert re.search(r'<a class="[^"]*" href="/account">Done</a>', html)
 
 

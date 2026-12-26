@@ -26,6 +26,7 @@ GUARDED = {
     "/account/topics",
     "/account/rules",
     "/account/rules/toggle",
+    "/account/mix/shows",
     "/account/feed-link",
     "/account/delete",
     "/feedback",
@@ -59,6 +60,7 @@ def posts(eid: int, seg: list[int], pid: int) -> dict[str, tuple[str, dict]]:
         "/account/rules/toggle": ("/account/rules/toggle", rule),
         "/account/rules": ("/account/rules", {"text": "less sport"}),
         "/account/feed-link": ("/account/feed-link", {}),
+        "/account/mix/shows": ("/account/mix/shows", {}),
         "/feedback": (f"/feedback?e={eid}", {"text": "less celebrity news"}),
         "/feedback/rules": (f"/feedback/rules?e={eid}", rule),
         "/feedback/rate": (f"/feedback/rate?e={eid}", rating),
@@ -67,10 +69,19 @@ def posts(eid: int, seg: list[int], pid: int) -> dict[str, tuple[str, dict]]:
     }
 
 
+def files_for(route: str) -> dict | None:
+    """The upload a route needs besides its form."""
+    if route != "/account/mix/shows":
+        return None
+    opml = b'<opml><body><outline type="rss" text="Demo Show"/></body></opml>'
+    return {"subscriptions": ("shows.opml", opml, "text/xml")}
+
+
 def state(conn: Connection, listener: int) -> list[object]:
     """Everything the guarded routes can change for ``listener``."""
     queries = [
         "SELECT time_zone, started_at FROM listeners WHERE id = :l",
+        "SELECT interests, seeded_at FROM profile WHERE listener_id = :l",
         "SELECT topic_key FROM listener_topics WHERE listener_id = :l ORDER BY 1",
         "SELECT id, parsed_rules::text FROM preferences WHERE listener_id = :l ORDER BY id",
         "SELECT count(*) FROM feed_tokens WHERE listener_id = :l",
@@ -113,8 +124,12 @@ async def test_every_session_post_accepts_our_own_forms_null_origin(
     assert set(forms) == GUARDED
 
     for route, (url, data) in forms.items():
-        response = env.client.post(url, data=data, headers=OURS, follow_redirects=False)
+        response = env.client.post(
+            url, data=data, files=files_for(route), headers=OURS, follow_redirects=False
+        )
         assert response.status_code in (200, 303), route
+        if route == "/account/mix/shows":
+            assert response.headers["location"] == "/account/mix?done=shows"
         if route == "/account/topics":
             assert topics_of(conn, env.me) == ["world"]
         if route == "/account/rules/toggle":
@@ -139,7 +154,9 @@ async def test_every_other_null_or_foreign_post_is_403_and_changes_nothing(
     before = state(conn, env.me)
 
     for route, (url, data) in posts(eid, seg, pid).items():
-        response = env.client.post(url, data=data, headers=headers, follow_redirects=False)
+        response = env.client.post(
+            url, data=data, files=files_for(route), headers=headers, follow_redirects=False
+        )
         assert response.status_code == 403, route
 
     assert state(conn, env.me) == before

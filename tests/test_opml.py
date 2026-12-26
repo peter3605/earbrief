@@ -90,6 +90,13 @@ def test_anything_but_plain_opml_is_refused(data: bytes) -> None:
         opml.parse(data)
 
 
+@pytest.mark.parametrize("encoding", ["no-such-encoding", "shift_jis", "gbk"])
+def test_an_encoding_that_cannot_be_read_is_refused(encoding: str) -> None:
+    data = f'<?xml version="1.0" encoding="{encoding}"?><opml><body/></opml>'.encode()
+    with pytest.raises(OPMLError):
+        opml.parse(data)
+
+
 # ── The upload on /setup ───────────────────────────────────────────────────
 
 
@@ -163,8 +170,12 @@ async def test_no_file_chosen_is_a_plain_setup(conn: Connection, tmp_path: Path)
 
 @pytest.mark.parametrize(
     ("data", "message"),
-    [(b"<rss/>", "bad-opml"), (opml_doc('<outline text="Folder"><x/></outline>'), "no-shows")],
-    ids=["not-opml", "no-shows"],
+    [
+        (b"<rss/>", "bad-opml"),
+        (b'<?xml version="1.0" encoding="gbk"?><opml><body/></opml>', "bad-opml"),
+        (opml_doc('<outline text="Folder"><x/></outline>'), "no-shows"),
+    ],
+    ids=["not-opml", "unreadable-encoding", "no-shows"],
 )
 def test_a_bad_upload_saves_nothing_and_calls_no_model(
     conn: Connection, tmp_path: Path, data: bytes, message: str

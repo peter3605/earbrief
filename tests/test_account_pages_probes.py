@@ -236,8 +236,8 @@ async def test_session_pages_and_redirects_carry_no_t_with_signed_media(
     env: Env, conn: Connection, new_source: NewSource
 ) -> None:
     eid, seg = await rated_episode(env, conn, new_source, env.me)
-    for path in ("/account", f"/listen/{eid}", f"/feedback?e={eid}", "/account/rules",
-                 "/account/topics", "/account/feed", "/account/settings"):  # fmt: skip
+    for path in ("/account", f"/listen/{eid}", f"/feedback?e={eid}", "/account/mix",
+                 "/account/feed", "/account/settings"):  # fmt: skip
         r = env.client.get(path)
         assert r.status_code == 200, path
         assert not carries_t(r.text), path

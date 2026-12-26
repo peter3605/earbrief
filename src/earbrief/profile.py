@@ -305,7 +305,9 @@ _SAVE_SEED = text("""
       embedding = EXCLUDED.embedding,
       seed_embedding = EXCLUDED.seed_embedding,
       interests = EXCLUDED.interests,
-      seeded_at = EXCLUDED.seeded_at,
+      seeded_at = CASE WHEN CAST(:keep_seeded_at AS boolean)
+                       THEN COALESCE(profile.seeded_at, EXCLUDED.seeded_at)
+                       ELSE EXCLUDED.seeded_at END,
       updated_at = EXCLUDED.updated_at
 """)
 
@@ -333,8 +335,19 @@ def arm_topics(conn: Connection, *, listener_id: int = PRIMARY) -> list[str]:
     )
 
 
-def save_seed(conn: Connection, seed: Seed, *, listener_id: int = PRIMARY) -> list[float] | None:
-    """Store the seed and the blended profile. Returns the blend."""
+def save_seed(
+    conn: Connection,
+    seed: Seed,
+    *,
+    listener_id: int = PRIMARY,
+    keep_seeded_at: bool = False,
+) -> list[float] | None:
+    """Store the seed and the blended profile. Returns the blend.
+
+    `seeded_at` is when the listener set up: exploration counts its days from it.
+    Adding to the interests is not setting up again, so with `keep_seeded_at`
+    an existing date stays and only a missing one is set.
+    """
     current = load(conn, listener_id=listener_id)
     learned = current.learned_embedding if current else None
     blended = blend(seed.vector, learned, rated_segments(conn, listener_id=listener_id))
@@ -345,6 +358,7 @@ def save_seed(conn: Connection, seed: Seed, *, listener_id: int = PRIMARY) -> li
             "embedding": _vector_literal(blended),
             "seed": _vector_literal(seed.vector),
             "interests": seed.interests,
+            "keep_seeded_at": keep_seeded_at,
         },
     )
     return blended

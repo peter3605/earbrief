@@ -5,6 +5,18 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Changing topics after sign-up does not change the episode (2026-12-26, from EAR-B46)
+Topics shape the mix once, at sign-up. Editing them later is saved, but ranking never reads the saved list
+(decision 0010; only the DC traffic segment does). Your mix says so plainly and points to "In your own
+words", which does work. A listener will still expect the topic buttons to do something. I suggest a story
+to make topic edits count, before more people are invited. Sign-up step 1 also says "You can change this
+any time", which is only half true until then. Yours to decide because it changes what everyone hears.
+
+### Two small gaps in the podcast import (2026-12-26, from the EAR-B46 review)
+Neither was checked by running it. (a) A UTF-16 file can probably get a DOCTYPE past the check in
+`opml.py`, which looks at raw bytes; older than this milestone. (b) Two files imported at the same moment can lose
+one file's shows; importing it again repairs it. Suggested: one small story for both.
+
 ### Signed-in forms are refused on the live site (2026-12-26, from EAR-B45a)
 On `main` today, saving topics, rules, the private link, account deletion and signed-in feedback all
 answer 403 in a real browser. Our pages ask browsers not to send a referrer, so they post our own forms
