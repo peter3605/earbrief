@@ -86,12 +86,12 @@ where each GET and redirect goes now. The POST addresses, limits and checks here
 ### `GET /account/feed`, `POST /account/feed-link`
 - **Feed on** (`config.serves_feed`): a short explanation that the private link was shown at
   sign-up and cannot be shown again, and a form `POST /account/feed-link` with a `.button--danger`
-  "Get a new feed link" and the hint that the old link keeps working for 7 days, so they can update
+  "Get a new link" (EAR-B47) and the hint that the old link keeps working for 7 days, so they can update
   their podcast app.
 - `POST /account/feed-link`: `new_feed_link`, then render the subscribe content directly (status
   200, `Cache-Control: no-store`): the feed URL with its label and Copy button, and the three app
-  links, from `_feed_link.html`.
-- **Feed off:** no form and no URL; one line saying the feed is not available yet (EI-11).
+  links, from `_app_rows.html`.
+- **Feed off:** no form and no URL; one line saying podcast links are switched off right now (EI-11).
 
 ## `/feedback` and `/listen` move to the session (DESIGN §18.2)
 

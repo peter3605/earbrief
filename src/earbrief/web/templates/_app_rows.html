@@ -1,0 +1,17 @@
+{#- The podcast apps and the private link, on sign-up step 2 and /account/feed. The link is here
+    only in the reply to the POST that made it. _copy_script.html drives the button. -#}
+    <ul class="app-rows">
+      {% for name, href in app_links %}
+      <li><a href="{{ href }}">{{ name }}</a></li>
+      {% endfor %}
+    </ul>
+    <h2>Another app</h2>
+    <p class="muted">Other apps use a private link. Anyone who has it can hear your episodes, so don’t share it.</p>
+    <div class="field">
+      <label for="feed-url">Your private link</label>
+      <input id="feed-url" type="text" readonly value="{{ feed_url }}">
+    </div>
+    <p>
+      <button type="button" id="copy" hidden>Copy</button>
+      <span id="copied" role="status"></span>
+    </p>

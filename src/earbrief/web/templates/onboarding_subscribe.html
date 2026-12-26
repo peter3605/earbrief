@@ -9,21 +9,7 @@
     {% if first_state in ("queued", "running") %}
     <noscript><p><a href="/onboarding/subscribe">Check again</a></p></noscript>
     {% endif %}
-    <ul class="app-rows">
-      {% for name, href in app_links %}
-      <li><a href="{{ href }}">{{ name }}</a></li>
-      {% endfor %}
-    </ul>
-    <h2>Another app</h2>
-    <p class="muted">Other apps use a private link. Anyone who has it can hear your episodes, so don’t share it.</p>
-    <div class="field">
-      <label for="feed-url">Your private link</label>
-      <input id="feed-url" type="text" readonly value="{{ feed_url }}">
-    </div>
-    <p>
-      <button type="button" id="copy" hidden>Copy</button>
-      <span id="copied" role="status"></span>
-    </p>
+    {% include "_app_rows.html" %}
   {% elif started_only and links_on %}
     <p>You’re set up. Your private link was shown once, when you finished, and can’t be shown again.</p>
     {% if first_state != "none" %}

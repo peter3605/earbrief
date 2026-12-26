@@ -130,13 +130,13 @@ body {
   overflow-wrap: anywhere;
 }
 
-h1 { font-size: clamp(2.25rem, 4.4vw, 3rem); font-weight: 800; line-height: 1.02; letter-spacing: -.04em; margin: 0 0 .75rem; }
+h1 { font-size: clamp(2.25rem, 4.4vw, 3rem); font-weight: 800; line-height: 1.02; letter-spacing: -.04em; margin: 0 0 .75rem; text-wrap: balance; }
 h2 { font-size: 1.625rem; font-weight: 800; line-height: 1.15; letter-spacing: -.03em; margin: 2rem 0 .5rem; }
 h3 { font-size: 1.1875rem; font-weight: 700; line-height: 1.2; letter-spacing: -.015em; margin: 1.5rem 0 .25rem; }
 /* A count in a heading: not the heading's weight, nor its tracking, which is computed at the
    heading's size and runs the brackets into the digit. */
 :is(h1, h2, h3) :is(small, .muted) { font-weight: 600; letter-spacing: normal; }
-p { margin: .5rem 0; }
+p { margin: .5rem 0; text-wrap: pretty; }
 ul, ol { padding-left: 1.25rem; }
 small, .muted { font-size: .9375rem; color: var(--muted); }
 /* Only numbers and times: this font's tabular figures also widen full stops, so an address or a
@@ -354,6 +354,7 @@ input[type=file]::file-selector-button {
 fieldset { margin: 1rem 0; padding: .5rem 1rem 1rem; border: 1px solid var(--rule); border-radius: .625rem; min-width: 0; }
 legend { padding: 0 .4rem; font-weight: 700; }
 form.inline { display: inline; margin: 0; }
+.form--spaced { margin-top: 1.25rem; }
 
 /* ── Switch ─────────────────────────────────────────────────────────────── */
 
@@ -446,11 +447,6 @@ tr.disabled td { color: var(--faint); text-decoration: line-through; }
 details { margin: 1rem 0; }
 summary { cursor: pointer; font-weight: 700; padding: .6rem 0; min-height: 44px; }
 
-.list-plain { list-style: none; padding-left: 0; }
-.list-plain > li { padding: .6rem 0; border-bottom: 1px solid var(--rule); }
-.rated { font-weight: 700; }
-.rule.off .what { text-decoration: line-through; color: var(--faint); }
-.said { font-style: italic; }
 
 /* ── Sections and tags ──────────────────────────────────────────────────── */
 
@@ -468,12 +464,16 @@ summary { cursor: pointer; font-weight: 700; padding: .6rem 0; min-height: 44px;
 .section :focus-visible { outline-color: var(--on-section); }
 .tag.section { display: inline-block; padding: .15rem .5rem; font-size: .9375rem; font-weight: 700; border-radius: 6px; }
 
-/* ── Write-up (/how-it-works) ───────────────────────────────────────────── */
+/* ── Reading pages (/how-it-works, /privacy, /terms) ────────────────────── */
 
-.page--index { max-width: 44rem; line-height: 1.6; }
+/* One column of about 65 characters. */
+.page--index { max-width: 37rem; line-height: 1.6; padding-top: 2.5rem; }
+.page--index h1 { margin-bottom: 1rem; }
 .page--index .lede { font-size: 1.1875rem; margin: 0; }
-.page--index .hero { padding: 1.5rem 0 .5rem; }
-.page--index h2 { margin-top: 3rem; }
+.page--index .hero { padding: 0 0 .5rem; }
+.page--index h2 { margin: 2.75rem 0 .75rem; text-wrap: balance; }
+.page--index p { margin: .75rem 0; text-wrap: pretty; }
+.page--index li { margin: .5rem 0; }
 .page--index figure { margin: 1rem 0 0; }
 .page--index figcaption { font-size: .9375rem; margin-top: .75rem; }
 .page--index ol.stages { padding-left: 1.25rem; }
@@ -498,6 +498,27 @@ summary { cursor: pointer; font-weight: 700; padding: .6rem 0; min-height: 44px;
 
 /* A pressed button, on the player and /feedback. */
 button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+
+/* /feedback: this episode, a block per story in its section's colour. */
+/* /feedback: the first panel stands off the line above it as far as the next heading does below. */
+#say { margin-top: 2rem; }
+.stories { display: flex; flex-direction: column; gap: .625rem; margin: .75rem 0; padding: 0; list-style: none; }
+.stories > li { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; padding: 1rem 1.25rem; border-radius: 12px; }
+.stories p { margin: 0; }
+.stories__section { font-size: .9375rem; font-weight: 600; }
+.stories__title { font-size: 1.1875rem; font-weight: 700; line-height: 1.25; }
+.stories__source { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.stories__rate { display: flex; gap: .5rem; width: 100%; max-width: 24rem; }
+.stories__rate form { flex: 1; margin: 0; }
+.stories__rate button { width: 100%; padding-inline: .375rem; }
+.stories__rate button, .stories__rate button:hover { color: var(--on-section); background: transparent; border-color: var(--on-section); }
+.stories__rate button:hover { text-decoration: underline; }
+.stories__rate button[aria-pressed="true"] { color: var(--on-closing); background: var(--closing); border-color: var(--closing); }
+/* A drawn tick, so "chosen" does not depend on colour. */
+.stories__rate button[aria-pressed="true"]::before {
+  content: ""; flex: none; width: .4375rem; height: .75rem; margin: 0 .125rem .1875rem;
+  border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
 
 /* /account/settings */
 .settings { display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; }

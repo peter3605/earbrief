@@ -9,7 +9,8 @@ stories are to come. Every page was loading the home page's, the player's, sign-
 
 ## Decision
 - `earbrief.css` keeps the font, tokens, base, layout and every component used by more than one area. Each large area
-  has its own file, linked after it by its own pages only: `home.css`, `player.css`, `onboarding.css`, `metrics.css`.
+  has its own file, linked after it by its own pages only: `home.css`, `player.css`, `onboarding.css`, `metrics.css`,
+  and later `mix.css` (EAR-B46) and `entry.css` (EAR-B47).
 - Tokens stay in `earbrief.css` alone. An area file holds no `:root`, no `@import`, no `url(` and no colour (the
   metrics chart tokens excepted, as before).
 - **The budget stays 32 KB and becomes per page:** the sum of every stylesheet a page links is under 32 KB, checked on

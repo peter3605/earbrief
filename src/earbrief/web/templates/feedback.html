@@ -1,12 +1,14 @@
 {% extends "base.html" %}
+{% from "_said_list.html" import said_list %}
 {% block title %}earbrief feedback{% endblock %}
+{% block styles %}{% if said %}<link rel="stylesheet" href="/static/mix.css">{% endif %}{% endblock %}
 {% block content %}
   <h1>{{ title }}</h1>
   <p class="muted">Tell it what to change. <a href="{{ listen_url }}">Play this episode in the browser</a>.</p>
 
   {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 
-  <section id="say">
+  <section id="say" class="panel">
     <h2>What should change?</h2>
     <form method="post" action="/feedback?{{ query }}">
       <div class="field">
@@ -20,19 +22,21 @@
   <section id="segments">
     <h2>This episode</h2>
     {% if segments %}
-      <ul class="list-plain">
+      <ul class="stories">
         {% for segment in segments %}
-          <li>
-            {{ segment.title }}{% if segment.url is not none %} — <a href="{{ segment.url }}" rel="noreferrer noopener">source</a>{% endif %}<br>
-            {% for value, label in [(1, "👍"), (-1, "👎")] %}
-              <form class="inline" method="post" action="/feedback/rate?{{ query }}">
-                <input type="hidden" name="segment_id" value="{{ segment.id }}">
-                <input type="hidden" name="rating" value="{{ value }}">
-                <button type="submit" aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}"
-                        aria-pressed="{{ 'true' if segment.rating == value else 'false' }}"
-                        {% if segment.rating == value %}class="rated"{% endif %}>{{ label }}</button>
-              </form>
-            {% endfor %}
+          <li class="section{% if segment.section %} section--{{ segment.section.key }}{% endif %}">
+            {% if segment.section %}<p class="stories__section">{{ segment.section.label }}</p>{% endif %}
+            <p class="stories__title">{{ segment.title }}</p>
+            {% if segment.url is not none %}<a class="stories__source" href="{{ segment.url }}" rel="noreferrer noopener">Source</a>{% endif %}
+            <div class="stories__rate">
+              {% for value, label in [(1, "More like this"), (-1, "Less like this")] %}
+                <form method="post" action="/feedback/rate?{{ query }}">
+                  <input type="hidden" name="segment_id" value="{{ segment.id }}">
+                  <input type="hidden" name="rating" value="{{ value }}">
+                  <button type="submit" aria-pressed="{{ 'true' if segment.rating == value else 'false' }}">{{ label }}</button>
+                </form>
+              {% endfor %}
+            </div>
           </li>
         {% endfor %}
       </ul>
@@ -42,35 +46,9 @@
   </section>
 
   <section id="rules">
-    <h2>Your rules</h2>
-    {% if submissions %}
-      <ul class="list-plain">
-        {% for submission in submissions %}
-          <li>
-            <span class="said">“{{ submission.text_raw }}”</span>
-            <span class="muted">· {{ submission.created_at.strftime("%Y-%m-%d") }}</span>
-            {% if submission.rules %}
-              <ul class="list-plain">
-                {% for index, rule in submission.rules %}
-                  <li class="rule{% if not rule.active %} off{% endif %}">
-                    <span class="what">{{ rule.describe() }}</span>
-                    <form class="inline" method="post" action="/feedback/rules?{{ query }}">
-                      <input type="hidden" name="preference_id" value="{{ submission.id }}">
-                      <input type="hidden" name="index" value="{{ index }}">
-                      <input type="hidden" name="active" value="{{ 'false' if rule.active else 'true' }}">
-                      <button type="submit" role="switch" aria-checked="{{ 'true' if rule.active else 'false' }}">
-                        {{ "On" if rule.active else "Off" }}
-                      </button>
-                    </form>
-                  </li>
-                {% endfor %}
-              </ul>
-            {% else %}
-              <p class="muted">No rules from this.</p>
-            {% endif %}
-          </li>
-        {% endfor %}
-      </ul>
+    <h2>What you’ve told it</h2>
+    {% if said %}
+      {{ said_list(said, "/feedback/rules?" ~ query) }}
     {% else %}
       <p class="muted">Nothing typed yet.</p>
     {% endif %}

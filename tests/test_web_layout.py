@@ -145,6 +145,10 @@ def test_every_page_renders(pages):
         "how_it_works",
         "privacy",
         "terms",
+        "account_deleted",
+        "account_feed_off",
+        "signin_error",
+        "signin_off",
         "signin",
         "signin_sent",
         "signin_confirm",
@@ -184,6 +188,10 @@ def test_every_page_renders(pages):
 PAGE_NAMES = sorted(
     INDEXABLE
     | {
+        "account_deleted",
+        "account_feed_off",
+        "signin_error",
+        "signin_off",
         "signin",
         "account",
         "account_mix",
@@ -678,10 +686,10 @@ def test_topic_tick_boxes_are_drawn_and_give_way_to_forced_colours():
 
 def test_onboarding_spacing_and_sizes(pages):
     card = rule(".topic-cards label.topic-card")
-    # Height and foot alignment are the side-by-side layout's only.
+    # The shared height is the side-by-side layout's only; text stays at the top of the card.
     wide = re.search(r"@media \(min-width: 48rem\) \{\s*\.topic-cards[^}]*\}[^}]*\}", stylesheet())
-    assert "min-height: 116px" in wide[0] and "align-self: end" in wide[0]
-    assert card.count("min-height") == 1 and stylesheet().count("align-self: end") == 1
+    assert "min-height: 116px" in wide[0] and "align-content: start" in card
+    assert card.count("min-height") == 1 and "align-self: end" not in stylesheet()
     assert "max-height: 6rem" in rule(".episode__stack li")
     # No height is held open for one or two blocks; three or more fill the 16rem between them.
     assert "min-height" not in rule(".episode__stack")

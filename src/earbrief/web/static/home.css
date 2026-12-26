@@ -9,7 +9,7 @@
 .home__wrap { width: 100%; max-width: 76rem; margin: 0 auto; padding-left: 1rem; padding-right: 1rem; }
 .home__split { display: flex; flex-wrap: wrap; align-items: center; gap: 3rem 4.5rem; }
 .home__col { flex: 1 1 27.5rem; min-width: 0; }
-.home__lede { font-size: 1.3125rem; line-height: 1.45; max-width: 30em; margin: 0 0 1.5rem; }
+.home__lede { font-size: 1.3125rem; line-height: 1.45; max-width: 30em; margin: 0 0 1.5rem; text-wrap: pretty; }
 
 /* The header and hero are one block. */
 .home .site-header, .home__hero { background: var(--hero); color: var(--on-hero); }

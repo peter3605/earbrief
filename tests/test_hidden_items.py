@@ -166,9 +166,14 @@ def test_a_hidden_item_is_story_n_everywhere_and_nothing_of_it_is_shown(
     notes = pages["feed"]
     assert "2. Story 2&lt;br/&gt;\n3. Public headline three — " in notes
     feedback = pages["feedback"]
-    assert re.search(r"Story 2<br>", feedback)
-    assert f'<a href="{URLS[2]}"' in feedback
-    assert feedback.count(">source</a>") == 2
+    # The hidden item's card has no section, no label and no link.
+    assert re.search(
+        r'<li class="section">\s*<p class="stories__title">Story 2</p>'
+        r'\s*<div class="stories__rate">',
+        feedback,
+    )
+    assert f'href="{URLS[2]}"' in feedback
+    assert feedback.count(">Source</a>") == 2
 
 
 def test_a_hidden_story_can_be_rated_and_counts_with_no_topic(hidden: Scene) -> None:
@@ -223,9 +228,10 @@ def test_the_primary_listener_sees_their_own_items_as_before(
         assert f'<span class="queue__title">{SECRET_TITLE}</span>' in pages[name]
     for n, (title, url) in enumerate(zip(TITLES, URLS, strict=True), start=1):
         assert f'{n}. {title} — &lt;a href="{url}"&gt;source&lt;/a&gt;' in pages["feed"]
-        assert (
-            f'{title} — <a href="{url}" rel="noreferrer noopener">source</a><br>'
-            in (pages["feedback"])
+        assert re.search(
+            rf'<p class="stories__title">{re.escape(title)}</p>\s*<a class="stories__source" '
+            rf'href="{re.escape(url)}" rel="noreferrer noopener">Source</a>',
+            pages["feedback"],
         )
     api = scene.site.client.get(f"{API}/episodes/{scene.episode}", headers=scene.bearer).json()
     assert api["segments"][2]["source"] == {"title": SECRET_TITLE, "url": SECRET_URL}

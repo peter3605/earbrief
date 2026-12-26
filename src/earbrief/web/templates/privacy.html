@@ -1,6 +1,7 @@
 {% extends "_public.html" %}
 {% block robots %}{% endblock %}
 {% block title %}earbrief privacy{% endblock %}
+{% block page_class %}page--index{% endblock %}
 {% block content %}
   <h1>Privacy</h1>
   <p class="muted">Last updated: 22 December 2026</p>
@@ -19,7 +20,7 @@
     <li>Listening: which part of the audio was fetched, and keyed hashes of your IP address and
       user agent. We never store the raw values. The iPhone app also tells us when you start,
       finish, skip or stop a story, and where in it you were.</li>
-    <li>Your private feed link: we store only a hash of its token.</li>
+    <li>Your private podcast link: we store only a hash of its token.</li>
     <li>To stop abuse of our forms: keyed hashes of the email address and IP address used.</li>
   </ul>
 

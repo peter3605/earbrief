@@ -1,5 +1,5 @@
-/* Only the two sign-up steps link this, after earbrief.css (decision 0033), which holds the tokens and
-   everything shared. */
+/* The two sign-up steps link this, after earbrief.css (decision 0033), which holds the tokens and
+   everything shared; so do the waitlist, for its topic cards, and /account/feed, for the app rows. */
 
 /* ── Onboarding (EAR-B44, docs/specs/onboarding.md) ─────────────────────── */
 
@@ -19,10 +19,9 @@
 .topic-card input { grid-column: 2; grid-row: 1; }
 .topic-card__name { grid-column: 1; grid-row: 1; font-size: 1.1875rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .topic-card__about { grid-column: 1 / -1; font-size: .9375rem; }
-/* Side by side, cards share a height with the text at the foot. Stacked, each is as tall as its text. */
+/* Side by side, cards share a height; name and description stay together at the top. */
 @media (min-width: 48rem) {
-  .topic-cards label.topic-card { grid-template-rows: auto 1fr; min-height: 116px; }
-  .topic-card__about { align-self: end; }
+  .topic-cards label.topic-card { min-height: 116px; }
 }
 .topic-cards label.topic-card:has(> input:checked) {
   background: var(--section-bg, var(--section-none)); color: var(--on-section); border-color: var(--on-section);

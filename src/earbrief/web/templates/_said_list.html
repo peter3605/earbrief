@@ -1,0 +1,33 @@
+{#- What a listener has told it, newest first, with a switch for each setting (EAR-B46): on
+    /account/mix and /feedback. ``action`` is where a switch posts. -#}
+{% macro said_list(said, action) -%}
+  <ul class="said-list">
+    {% for group, day in said %}
+      <li>
+        {% if group.from_signup %}
+          <h3 class="said-list__head">From sign-up</h3>
+        {% else %}
+          <h3 class="said-list__head">“{{ group.text }}”</h3>
+        {% endif %}
+        <p class="muted said-list__day">{{ day }}</p>
+        {% if group.rules %}
+          <ul class="switches">
+            {% for index, rule in group.rules %}
+              <li class="setting{% if not rule.active %} setting--off{% endif %}">
+                <span class="setting__what">{{ rule.plain() }}</span>
+                <form method="post" action="{{ action }}">
+                  <input type="hidden" name="preference_id" value="{{ group.id }}">
+                  <input type="hidden" name="index" value="{{ index }}">
+                  <input type="hidden" name="active" value="{{ 'false' if rule.active else 'true' }}">
+                  <button type="submit" role="switch" class="switch" aria-checked="{{ 'true' if rule.active else 'false' }}" aria-label="{{ rule.plain() }}"></button>
+                </form>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p>We couldn’t turn this into a change. Try saying it another way.</p>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{%- endmacro %}

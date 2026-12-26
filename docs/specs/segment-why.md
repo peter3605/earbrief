@@ -62,7 +62,8 @@ Decision: `docs/decisions/0020-why-this-story.md`. Part **B30a**: server, API an
        term counts only when n is 2 or more)
      - `trust`: "It comes from outlets with a strong track record."
      - `follow_up`: "It follows up a story you rated up."
-  3. If `detail.rules` > 0: "It matches a rule you set."
+  3. If `detail.rules` > 0: "It matches something you asked for." (reworded in EAR-B47: listeners
+     never see the word "rule")
   - With no terms recorded: `recorded = False`, and `reasons` holds only the exploration sentence,
     if any.
   - The sentences are constants in `why.py`, and the tests use them.

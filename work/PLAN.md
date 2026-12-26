@@ -367,7 +367,7 @@ Ready to start (Peter, 2026-12-25).
 | EAR-B45a | Let signed-in forms work in a real browser (split from B45; also broken on `main`) |  | done |
 | EAR-B45 | Rebuild Today | EAR-B44 | done |
 | EAR-B46 | Build Your mix | EAR-B45 | done |
-| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | in progress |
+| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | done |
 | EAR-B48 | Plan shared stories (document only) |  | todo |
 
 ## Phase K: fifteenth run, the iPhone app

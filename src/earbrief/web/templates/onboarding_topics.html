@@ -4,13 +4,10 @@
 {% block title %}What do you want to hear about?{% endblock %}
 {% block page_class %}page--wide{% endblock %}
 {% block styles %}<link rel="stylesheet" href="/static/onboarding.css">{% endblock %}
-{% macro topic_card(topic) -%}
+{% from "_topic_card.html" import topic_card %}
+{% macro card_for(topic) -%}
   {%- set card = cards.get(topic.key) %}
-  <label class="topic-card{% if card and card.section %} section--{{ card.section }}{% endif %}">
-    <input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}>
-    <span class="topic-card__name">{{ topic.name }}</span>
-    <span class="topic-card__about">{{ card.about if card and card.about else topic.description }}</span>
-  </label>
+  {{- topic_card(topic.key, topic.name, card.section if card else none, card.about if card and card.about else topic.description, topic.key in checked) }}
 {%- endmacro %}
 {% block content %}
   <p class="muted">Step 1 of 2</p>
@@ -22,14 +19,14 @@
       <fieldset class="topic-group">
         <legend class="visually-hidden">Topics</legend>
         <div class="topic-cards">
-          {% for topic in topics if not topic.region %}{{ topic_card(topic) }}{% endfor %}
+          {% for topic in topics if not topic.region %}{{ card_for(topic) }}{% endfor %}
         </div>
       </fieldset>
       {% for region_name, region_topics in regions %}
       <fieldset class="topic-group">
         <legend>Local to {{ region_name }}</legend>
         <div class="topic-cards">
-          {% for topic in region_topics %}{{ topic_card(topic) }}{% endfor %}
+          {% for topic in region_topics %}{{ card_for(topic) }}{% endfor %}
         </div>
       </fieldset>
       {% endfor %}

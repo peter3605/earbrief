@@ -993,7 +993,15 @@ uv run pytest tests/test_web.py
   colours, notices, tables in `.table-wrap`, each focusable with a region role and label;
   `docs/specs/web-layout.md`). A large area has its own file, linked after it from the
   `styles` block by its own pages only: `home.css` (`/`), `player.css` (`/account`,
-  `/listen`), `onboarding.css` (the two sign-up steps) and `metrics.css` (`/admin/metrics`).
+  `/listen`), `onboarding.css` (the two sign-up steps, and the pages that reuse their parts),
+  `mix.css` (`/account/mix`, and `/feedback` for its switches), `entry.css` (the short-task pages)
+  and `metrics.css` (`/admin/metrics`).
+  **Short-task pages** (EAR-B47; spec `docs/specs/remaining-pages.md`): the waitlist and its
+  result, sign-in, "check your email", confirm, the sign-in notices and "account deleted" extend
+  `_entry.html`, section-coloured strips beside (above, on a phone) a signal-coloured block with
+  one heading, one line and the form. `/how-it-works`, `/privacy` and `/terms` are one reading
+  column. No listener page says "feed", "RSS" or "rule" (`/how-it-works` may);
+  `uv run pytest tests/test_remaining_pages.py`.
   An area file has no `:root`, `@import` or `url()`, and no colour outside the metrics chart
   tokens; a rule that two areas need goes in `earbrief.css`. The sheets one page links total
   under 32 KB (decision 0033). There is one self-hosted font, Schibsted Grotesk, in
@@ -1105,9 +1113,9 @@ uv run pytest tests/test_web.py
     listener's usage, design 18.9); "All listeners" is the listed rows plus that line.
   `uv run pytest tests/test_listener_report.py`
 - **`GET /feedback?e=<episode id>&t=<token>`** is the feedback page for one
-  published episode. It has a text box for preferences in plain English, a
-  thumbs up/down for each story segment, and every rule parsed so far, each
-  with an on/off switch. It is guarded by **`FEED_TOKEN`**, not
+  published episode. It has a text box for changes in plain English, "More
+  like this" / "Less like this" for each story, and what the listener has typed so
+  far, each setting in the same words and with the same switch as on Your mix. It is guarded by **`FEED_TOKEN`**, not
   `ADMIN_TOKEN`: the link belongs in the episode notes, which only someone who
   holds the feed token can see.
   - **Saving.** The typed text goes into `preferences.text_raw` exactly as
@@ -1348,9 +1356,10 @@ uv run pytest tests/test_web.py
     app exports (`POST /account/mix/shows`, 5 an hour: one embeddings call that adds the shows to
     the listener's interests, at most 300 in all, and touches no rules, topics or ratings; a
     failure stores nothing); and the time zone. No script is needed. The old `/account/topics`
-    and `/account/rules` pages redirect to it. `/account/feed` explains that the private feed
+    and `/account/rules` pages redirect to it. `/account/feed` ("Your podcast app") explains that the private
     link cannot be shown
-    again; `POST /account/feed-link` issues a new one, shown once with `no-store`, and the old
+    again; `POST /account/feed-link` issues a new one, shown once with `no-store` beside the same podcast
+    app buttons as sign-up step 2, and the old
     link keeps working for seven days. With the feed off there is no form. Every page is a 404
     without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
     A session POST whose `Origin` header is present and not the site's gets 403 and changes

@@ -870,9 +870,9 @@ def admin_context(conn: Connection, today: dt.date) -> dict:
 
 #: What the page says after a redirect, keyed by the ``m`` parameter.
 FEEDBACK_MESSAGES = {
-    "saved": "Saved. The rules below apply from the next episode.",
-    "no-rules": "Saved, but no rule came from it. Try saying what to have more or less of.",
-    "unparsed": "Saved, but it could not be turned into rules right now.",
+    "saved": "Saved. The changes below apply from the next episode.",
+    "no-rules": "Saved, but nothing changed. Try saying what to have more or less of.",
+    "unparsed": "Saved, but it could not be turned into changes right now.",
     "empty": "Nothing to save: the box was empty.",
     "too-long": f"Too long to save: keep it under {preferences.MAX_TEXT} characters.",
     "updated": "Updated.",
@@ -887,16 +887,23 @@ def feedback_context(
     message: str | None,
     *,
     listener_id: int = PRIMARY,
+    now: dt.datetime | None = None,
 ) -> dict:
     """What the feedback page shows. ``token`` is None on a page reached by the session: no URL
     on it then carries a ``t`` (EAR-60)."""
+    tags = episodes.story_sections(conn, listener_id=listener_id, episode_ids=[episode["id"]])
+    now = now or dt.datetime.now(dt.UTC)
+    zone = listener_zones.listener_time_zone(conn, listener_id)
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
         "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
-        "segments": _numbered(episodes.rated_stories(conn, episode["id"])),
-        "submissions": preferences.submissions(conn, listener_id=listener_id),
+        "segments": [
+            {**segment, "section": tags.get(segment["id"])}
+            for segment in _numbered(episodes.rated_stories(conn, episode["id"]))
+        ],
+        "said": [(g, said_day(g.created_at, now, zone)) for g in account.rules(conn, listener_id)],
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
 
@@ -1358,7 +1365,13 @@ def create_app(
 
     @app.get("/waitlist", include_in_schema=False, dependencies=signin_guard)
     def waitlist_form(request: Request, conn: Conn) -> HTMLResponse:
-        return page(request, "waitlist.html", error=None, offered=accounts.offered_topics(conn))
+        return page(
+            request,
+            "waitlist.html",
+            error=None,
+            offered=accounts.offered_topics(conn),
+            cards=onboarding.topic_cards(),
+        )
 
     @app.post("/waitlist", include_in_schema=False, dependencies=signin_guard)
     def waitlist_join(
@@ -1389,6 +1402,7 @@ def create_app(
                 400,
                 error="Enter a valid email address.",
                 offered=accounts.offered_topics(conn),
+                cards=onboarding.topic_cards(),
             )
         accounts.join_waitlist(conn, normalized, topics or [], now=now)
         return page(request, "waitlist_done.html")
@@ -2091,6 +2105,7 @@ def create_app(
         request: Request,
         conn: Conn,
         listener: Listener,
+        now: Now,
         e: int,
         t: str | None = None,
         m: str | None = None,
@@ -2101,7 +2116,7 @@ def create_app(
             TEMPLATES.TemplateResponse(
                 request,
                 "feedback.html",
-                feedback_context(conn, episode, t, m, listener_id=listener),
+                feedback_context(conn, episode, t, m, listener_id=listener, now=now),
                 headers=PRIVATE_HEADERS,
             ),
         )

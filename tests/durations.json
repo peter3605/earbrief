@@ -69,6 +69,8 @@
   "tests/test_public_site_claims.py": 7.0,
   "tests/test_publish.py": 119.2,
   "tests/test_rank.py": 0.0,
+  "tests/test_remaining_pages.py": 2.0,
+  "tests/test_remaining_pages_probes.py": 3.0,
   "tests/test_replay.py": 0.6,
   "tests/test_run.py": 101.8,
   "tests/test_run_concurrency.py": 215.8,

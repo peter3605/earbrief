@@ -5,6 +5,11 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### One term changed in the privacy page and terms (2026-12-26, from EAR-B47)
+Listeners no longer see the word "feed", so "feed link" now reads "private podcast link" in three places on
+`/privacy` and `/terms`. Nothing else in the legal text changed, and "Last updated" still says 22 December 2026.
+Please read the three places with the rest of the legal text, and decide whether the date should move.
+
 ### Changing topics after sign-up does not change the episode (2026-12-26, from EAR-B46)
 Topics shape the mix once, at sign-up. Editing them later is saved, but ranking never reads the saved list
 (decision 0010; only the DC traffic segment does). Your mix says so plainly and points to "In your own

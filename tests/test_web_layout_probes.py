@@ -35,6 +35,8 @@ EXPECTED_STATUS = {
     "privacy": 200,
     "terms": 200,
     "signin": 200,
+    "signin_error": 400,
+    "signin_off": 200,
     "signin_sent": 200,
     "signin_confirm": 200,
     "signin_notice": 404,  # /account without a session
@@ -48,6 +50,8 @@ EXPECTED_STATUS = {
     "account_mix_imported": 200,
     "account_feed": 200,
     "account_feed_link": 200,
+    "account_feed_off": 200,
+    "account_deleted": 200,
     "account_delete": 200,
     "account_settings": 200,
     "account_queued": 200,

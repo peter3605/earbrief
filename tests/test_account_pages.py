@@ -343,7 +343,7 @@ def test_feed_off_has_no_form_and_the_post_changes_nothing(conn, tmp_path, mail,
     page = off.client.get("/account/feed")
     assert page.status_code == 200
     assert "/account/feed-link" not in page.text and "feed.xml" not in page.text
-    assert "not available yet" in page.text
+    assert "Podcast links are switched off right now." in page.text
     r = off.client.post("/account/feed-link")
     assert "feed.xml" not in r.text
     assert count(conn, "feed_tokens") == before

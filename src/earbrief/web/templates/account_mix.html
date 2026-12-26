@@ -2,6 +2,7 @@
     script. Typed words, notes and entities reach the page only through autoescaping. -#}
 {% extends "base.html" %}
 {% from "_account_nav.html" import account_nav %}
+{% from "_said_list.html" import said_list %}
 {% block title %}Your mix{% endblock %}
 {% block nav %}{{ account_nav("topics") }}{% endblock %}
 {% block page_class %}page--wide{% endblock %}
@@ -53,35 +54,7 @@
         </div>
       </form>
       {% if said %}
-        <ul class="said-list">
-          {% for group, day in said %}
-            <li>
-              {% if group.from_signup %}
-                <h3 class="said-list__head">From sign-up</h3>
-              {% else %}
-                <h3 class="said-list__head">“{{ group.text }}”</h3>
-              {% endif %}
-              <p class="muted said-list__day">{{ day }}</p>
-              {% if group.rules %}
-                <ul class="switches">
-                  {% for index, rule in group.rules %}
-                    <li class="setting{% if not rule.active %} setting--off{% endif %}">
-                      <span class="setting__what">{{ rule.plain() }}</span>
-                      <form method="post" action="/account/rules/toggle">
-                        <input type="hidden" name="preference_id" value="{{ group.id }}">
-                        <input type="hidden" name="index" value="{{ index }}">
-                        <input type="hidden" name="active" value="{{ 'false' if rule.active else 'true' }}">
-                        <button type="submit" role="switch" class="switch" aria-checked="{{ 'true' if rule.active else 'false' }}" aria-label="{{ rule.plain() }}"></button>
-                      </form>
-                    </li>
-                  {% endfor %}
-                </ul>
-              {% else %}
-                <p>We couldn’t turn this into a change. Try saying it another way.</p>
-              {% endif %}
-            </li>
-          {% endfor %}
-        </ul>
+        {{ said_list(said, "/account/rules/toggle") }}
       {% else %}
         <p class="muted">Nothing yet.</p>
       {% endif %}

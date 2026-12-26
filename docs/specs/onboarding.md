@@ -143,7 +143,7 @@ Rendered by `POST /onboarding/topics`, `POST /onboarding/feed-link` and `GET /on
   page says "Podcast links are switched off right now; yours will appear on your account page." and
   shows no URL or app rows (EI-11).
 
-`_feed_link.html` is shared with `/account/feed-link`, and `jobs.MESSAGES` with the API and the iOS app:
+`_app_rows.html` is shared with `/account/feed-link`, and `jobs.MESSAGES` with the API and the iOS app:
 both lose the word "feed" ("in your podcast app"). The states and JSON shape do not change.
 
 ### Card text and colour

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import json
 import shutil
 import sys
 import tempfile
@@ -126,15 +127,18 @@ def seed(conn: Connection) -> dict[str, object]:
                 text("INSERT INTO story_items (story_id, item_id) VALUES (:s, :i)"),
                 {"s": story_id, "i": item},
             )
-            # Why it was chosen, as the script stage records it (EAR-B30a).
+            # Why it was chosen, as the script stage records it (EAR-B30a). The first story also
+            # matches something the listener asked for, so that sentence is on the pages.
+            detail = {"terms": {"similarity": 0.4, "importance": 0.3}, "sources": 2}
+            if story_index == 0:
+                detail["rules"] = 0.1
             conn.execute(
                 text("""
                     INSERT INTO candidate_outcomes (listener_id, episode_date, story_id, outcome,
                                                     detail)
-                    VALUES (:l, :d, :s, 'picked',
-                            '{"terms": {"similarity": 0.4, "importance": 0.3}, "sources": 2}')
+                    VALUES (:l, :d, :s, 'picked', CAST(:detail AS jsonb))
                 """),
-                {"l": listener, "d": day, "s": story_id},
+                {"l": listener, "d": day, "s": story_id, "detail": json.dumps(detail)},
             )
         segment_ids.append(
             conn.execute(
@@ -336,11 +340,7 @@ COMPONENTS = """{% extends "base.html" %}
   <details open><summary>Open disclosure</summary><p>Its contents.</p></details>
   <details><summary>Closed disclosure</summary><p>Hidden contents.</p></details>
 
-  <h2>Lists, thumbs and chapters</h2>
-  <ul class="list-plain">
-    <li class="rule"><span class="what">A setting that is on</span></li>
-    <li class="rule off"><span class="what">A setting that is off</span></li>
-  </ul>
+  <h2>Thumbs and chapters</h2>
   <ol class="chapters" aria-label="Chapters">
     <li class="section section--world">
       <details class="why" open>
@@ -506,6 +506,7 @@ def render(out: Path) -> list[Path]:
                 "privacy": ("GET", "/privacy", {}),
                 "terms": ("GET", "/terms", {}),
                 "signin": ("GET", "/signin", {}),
+                "signin_error": ("POST", "/signin", {"data": {"email": "not-an-email"}}),
                 "signin_sent": (
                     "POST",
                     "/signin",
@@ -588,6 +589,14 @@ def render(out: Path) -> list[Path]:
                     target.write_text(response.text, encoding="utf-8")
                     written.append(target)
                     print(f"{name}: {response.status_code}")
+                # Last: it removes the user it signs in as.
+                client.cookies.clear()
+                client.cookies.update({SESSION_COOKIE: seeded["leaving_session"]})
+                response = client.post("/account/delete", data={"confirm": "delete"})
+                target = out / "account_deleted.html"
+                target.write_text(response.text, encoding="utf-8")
+                written.append(target)
+                print(f"account_deleted: {response.status_code}")
             # Step 2 with podcast links switched off: a new link is issued but none is shown.
             no_feed = create_app(dataclasses.replace(config, feed_token=None))
             no_feed.dependency_overrides.update(app.dependency_overrides)
@@ -598,6 +607,13 @@ def render(out: Path) -> list[Path]:
                 target.write_text(response.text, encoding="utf-8")
                 written.append(target)
                 print(f"onboarding_subscribe_off: {response.status_code}")
+                client.cookies.clear()
+                client.cookies.update(mine)
+                response = client.get("/account/feed")
+                target = out / "account_feed_off.html"
+                target.write_text(response.text, encoding="utf-8")
+                written.append(target)
+                print(f"account_feed_off: {response.status_code}")
             # The home page as it is with sign-in off (no salt, no mailer): no form, no link.
             off = create_app(dataclasses.replace(config, listen_salt=None, mailer=None))
             with TestClient(off, base_url="https://testserver") as client:
@@ -606,6 +622,11 @@ def render(out: Path) -> list[Path]:
                 target.write_text(response.text, encoding="utf-8")
                 written.append(target)
                 print(f"index_off: {response.status_code}")
+                response = client.get("/signin")
+                target = out / "signin_off.html"
+                target.write_text(response.text, encoding="utf-8")
+                written.append(target)
+                print(f"signin_off: {response.status_code}")
         finally:
             transaction.rollback()
     sheet = out / "components.html"
