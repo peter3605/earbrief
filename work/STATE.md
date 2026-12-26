@@ -20,11 +20,9 @@ origin/main has nothing `loop/public` lacks. Draft PR: **#3**.
 - **EAR-B42 (41193d0):** each story carries a section and length, on the web and in the API.
 - **EAR-B43 (71dabc2):** the new home page. Pictures in `docs/screens/EAR-B43/`; spec
   `docs/specs/home-page.md`. Two fix rounds; tester and reviewer PASS.
-- **CI:** green on 41193d0, which covers B38 to B42. 71dabc2 and this summary commit were not finished
-  when the run ended: `gh pr checks 3` must be green before merging B43. If it is red, restart the loop.
-- **Needs Peter** (top of `work/BLOCKED.md`): the headline says "A few minutes", not "Six minutes"; the
-  "outlets we chose by hand" wording; a new sample episode (two of six stories are Formula 1); a story
-  for the older private-headline gap; the shard count in CLAUDE.md rule 14.
+- **CI:** green on 380f49c, which covers the whole run.
+- **Needs Peter:** the run's five entries in `work/BLOCKED.md` are answered (2026-12-25). Still his to
+  do: a new sample episode, from a non-primary listener's episode.
 - **Merge in two pieces:**
   1. **The morning run, up to bf1b91d** (EAR-B37 to EAR-B40; B37 is not on main yet). Merge it after
      07:00 ET. It has migration 0033, and two new sentences on `/privacy` to approve first. To cut it:
@@ -35,7 +33,9 @@ origin/main has nothing `loop/public` lacks. Draft PR: **#3**.
      - have one audio cleanup line counting voice-cache files, a large number the first time;
      - have no "build order not used", "voice cache cleanup skipped" or "database check failed".
        "connection refused, trying once more" is harmless if the listener still publishes.
-  2. **The new look** (EAR-B41 to EAR-B43): the rest of PR #3, any time after that morning looks right.
+  2. **The new look** (EAR-B41 to EAR-B43): **ends at 380f49c**, so later commits, run 14's included,
+     stay out of it. To cut it: `git push origin 380f49c:refs/heads/new-look`, then a PR and a merge
+     commit, as above. Any time after that morning looks right.
      No migration, secret or infra change. Pages other than the home page have the new colours and
      type but keep their old layouts until Phase J.
 - **After merge:** the EAR-B37, B38, B40, B41 and B43 items in `docs/checklists/after-merge.md`.
@@ -371,7 +371,7 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-25: thirteenth run finished; no task in progress. Next is Phase J (EAR-B44), which waits for Peter. Next free decision number: 0031; next migration 0034. First check CI on the summary commit (`gh pr checks 3`). The machine sleeps: agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is 12 shards. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
+2026-12-25: thirteenth run finished; no task in progress. Next is run 14, Phase J, which Peter has marked ready: start with EAR-B54, then EAR-B44 to EAR-B48, then stop. Next free decision number: 0031; next migration 0034. First check CI on the summary commit (`gh pr checks 3`). The machine sleeps: agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is 12 shards. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
@@ -535,3 +535,4 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-69c done: `clear_other_listeners` (tests/conftest.py) also clears leftover users' sessions and sign-in links, bounded so it never walks through raw_items, items or stories: round 1's recursive version deleted listener 1's rows on a shared story, and the tester caught it. The `committed` wipe uses it. The B34 Covers docstrings are updated, and `_blocked_signin` terminates its backend on timeout. Fix round 1 (brief Changes: the cycle test, written this task, expects a refusal). Tester: all 9 shards `== all checks passed` (109-181 s). Review PASS; a note says the test_schema.py:394 comment still says "recursive". No board story (Needs Peter).
 - 2026-12-09 EAR-44 done (split into 44a tooling and sample, 44b threshold, one commit). 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin. Two blind agent labellers agreed on 193; I settled 5 (analysis or follow-up beside a report counts as `different`). Weighted precision is 0.95 or more first at 0.90, and the pick is close (0.930 at 0.88), so `DEFAULT_THRESHOLD` is 0.92 under Peter's rule. Re-clustering in memory: multi-source stories 154 → 47 (110/85/68 at 0.86/0.88/0.90). Needs Peter: confirm 0.92 or choose 0.90. No paid calls; script replay unaffected. Tester PASS (added a random-fixture fidelity test and a committed-files guard); review PASS after a docs-only fix round. after-merge item added.
 - 2026-12-09 EAR-47 measured, then blocked. `eval/run_costs.py` (read-only, reusing the EAR-44 guard) and a README section with what 10 one-listener days support. Median run cost is 19.86 cents (max 23.01); cost cannot be split into shared and per-listener. Per-listener stages take median 79 s (max 117 s); the whole run takes at most 1,038 s. No code default changed. `GLOBAL_DAILY_SPEND_CENTS` 300 is proposed under Needs Peter. Blocked: no second listener on any day. Fix rounds: 1 (tester: a false "no run reused" sentence, plus empty-stage and unfinished runs) and 2 (review: the primary is outside `MAX_ACTIVE_LISTENERS`, so the figures are for eleven runs).
+- 2026-12-25 Peter answered run 13's five entries (`work/BLOCKED.md`). Added EAR-B54 (board and plan) as the first Phase J task, added the 1280 wrap note to EAR-B47, set Phase J to `todo`, and fixed the second merge piece's end at 380f49c. Docs only; nothing built or merged.

@@ -11,14 +11,22 @@ code: scripts aim for seven minutes (`SCRIPT_LENGTH_S` 420), lengths vary, and a
 story has no episode. The page says "A few minutes of news, made for you each morning". If you want
 the original line, say so; it is one line in `index.html` and its test.
 
+Answer (2026-12-25): keep "A few minutes of news, made for you each morning".
+
 ### "Only outlets we chose by hand" and forwarded newsletters (2026-12-24, from EAR-B43)
 The home page says this in your words. One source is not an outlet you chose: the newsletters you
 forward, which are stored as yours and can only be used in your own episode. The wording was kept,
 since it is true for every other listener. Say if you want it qualified.
 
+Answer (2026-12-25): keep as is.
+
 ### The sample episode still needs replacing (2026-12-24, from EAR-B43)
 Two of its six stories are Formula 1. After installing a new one (`python -m earbrief.web.sample
 install`), add `section` and `short_title` to each story in `static/sample/episode.json` by hand.
+
+Answer (2026-12-25): Peter's to do. It must come from a non-primary listener's episode, because
+Peter's own can include `primary_only` sources. The rule is in the README's "Installing the sample"
+and in the EAR-61 item of `docs/checklists/after-merge.md`.
 
 ### An older gap: a segment with no `item_id` can show a private headline (2026-12-24, from EAR-B42)
 When `segments.item_id` is null (segments made before that column was filled), the chapter title
@@ -28,9 +36,15 @@ newsletter, its headline could show (EI-4). Found by reading, confirmed by the r
 reproduced. EAR-B42 does not widen it, and its own section field is filtered. New segments record
 the item heard. Please groom a story for it: apply the check, and fall back to "Story N".
 
+Answer (2026-12-25): EAR-B54, first in Phase J. Apply the `VISIBLE_RAW_ITEM` check wherever the
+canonical item is the fallback, and show "Story N" when it fails. Migration 0020 says all existing
+null rows belong to listener 1.
+
 ### CLAUDE.md rule 14 names the old shard count (2026-12-24, from EAR-B39)
 `DEFAULT_SHARDS` is now 12; rule 14 still says "now 9". Nothing breaks, since the rule points to
 `scripts/shards.py`. Please change the number, or drop it.
+
+Answer (2026-12-25): number removed; rule 14 now points to `scripts/shards.py`.
 
 ### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
 

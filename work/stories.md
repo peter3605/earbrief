@@ -420,13 +420,21 @@ Board: https://app.notion.com/p/440074d920fe81ea95cccee5dcf2f893 Â· Estimate M Â
 
 **Notes and traps:** Phase I, run 13 (plan I6). `sample/episode.json` has no sections. Add them by hand to the file and to `sample.py`'s format. The sample itself still needs replacing by Peter: two of its six stories are Formula 1, which nobody can pick. Run 13 stops after this so Peter can look at the page. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
+## EAR-B54: Never show a private headline for a segment with no item
+
+Board: https://app.notion.com/p/442074d920fe8112ae69e581580da0ba Â· Estimate S Â· Seq 101.5 (added 2026-12-25)
+
+**Done when:** Every query that falls back to the story's canonical item when `segments.item_id` is null applies the `VISIBLE_RAW_ITEM` check; when the check fails, the listener sees "Story N" (its number in the episode) and no source title or link; tests cover another listener's newsletter and a `primary_only` source, in the chapter title and in every place that shows the source title or link; listener 1's existing episodes look the same as today.
+
+**Notes and traps:** Phase J, run 14, first. Found in EAR-B42 by reading the code, not reproduced (EI-4). Migration 0020 says all existing null rows belong to listener 1, so this guards against a future or unexpected null, not a known leak; no backfill is needed. The fallback is `COALESCE(item_id, canonical_item_id)`: chapter titles (`publish._SEGMENTS`), the source title and link (`episodes._RATED_SEGMENTS`), and the queries in `web/app.py` and `profile._RATINGS`. `why.py` and `episodes._SECTION_TOPICS` already check. A failed check must not drop the segment, its chapter or its rating.
+
 ## EAR-B44: Sign-up in two steps
 
 Board: https://app.notion.com/p/440074d920fe8122995cd07c7a776f7b Â· Estimate M Â· Seq 102 (added 2026-12-24)
 
 **Done when:** Step 1 is topics and free text, as in `Topics.dc.html`, with the episode preview filling as topics are picked; step 2 is choosing a podcast app, with the private link's warning; the time zone is detected and can be changed; both steps work without JavaScript; the first-episode progress still shows; the iOS onboarding calls still work.
 
-**Notes and traps:** Phase J, run 14 (plan J1): not started, waits for Peter to see run 13's home page. OPML import moves to Your mix. Keep the server functions that the API shares. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase J, run 14 (plan J1): ready, Peter said go on 2026-12-25. OPML import moves to Your mix. Keep the server functions that the API shares. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B45: Rebuild Today
 
@@ -434,7 +442,7 @@ Board: https://app.notion.com/p/440074d920fe81ffa3a6c62e48843e77 Â· Estimate M Â
 
 **Done when:** `/account` matches `Today.dc.html`: one large player, a scrubber divided by story, one More like this / Less like this pair for the story playing, and sources inside the open story; ratings use the existing route and values; an episode with no sections, no reasons, or none published yet each reads well; dates are written as days, never ISO.
 
-**Notes and traps:** Phase J, run 14 (plan J2): not started, waits for Peter. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase J, run 14 (plan J2): ready, Peter said go on 2026-12-25. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B46: Build Your mix
 
@@ -442,7 +450,7 @@ Board: https://app.notion.com/p/440074d920fe810ab4cccfa7254486c4 Â· Estimate M Â
 
 **Done when:** `/account/mix` holds topics, the listener's own words with switches, OPML import and the time zone; `/account/topics` and `/account/rules` redirect to it; every form keeps its credential and origin checks.
 
-**Notes and traps:** Phase J, run 14 (plan J3): not started, waits for Peter. The design draws this screen only for iPhone (`AppMix`). Adapt it to the web. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase J, run 14 (plan J3): ready, Peter said go on 2026-12-25. The design draws this screen only for iPhone (`AppMix`). Adapt it to the web. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B47: Move the remaining pages to the new look
 
@@ -450,7 +458,7 @@ Board: https://app.notion.com/p/440074d920fe817aa633fdc4f68d6142 Â· Estimate M Â
 
 **Done when:** Waitlist, sign-in and its notices, how it works, privacy, terms, feedback, `/listen`, podcast app, and delete account all use the new system, with their meaning unchanged; admin pages stay readable; axe-core reports nothing on any page in light or dark.
 
-**Notes and traps:** Phase J, run 14 (plan J4): not started, waits for Peter. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase J, run 14 (plan J4): ready, Peter said go on 2026-12-25. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2. Also (Peter, 2026-12-25): stop the last word of the home page intro wrapping onto its own line at 1280.
 
 ## EAR-B48: Plan shared stories (document only)
 
@@ -458,7 +466,7 @@ Board: https://app.notion.com/p/440074d920fe81b5a0b0c91971abc2cd Â· Estimate S Â
 
 **Done when:** `docs/specs/shared-segments.md` and a decision record, marked proposed, cover: shared story text and audio and their keys; the personal open, sign-off and order; what happens to style notes, comparing selection only, two or three set versions, and full personal writing for the primary; isolation of forwarded newsletters and `primary_only` sources (EI-4); grounding, the judge, caps and deletion; cost and run time at 10, 50, 100 and 500 listeners with every estimate labelled; a rollout behind a setting that is off by default; and the questions only Peter can answer. No code and no paid calls. `docs/DESIGN.md` is not edited.
 
-**Notes and traps:** Phase J, run 14 (plan J5): not started, waits for Peter. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase J, run 14 (plan J5): ready, Peter said go on 2026-12-25. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B49: iPhone: theme, three tabs and a player that keeps playing
 

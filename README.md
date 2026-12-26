@@ -1212,7 +1212,9 @@ uv run pytest tests/test_web.py
     Lighthouse is not in the repo: tests hold page weight (under 40 KB), `preload="none"`, no
     external request and labelled controls; the mobile score is checked on production after merge.
   `uv run pytest tests/test_public_site.py tests/test_web.py -k "public or demo or home or how_it_works"`
-  - **Installing the sample.** Listen to the episode first, because what is
+  - **Installing the sample.** Use an episode made for a non-primary listener,
+    never the primary's: the primary's can include `primary_only` sources, which
+    nobody else may hear. Listen to the episode first, because what is
     spoken cannot be removed, though a whole segment can be. Then run:
 
     ```sh

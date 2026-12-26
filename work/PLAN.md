@@ -207,9 +207,10 @@ into `loop/public` before the run (c137afe). The draft-PR number stays #3.
 - **The summary** says where to cut the merge. EAR-B38 to EAR-B40 change the morning run, so suggest
   merging them as a piece of their own, after 07:00 ET, and list what the next morning's log should show.
 
-**Fourteenth run (planned 2026-12-24; waits for Peter).** Phase J only: EAR-B44 to EAR-B48, then stop.
-Do not start it until Peter has seen run 13's home page and said to go; Peter's go turns the
-phase's statuses to `todo`.
+**Fourteenth run (planned 2026-12-24; ready to start, Peter 2026-12-25).** Phase J only: EAR-B54, then
+EAR-B44 to EAR-B48, then stop. Peter has seen run 13's home page and said to go.
+- **The second merge piece ends at 380f49c** (run 13's summary). Every commit after it, starting with
+  the one that records these answers, stays out of that piece and belongs to the next one.
 - The approvals and rules in the thirteenth run's paragraph apply unchanged.
 - EAR-B48 is a document only: no code, no paid calls, and `docs/DESIGN.md` is not edited.
 - The summary says where to cut the merge.
@@ -357,15 +358,16 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 
 ## Phase J: fourteenth run, the rest of the web and the plan for shared stories
 
-not started: waits for Peter.
+Ready to start (Peter, 2026-12-25).
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B44 | Sign-up in two steps |  | not started: waits for Peter |
-| EAR-B45 | Rebuild Today | EAR-B44 | not started: waits for Peter |
-| EAR-B46 | Build Your mix | EAR-B45 | not started: waits for Peter |
-| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | not started: waits for Peter |
-| EAR-B48 | Plan shared stories (document only) |  | not started: waits for Peter |
+| EAR-B54 | Never show a private headline for a segment with no item |  | todo |
+| EAR-B44 | Sign-up in two steps |  | todo |
+| EAR-B45 | Rebuild Today | EAR-B44 | todo |
+| EAR-B46 | Build Your mix | EAR-B45 | todo |
+| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | todo |
+| EAR-B48 | Plan shared stories (document only) |  | todo |
 
 ## Phase K: fifteenth run, the iPhone app
 

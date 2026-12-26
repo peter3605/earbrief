@@ -75,6 +75,7 @@ Notes: the design draws this screen only for iPhone (`AppMix`). Adapt it to the 
 
 **J4. The remaining pages** (M, after J3)
 Done when: waitlist, sign-in and its notices, how it works, privacy, terms, feedback, `/listen`, podcast app, and delete account all use the new system, with their meaning unchanged; admin pages stay readable; axe-core reports nothing on any page in light or dark.
+Notes: stop the last word of the home page intro wrapping onto its own line at 1280 (Peter, 2026-12-25).
 
 **J5. Plan shared stories (document only)** (S)
 Done when: `docs/specs/shared-segments.md` and a decision record, marked proposed, cover: shared story text and audio and their keys; the personal open, sign-off and order; what happens to style notes, comparing selection only, two or three set versions, and full personal writing for the primary; isolation of forwarded newsletters and `primary_only` sources (EI-4); grounding, the judge, caps and deletion; cost and run time at 10, 50, 100 and 500 listeners with every estimate labelled; a rollout behind a setting that is off by default; and the questions only Peter can answer. No code and no paid calls. `docs/DESIGN.md` is not edited.
