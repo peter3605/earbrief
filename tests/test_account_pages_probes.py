@@ -237,7 +237,7 @@ async def test_session_pages_and_redirects_carry_no_t_with_signed_media(
 ) -> None:
     eid, seg = await rated_episode(env, conn, new_source, env.me)
     for path in ("/account", f"/listen/{eid}", f"/feedback?e={eid}", "/account/rules",
-                 "/account/topics", "/account/feed"):  # fmt: skip
+                 "/account/topics", "/account/feed", "/account/settings"):  # fmt: skip
         r = env.client.get(path)
         assert r.status_code == 200, path
         assert not carries_t(r.text), path
@@ -259,7 +259,7 @@ def test_the_account_page_escapes_a_hostile_email(conn, tmp_path, mail, clock) -
         text("UPDATE users SET email = :m WHERE id = :u"),
         {"m": '"><script>x()</script>@example.test', "u": e.me_user},
     )
-    html = e.client.get("/account").text
+    html = e.client.get("/account/settings").text
     assert "<script>x()" not in html and "&lt;script&gt;" in html
 
 

@@ -102,7 +102,13 @@ def episode_for(env: Env, listener: int, day: str = "2026-11-06", **kw) -> int:
 
 # ── Access ─────────────────────────────────────────────────────────────────
 
-GETS = ["/account", "/account/topics", "/account/rules", "/account/feed"]
+GETS = [
+    "/account",
+    "/account/topics",
+    "/account/rules",
+    "/account/feed",
+    "/account/settings",
+]
 POSTS = [
     ("/account/topics", {"topics": ["world"]}),
     ("/account/rules", {"text": "less sport"}),
@@ -150,9 +156,18 @@ def test_a_user_with_no_listener_is_404(conn, tmp_path, mail, clock, method, pat
 
 def test_the_header_nav_lists_the_account_pages(env: Env) -> None:
     html = env.client.get("/account").text
-    for href in ("/account", "/account/topics", "/account/rules", "/account/feed"):
-        assert f'href="{href}"' in html
-    assert "Sign out" in html or "sign out" in html.lower()
+    nav = html.split("<nav", 1)[1].split("</nav>", 1)[0]
+    assert re.findall(r'href="([^"]+)"', nav) == [
+        "/account",
+        "/account/topics",
+        "/account/settings",
+    ]
+    assert "Sign out" not in html
+    assert 'href="/account/rules"' in env.client.get("/account/topics").text
+    assert 'href="/account/topics"' in env.client.get("/account/rules").text
+    settings = env.client.get("/account/settings").text
+    assert 'href="/account/feed"' in settings
+    assert 'action="/signout"' in settings and "Sign out" in settings
 
 
 # ── Today's episode ────────────────────────────────────────────────────────

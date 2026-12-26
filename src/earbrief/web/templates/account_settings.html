@@ -1,0 +1,16 @@
+{#- /account/settings (EAR-B45): who is signed in, the podcast app link, sign out and deletion. -#}
+{% extends "base.html" %}
+{% from "_account_nav.html" import account_nav %}
+{% block title %}Account{% endblock %}
+{% block nav %}{{ account_nav("account") }}{% endblock %}
+{% block content %}
+  <h1>Account</h1>
+  <div class="settings">
+  <p class="muted">Signed in as {{ email }}</p>
+  <p><a class="button" href="/account/feed">Your podcast app</a></p>
+  <form method="post" action="/signout">
+    <button type="submit">Sign out</button>
+  </form>
+  {% if can_delete %}<p><a class="button button--quiet" href="/account/delete">Delete account</a></p>{% endif %}
+  </div>
+{% endblock %}

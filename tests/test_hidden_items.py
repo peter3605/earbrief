@@ -155,7 +155,7 @@ def test_a_hidden_item_is_story_n_everywhere_and_nothing_of_it_is_shown(
 
     assert chapter_titles(hidden, chapters_path(hidden)) == EXPECTED
     for name in ("listen", "account"):
-        assert "<span>Story 2</span>" in pages[name]
+        assert '<span class="queue__title">Story 2</span>' in pages[name]
     api = hidden.site.client.get(f"{API}/episodes/{hidden.episode}", headers=hidden.bearer).json()
     assert [s["title"] for s in api["segments"]] == EXPECTED
     assert api["segments"][2]["source"] is None
@@ -220,7 +220,7 @@ def test_the_primary_listener_sees_their_own_items_as_before(
         for (start, end), title in zip(bounds, titles, strict=True)
     ]
     for name in ("listen", "account"):
-        assert f"<span>{SECRET_TITLE}</span>" in pages[name]
+        assert f'<span class="queue__title">{SECRET_TITLE}</span>' in pages[name]
     for n, (title, url) in enumerate(zip(TITLES, URLS, strict=True), start=1):
         assert f'{n}. {title} — &lt;a href="{url}"&gt;source&lt;/a&gt;' in pages["feed"]
         assert (

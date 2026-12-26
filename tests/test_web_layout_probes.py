@@ -22,10 +22,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
-from web_layout_support import contrast_pairs, token_blocks
+from web_layout_support import all_css, contrast_pairs, token_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
-CSS_PATH = ROOT / "src/earbrief/web/static/earbrief.css"
 XSS = "<script>alert(57)</script>"
 ESCAPED = "&lt;script&gt;alert(57)&lt;/script&gt;"
 
@@ -48,6 +47,10 @@ EXPECTED_STATUS = {
     "account_feed": 200,
     "account_feed_link": 200,
     "account_delete": 200,
+    "account_settings": 200,
+    "account_queued": 200,
+    "account_plain": 200,
+    "account_no_chapters": 200,
     "onboarding_topics_empty": 200,
     "onboarding_topics": 200,
     "onboarding_topics_error": 400,
@@ -126,9 +129,9 @@ def test_each_page_is_rendered_with_its_intended_status_and_content(renderer, tm
     pages, statuses = render(renderer, tmp_path, capsys)
     assert statuses == EXPECTED_STATUS
     # The session and token pages are the real pages, not the 404 notice.
-    assert "demo.listener@example.test" in pages["account"]
+    assert "demo.listener@example.test" in pages["account_settings"]
     assert pages["account"] != pages["signin_notice"]
-    for name in ("feedback", "player"):
+    for name in ("account", "feedback", "player"):
         assert renderer.STORIES[0][0] in pages[name], name
     assert "waiting.two@example.test" in pages["admin"]
     assert "Model detail" in pages["setup"]
@@ -205,7 +208,7 @@ def test_render_script_leaves_the_database_unchanged(renderer, tmp_path, capsys,
 
 
 def test_no_scoped_block_overrides_a_contrast_checked_token():
-    css = re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", all_css(), flags=re.S)
     checked = {
         name
         for tokens in token_blocks()
@@ -222,7 +225,7 @@ def test_no_scoped_block_overrides_a_contrast_checked_token():
 
 def css_rules() -> dict[str, str]:
     """Declarations by exact selector, comments stripped (later blocks append)."""
-    css = re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", all_css(), flags=re.S)
     rules: dict[str, str] = {}
     for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
         key = selector.strip()
@@ -253,7 +256,7 @@ def test_tables_scroll_instead_of_breaking_words():
 def winning(prop: str, tag: str, classes: set[str]) -> str:
     """The value the cascade gives ``prop`` on an element, from plain (no combinator, no state)
     selectors outside media queries: highest specificity first, then the later rule."""
-    css = re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    css = re.sub(r"/\*.*?\*/", "", all_css(), flags=re.S)
     css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
     best: tuple[tuple[int, int], int, str] | None = None
     for order, (selectors, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", css)):

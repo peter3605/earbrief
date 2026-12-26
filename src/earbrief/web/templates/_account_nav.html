@@ -1,12 +1,9 @@
-{#- The signed-in header nav (EAR-60): the account pages and sign out. Only started listeners'
-    account pages show it. ``current`` marks the page you are on. -#}
+{#- The signed-in header nav (EAR-60, EAR-B45). Only started listeners' account pages show it.
+    ``current`` marks the section you are in. Sign out is on the Account page. -#}
 {% macro account_nav(current) %}
 <nav aria-label="Account">
-  {% for key, href, label in [("episode", "/account", "Episode"), ("topics", "/account/topics", "Topics"), ("rules", "/account/rules", "Rules"), ("feed", "/account/feed", "Feed link")] %}
+  {% for key, href, label in [("today", "/account", "Today"), ("topics", "/account/topics", "Your mix"), ("account", "/account/settings", "Account")] %}
     <a href="{{ href }}"{% if key == current %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
-  <form class="inline" method="post" action="/signout">
-    <button type="submit" class="button--quiet">Sign out</button>
-  </form>
 </nav>
 {% endmacro %}

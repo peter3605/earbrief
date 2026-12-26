@@ -53,19 +53,10 @@ listener's rows.
 ## Pages
 
 All extend `base.html`, pass the EAR-57 structure test, and use the layout's classes (no inline CSS).
-When the user is signed in and started, the header nav shows: **Episode** (`/account`), **Topics**,
-**Rules**, **Feed link**, and the sign-out button.
+The header nav and `GET /account/settings` are in `docs/specs/today-page.md`.
 
 ### `GET /account`: today's episode
-- Heading "Your episode".
-- With a published episode: its date (as the feed shows it) and title, and **the `/listen` player
-  with thumbs for that episode**, rendered from the same template partial and context as
-  `GET /listen/{id}` (factor the player body into an include; `player.html` keeps working). The
-  partial's forms and the rating script post to the session routes (no `t` in any URL on this page).
-- With none: a `role="status"` notice with the first-episode state message from
-  `jobs` (`docs/specs/first-episode-jobs.md`, the states table), so a new listener sees "queued",
-  "being made now" or "arrives tomorrow morning".
-- Below: "Signed in as {email}" and sign out, as today.
+Replaced by `docs/specs/today-page.md` (EAR-B45).
 
 ### `GET /account/topics`, `POST /account/topics`
 - The same fieldsets as onboarding step 1 (main topics; region topics opt-in, never pre-checked

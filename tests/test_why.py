@@ -502,7 +502,7 @@ async def test_the_players_sources_line_follows_the_spec_wording(
 
     page = client.get(f"/listen/{episode}", params={"t": TOKEN}).text
 
-    assert page.count("<summary>Sources and why</summary>") == 2
+    assert page.count('<summary class="queue__row">') == 2
     if line is None:
         assert "Backed by" not in page and "<p></p>" not in page
     else:
@@ -516,7 +516,7 @@ async def test_the_player_shows_each_stories_outlets_and_reasons(
 ) -> None:
     page = client.get(f"/listen/{episode}", params={"t": TOKEN}).text
 
-    assert page.count("<summary>Sources and why</summary>") == 2
+    assert page.count('<summary class="queue__row">') == 2
     for name, url in outlets_of(conn, episode):
         assert f'<a href="{url}" rel="noopener noreferrer">{name}</a>' in page
     for found in segment_why(conn, listener_id=listeners.PRIMARY, episode_id=episode).values():
@@ -540,7 +540,7 @@ async def test_an_episode_without_terms_says_the_reasons_were_not_recorded(
         + page.count("The reasons weren't recorded for this episode.")
         == 2
     )
-    assert page.count("<summary>Sources and why</summary>") == 2
+    assert page.count('<summary class="queue__row">') == 2
 
 
 @pytest.mark.anyio
@@ -609,7 +609,7 @@ async def test_account_shows_the_same_block(
 
     html = env.client.get("/account").text
 
-    assert html.count("<summary>Sources and why</summary>") == 2
+    assert html.count('<summary class="queue__row">') == 2
     for name, url in outlets_of(conn, eid):
         assert f'<a href="{url}" rel="noopener noreferrer">{name}</a>' in html
     assert any(s in html for s in TERM_SENTENCES.values() if "{n}" not in s)

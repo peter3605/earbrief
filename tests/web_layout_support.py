@@ -9,6 +9,17 @@ from pathlib import Path
 
 CSS_PATH = Path(__file__).resolve().parent.parent / "src/earbrief/web/static/earbrief.css"
 
+
+def stylesheets() -> list[Path]:
+    """``earbrief.css`` first, then the area files linked after it (decision 0033)."""
+    return [CSS_PATH, *sorted(set(CSS_PATH.parent.rglob("*.css")) - {CSS_PATH})]
+
+
+def all_css() -> str:
+    """Every stylesheet's text, for the tests that hold a rule wherever it is written."""
+    return "\n".join(sheet.read_text(encoding="utf-8") for sheet in stylesheets())
+
+
 #: ``--on-X`` is read on ``X``.
 ON_PAIRS = ("accent", "primary", "danger", "signal", "hero", "band", "closing")
 

@@ -10,7 +10,8 @@ build on this file, and the conventions' rule "every page extends the base templ
 | Path | What it is |
 |---|---|
 | `src/earbrief/web/templates/base.html` | The one page shell. Every page template extends it, directly or through a thin layout. |
-| `src/earbrief/web/static/earbrief.css` | The one stylesheet, served at `/static/earbrief.css` by the existing `/static` mount. No other CSS file, no `<style>` element in any template. |
+| `src/earbrief/web/static/earbrief.css` | The shared stylesheet, linked by every page and served by the existing `/static` mount: font, tokens, base, layout and shared components. No `<style>` element in any template. |
+| `src/earbrief/web/static/{home,player,onboarding,metrics}.css` | One per large area, linked after it only by that area's pages (decision 0033). No tokens, `@import` or `url(`. The stylesheets a page links total under 32 KB. |
 | `src/earbrief/web/static/fonts/` | Schibsted Grotesk as variable woff2 (`latin` and `latin-ext`), and its licence, `OFL.txt`. |
 | `scripts/render-pages.py` | Renders every page to static HTML for screenshots and the accessibility check (below). Not part of the suite. |
 
@@ -20,7 +21,8 @@ include, used only by `base.html`, and loses its `style=` attribute.
 ## `base.html`
 
 - `<!doctype html>`, `<html lang="en">`, `<meta charset>`, the viewport meta, and
-  `<link rel="stylesheet" href="/static/earbrief.css">`. Every page gets
+  `<link rel="stylesheet" href="/static/earbrief.css">`, then `{% block styles %}`, empty by default, for
+  an area's own stylesheet. Every page gets
   `<meta name="referrer" content="no-referrer">`, because private URLs carry tokens.
 - `{% block robots %}`: defaults to `<meta name="robots" content="noindex, nofollow">`. Only the
   public index, `/privacy` and `/terms` override it to allow indexing. Index and privacy have no
@@ -149,6 +151,9 @@ For each page it checks:
 - every `button` and every `a` has text or an `aria-label`;
 - every `img` has `alt`.
 
+Every page's linked stylesheets exist, start with `earbrief.css`, total under 32 KB, and define every
+styled class the page uses.
+
 A second test parses `earbrief.css`, reads the light and dark tokens, and checks every pair in
 "Contrast" above against its WCAG ratio. Parsing uses the standard library only.
 
@@ -160,7 +165,7 @@ A second test parses `earbrief.css`, reads the light and dark tokens, and checks
   published episode, a few segments with sources, one rating, one rule, and one waitlisted and one
   invited user. Every email and name is fake.
 - Requests every page above with valid credentials and writes each to `<out-dir>/<page>.html`.
-- Copies `earbrief.css` and `fonts/` to `<out-dir>/static/`.
+- Copies every stylesheet and `fonts/` to `<out-dir>/static/`.
 - Writes `<out-dir>/components.html`: every component above in every state, inside the base shell. It
   is never a route.
 

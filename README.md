@@ -986,12 +986,17 @@ uv run pytest tests/test_web.py
   grace period links with itself. The feed is built per request, so past
   episodes get the links too.
   `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
-- **Pages and the stylesheet.** Every page extends `templates/base.html` (the
+- **Pages and the stylesheets.** Every page extends `templates/base.html` (the
   header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
-  the viewport meta and `no-referrer`) and links the one stylesheet,
+  the viewport meta and `no-referrer`) and links the shared stylesheet,
   `/static/earbrief.css` (tokens for light and dark, buttons, forms, switches, section
   colours, notices, tables in `.table-wrap`, each focusable with a region role and label;
-  `docs/specs/web-layout.md`). There is one self-hosted font, Schibsted Grotesk, in
+  `docs/specs/web-layout.md`). A large area has its own file, linked after it from the
+  `styles` block by its own pages only: `home.css` (`/`), `player.css` (`/account`,
+  `/listen`), `onboarding.css` (the two sign-up steps) and `metrics.css` (`/admin/metrics`).
+  An area file has no `:root`, `@import` or `url()`, and no colour outside the metrics chart
+  tokens; a rule that two areas need goes in `earbrief.css`. The sheets one page links total
+  under 32 KB (decision 0033). There is one self-hosted font, Schibsted Grotesk, in
   `/static/fonts/` with its licence: nothing is requested from another site, because a font
   request from a private page would tell a third party it was opened. The system font stands
   in until it loads. Pages are `noindex` unless they override the `robots`
@@ -1001,7 +1006,7 @@ uv run pytest tests/test_web.py
   escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
   `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
   data (rolled back, loop database only; `index_off.html` is `/` with sign-in off) plus the
-  stylesheet, fonts and sample files in `static/`, and
+  stylesheets, fonts and sample files in `static/`, and
   `components.html`, a sheet of every shared part in every state that no route serves, for
   screenshots and axe.
   `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
@@ -1121,23 +1126,29 @@ uv run pytest tests/test_web.py
 
   `uv run pytest tests/test_preferences.py`
 - **`GET /listen/<episode id>?t=<token>`** is the web player for one published
-  episode. It plays `/audio/<id>.mp3` and lists the episode's chapters, the
-  same ones the feed's `podcast:chapters` has, each one seeking the player.
-  Each story chapter has a thumbs up and a thumbs down. A tap posts to
+  episode, and the same player `/account` shows (spec `docs/specs/today-page.md`).
+  It plays `/audio/<id>.mp3`. The heading names the day ("Thursday's episode" for
+  the last seven days in the listener's zone, else "Episode for December 3").
+  "In this episode" lists the stories (not the open or the sign-off), each a
+  `<details>` row with its length; pressing one plays it and opens it. With script
+  there is a large Play button, a scrubber with one part per story, "Next story",
+  a speed button (1, 1.25, 1.5, 2) and one "More like this" / "Less like this"
+  pair for the story playing. A press posts with `fetch` to
   `POST /listen/<id>/rate`, which writes `segment_ratings` through the same
-  function as `POST /feedback/rate`. A small script sends it with `fetch` so
-  playback is not interrupted; without script the form posts and redirects
-  back to the player. Like the feedback page, it is guarded by the feed token
-  and opens only that listener's episodes, and the two pages link to each
-  other. Audio played here is logged like any other `/audio` request; the
+  function as `POST /feedback/rate`, without stopping playback. Without script the
+  browser's own audio controls show and each row has its own rating buttons, which
+  post and redirect back to the player. Like the feedback page, it is guarded by
+  the feed token and opens only that listener's episodes, and the two pages link to
+  each other. Audio played here is logged like any other `/audio` request; the
   player sends no play or skip events of its own.
-  Each story chapter also has a "Sources and why" `<details>` (no script), shared with
-  `/account`: the main reasons it was chosen in plain words, "Backed by N independent
-  sources" ("Backed by 1 source" for one, no line for none), and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
-  URL that is not http or https is plain text). Outlets are the story's items this
-  listener can see, so another listener's private newsletter never shows (EI-4); an
-  episode made before the reasons were recorded says so. No raw scores are shown, and
-  no URL or reason is logged. `uv run pytest tests/test_why.py tests/test_player.py`
+  An open row gives the main reasons the story was chosen in plain words, "Backed
+  by N independent sources" ("Backed by 1 source" for one, no line for none), and
+  the outlets that reported it, as links (`rel="noopener noreferrer"`; a URL that
+  is not http or https is plain text). Outlets are the story's items this listener
+  can see, so another listener's private newsletter never shows (EI-4); an episode
+  made before the reasons were recorded says so. No raw scores are shown, and no
+  URL or reason is logged.
+  `uv run pytest tests/test_today_page.py tests/test_why.py tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
   learns from thumbs and, for listeners who use the app, the app player's
   events (never from podcast-app downloads, which fetch the whole episode up
@@ -1327,8 +1338,10 @@ uv run pytest tests/test_web.py
 
   - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
     `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
-    started user, with a header nav. `/account` is "Your episode": the latest published episode's
-    player with thumbs, or the first-episode state message. `/account/topics` changes the saved
+    started user, with a header nav (Today, Your mix, Account). `/account` is "Today": the latest
+    published episode in the player (see `/listen`) with a link to add it to a podcast app, or
+    the first-episode state. `/account/settings` says who is signed in and links to the podcast
+    app page, sign out and account deletion. `/account/topics` changes the saved
     topics (beta ones left out, none gives 400). `/account/rules` lists the rules, lets you add
     some in your own words (a model call, 5 an hour, then 429; empty text makes no call) and
     turn each on or off. `/account/feed` explains that the private feed link cannot be shown
@@ -1341,7 +1354,7 @@ uv run pytest tests/test_web.py
     `docs/decisions/0032-null-origin-on-our-own-forms.md`).
     `uv run pytest tests/test_same_origin.py`
   - **Account deletion** (EAR-60b; spec `docs/specs/account-deletion.md`, decision
-    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete` asks
+    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete`, linked from `/account/settings`, asks
     the user to type "delete", then removes in one transaction every row keyed by their listener
     or user (episodes, segments, ratings, listen events, rules, topics, profile, feed tokens,
     sign-ins, sessions, jobs). The `users` row stays as `deleted` with a placeholder email, so the

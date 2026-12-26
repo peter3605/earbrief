@@ -100,8 +100,8 @@ def chapters_shown(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, list[Any]
     seen: list[tuple[int, list[Any]]] = []
     real = web_app.player_context
 
-    def spy(conn: Any, episode: Any, token: Any, config: Any, listener_id: int) -> dict:
-        context = real(conn, episode, token, config, listener_id)
+    def spy(conn: Any, episode: Any, token: Any, config: Any, listener_id: int, **kw: Any) -> dict:
+        context = real(conn, episode, token, config, listener_id, **kw)
         seen.append((listener_id, [c["section"] for c in context["chapters"]]))
         return context
 
@@ -138,7 +138,7 @@ async def test_the_owners_page_renders_with_a_broken_sections_file(
     page = client.get(f"/listen/{episode}", params={"t": TOKEN})
 
     assert page.status_code == 200
-    assert page.text.count("<summary>Sources and why</summary>") == 2
+    assert page.text.count('<summary class="queue__row">') == 2
     assert chapters_shown == [(listeners.PRIMARY, [None] * 4)]
 
 

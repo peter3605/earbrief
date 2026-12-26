@@ -180,11 +180,15 @@ def test_the_open_graph_image_is_a_1200_by_630_png_under_200_kb() -> None:
 
 
 def test_the_stylesheet_and_fonts_stay_small_and_on_this_site() -> None:
-    css = (STATIC / "earbrief.css").read_text(encoding="utf-8")
-    assert len(css.encode()) < 32 * 1024
-    assert "@import" not in css
-    urls = re.findall(r"url\(\s*[\"']?([^\"')]*)", css)
+    sheets = {path.name: path.read_text(encoding="utf-8") for path in STATIC.rglob("*.css")}
+    assert "earbrief.css" in sheets
+    for name, css in sheets.items():
+        assert len(css.encode()) < 32 * 1024, name
+        assert "@import" not in css, name
+    urls = re.findall(r"url\(\s*[\"']?([^\"')]*)", sheets["earbrief.css"])
     assert urls and all(url.startswith("/static/") for url in urls), urls
+    for name, css in sheets.items():
+        assert name == "earbrief.css" or "url(" not in css, name
     fonts = sorted((STATIC / "fonts").glob("*.woff2"))
     assert 1 <= len(fonts) <= 2
     for font in fonts:
@@ -204,7 +208,11 @@ def test_the_page_budget_for_speed_and_accessibility(on: TestClient, route: str)
     # No third-party request of any kind: every src and href is on this site.
     for url in re.findall(r'\b(?:src|href|action)="([^"]*)"', page):
         assert not re.match(r"(?:[a-z]+:)?//", url) or url.startswith("data:"), url
-    assert "@import" not in page and page.count('rel="stylesheet"') == 1
+    assert "@import" not in page
+    # The shared stylesheet, and on the home page its own file (decision 0033).
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"]*)">', page)
+    assert sheets == ["/static/earbrief.css"] + (["/static/home.css"] if route == "/" else [])
+    assert page.count('rel="stylesheet"') == len(sheets)
     assert not re.search(r"<script[^>]+src=", page)
     assert "<style" not in page and ' style="' not in page
 

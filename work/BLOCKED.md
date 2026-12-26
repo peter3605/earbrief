@@ -5,6 +5,13 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Signed-in forms are refused on the live site (2026-12-26, from EAR-B45a)
+On `main` today, saving topics, rules, the private link, account deletion and signed-in feedback all
+answer 403 in a real browser. Our pages ask browsers not to send a referrer, so they post our own forms
+with `Origin: null`, and the check from decision 0012 refused that. No test sent that header. Fixed in
+b784cbe, which stands alone: you can bring it to `main` before the rest if you want. Browsers without
+`Sec-Fetch-Site` (Safari before 16.4) are still refused. Nothing to decide unless you want it early.
+
 ### Could an old MP3 still carry a private headline? (2026-12-25, from EAR-B54)
 EAR-B54 fixed every page, the API, show notes and new episodes. Chapter titles are also written into
 each MP3 when it is published, and files already published are not rewritten. A guest's old episode

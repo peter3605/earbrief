@@ -12,7 +12,8 @@
 - ``GET /privacy`` and ``GET /terms`` — the draft legal pages (EAR-62), public,
   rendered from templates and ``LEGAL_CONTACT_EMAIL`` only (EI-5).
 - ``GET/POST /signin``, ``GET/POST /signin/confirm``, ``POST /signout`` and
-  ``GET /account`` — accounts (EAR-54, ``docs/specs/accounts.md``). Sign-in is on
+  ``GET /account`` and ``GET /account/settings`` — accounts (EAR-54,
+  ``docs/specs/accounts.md``). Sign-in is on
   only when the mail settings, ``LISTEN_SALT`` and ``PUBLIC_BASE_URL`` are all
   set; off, ``/signin`` says so and the rest are 404. The logic is in
   :mod:`earbrief.accounts`; the session cookie is read by one dependency,
@@ -933,25 +934,41 @@ def _timestamp(ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
+def day_heading(episode_date: dt.date, today: dt.date) -> str:
+    """The player's heading: the weekday for the last seven days, else the date.
+
+    ``today`` is the date now in the listener's zone (``docs/specs/today-page.md``).
+    """
+    if 0 <= (today - episode_date).days <= 6:
+        return f"{episode_date:%A}\u2019s episode"
+    year = "" if episode_date.year == today.year else f", {episode_date.year}"
+    return f"Episode for {episode_date:%B} {episode_date.day}{year}"
+
+
 def player_context(
     conn: Connection,
     episode: dict,
     token: str | None,
     config: WebConfig | None = None,
     listener_id: int = PRIMARY,
+    *,
+    now: dt.datetime | None = None,
 ) -> dict:
     """What the player shows: the episode's chapters, each story's with its thumb and section.
 
     Chapters come from :func:`~earbrief.publish.chapters`, as the feed's do, so
-    the player seeks to the same spans an app shows.
+    the player seeks to the same spans an app shows. ``listed`` chapters (all but the open and
+    the sign-off, told apart by segment kind) make the running order and the scrubber.
     """
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
     ratings = episodes.ratings(conn, episode["id"])
     whys = segment_why(conn, listener_id=listener_id, episode_id=episode["id"])
     tags = episodes.story_sections(conn, listener_id=listener_id, episode_ids=[episode["id"]])
+    zone = listener_zones.listener_time_zone(conn, listener_id)
+    today = (now or dt.datetime.now(dt.UTC)).astimezone(zone).date()
     return {
         "episode": episode,
-        "title": episode_title(episode["episode_date"]),
+        "heading": day_heading(episode["episode_date"], today),
         "audio_src": (
             signed_media_path(config, "audio", listener_id, episode["id"])
             if config is not None and config.media_signing_key
@@ -964,7 +981,8 @@ def player_context(
             {
                 "start_s": c.start_ms / 1000,
                 "end_s": c.end_ms / 1000,
-                "timestamp": _timestamp(c.start_ms),
+                "length": _timestamp(c.end_ms - c.start_ms),
+                "listed": s.kind not in ("open", "signoff"),
                 "title": c.title,
                 "segment_id": s.id if s.kind == "story" else None,
                 "rating": ratings.get(s.id),
@@ -1275,7 +1293,7 @@ def create_app(
         return response
 
     @app.get("/account", include_in_schema=False, dependencies=signin_guard)
-    def account_home(request: Request, conn: Tx, user: CurrentUser) -> Response:
+    def account_home(request: Request, conn: Tx, now: Now, user: CurrentUser) -> Response:
         if user is None:
             return notice(request, "Not found", "Not found.", 404)
         if user.listener_id is None:
@@ -1285,18 +1303,29 @@ def create_app(
         if isinstance(listener, Response):
             return listener
         summary = account.latest_episode(conn, listener)
-        context: dict[str, object] = {
-            "email": user.email,
-            "episode": None,
-            "can_delete": not (user.is_admin or listener == PRIMARY),
-        }
+        context: dict[str, object] = {"episode": None, "podcast_app": True}
         if summary is None:
             state = jobs.first_episode_state(conn, listener)
             context["first_message"] = jobs.MESSAGES[state]
+            context["check_again"] = state in jobs.LIVE_STATES
         else:
             episode = _published_episode(conn, summary.id, listener)
-            context.update(player_context(conn, episode, None, config, listener))
+            context.update(player_context(conn, episode, None, config, listener, now=now))
         return account_page(request, user, "account_episode.html", **context)
+
+    @app.get("/account/settings", include_in_schema=False, dependencies=signin_guard)
+    def account_settings(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return account_page(
+            request,
+            user,
+            "account_settings.html",
+            email=user.email,
+            can_delete=not (user.is_admin or listener == PRIMARY),
+        )
 
     # ── Waitlist (EAR-55) ──────────────────────────────────────────────────
 
@@ -2081,7 +2110,12 @@ def create_app(
     # Behind the feedback guard: the feed's token or the session, and only its own episodes.
     @app.get("/listen/{name}", include_in_schema=False, dependencies=feedback_guard)
     def listen(
-        request: Request, conn: Conn, listener: Listener, name: str, t: str | None = None
+        request: Request,
+        conn: Conn,
+        listener: Listener,
+        now: Now,
+        name: str,
+        t: str | None = None,
     ) -> HTMLResponse:
         episode = _published_episode(conn, _episode_id(name), listener)
         return renewed(
@@ -2089,7 +2123,7 @@ def create_app(
             TEMPLATES.TemplateResponse(
                 request,
                 "player.html",
-                player_context(conn, episode, t, config, listener),
+                player_context(conn, episode, t, config, listener, now=now),
                 headers=PRIVATE_HEADERS,
             ),
         )

@@ -16,9 +16,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from web_layout_support import (
+    all_css,
     contrast_pairs,
     hex_rgb,
     ratio,
+    stylesheets,
     token_blocks,
     unreadable,
 )
@@ -156,6 +158,10 @@ def test_every_page_renders(pages):
         "account_feed",
         "account_feed_link",
         "account_delete",
+        "account_settings",
+        "account_queued",
+        "account_plain",
+        "account_no_chapters",
         "feedback",
         "player",
         "admin",
@@ -172,40 +178,45 @@ def test_every_page_renders(pages):
     assert expected <= set(pages)
 
 
-@pytest.mark.parametrize(
-    "name",
-    sorted(
-        INDEXABLE
-        | {
-            "signin",
-            "account",
-            "account_topics",
-            "account_rules",
-            "account_feed",
-            "account_feed_link",
-            "account_delete",
-            "feedback",
-            "player",
-            "admin",
-            "metrics",
-            "admin_listeners",
-            "setup",
-            "waitlist",
-            "waitlist_done",
-            "signin_sent",
-            "signin_confirm",
-            "signin_notice",
-            "waitlist_error",
-            "onboarding_topics_empty",
-            "onboarding_topics",
-            "onboarding_topics_error",
-            "onboarding_subscribe",
-            "onboarding_subscribe_again",
-            "onboarding_subscribe_off",
-            "components",
-        }
-    ),
+#: Every page the accessibility checks read.
+PAGE_NAMES = sorted(
+    INDEXABLE
+    | {
+        "signin",
+        "account",
+        "account_topics",
+        "account_rules",
+        "account_feed",
+        "account_feed_link",
+        "account_delete",
+        "account_settings",
+        "account_queued",
+        "account_plain",
+        "account_no_chapters",
+        "feedback",
+        "player",
+        "admin",
+        "metrics",
+        "admin_listeners",
+        "setup",
+        "waitlist",
+        "waitlist_done",
+        "signin_sent",
+        "signin_confirm",
+        "signin_notice",
+        "waitlist_error",
+        "onboarding_topics_empty",
+        "onboarding_topics",
+        "onboarding_topics_error",
+        "onboarding_subscribe",
+        "onboarding_subscribe_again",
+        "onboarding_subscribe_off",
+        "components",
+    }
 )
+
+
+@pytest.mark.parametrize("name", PAGE_NAMES)
 def test_page_structure(pages, name):
     html = pages[name]
     page = parse(html)
@@ -273,7 +284,7 @@ def test_an_unreadable_new_section_fails_the_contrast_check():
 
 
 def test_no_fixed_width_over_343px():
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     for match in re.finditer(r"(?<![-\w])(?:min-)?width:\s*(\d+(?:\.\d+)?)px", css):
         assert float(match.group(1)) <= 343, match.group(0)
 
@@ -286,7 +297,7 @@ DECORATIVE_CHART_TOKENS = {"grid"}
 
 def metrics_tokens() -> tuple[dict[str, str], dict[str, str]]:
     """The `.page--metrics` tokens as they apply in light and in dark (dark overrides light)."""
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     light_block = re.search(r"^\.page--metrics\s*\{([^}]*)\}", css, re.M).group(1)
     dark_block = re.search(
         r"@media \(prefers-color-scheme: dark\)\s*\{\s*\.page--metrics\s*\{([^}]*)\}", css
@@ -338,7 +349,7 @@ def test_admin_waitlist_table_has_no_empty_header(pages):
 
 def test_metrics_tokens_all_parse_and_dark_adds_none_unchecked():
     """No `.page--metrics` token escapes the 3:1 check by its format or by being dark-only."""
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     light_block = re.search(r"^\.page--metrics\s*\{([^}]*)\}", css, re.M).group(1)
     dark_block = re.search(
         r"@media \(prefers-color-scheme: dark\)\s*\{\s*\.page--metrics\s*\{([^}]*)\}", css
@@ -353,7 +364,7 @@ def test_metrics_tokens_all_parse_and_dark_adds_none_unchecked():
 
 def test_metrics_chart_mark_rules_use_checked_tokens():
     """Every fill or stroke on an `svg.chart` mark comes from a token the 3:1 test checks."""
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     light, _ = metrics_tokens()
     checked = set(light) - DECORATIVE_CHART_TOKENS
     # Decoration and text: the grid, the axis base line and the axis labels.
@@ -431,7 +442,7 @@ def test_serious_is_clearly_apart_from_critical():
 
 
 def test_chart_hover_draws_an_outline_and_changes_no_opacity():
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     root_light, root_dark = token_blocks()
     hover_strokes = []
     for selector, body in re.findall(r"^(svg\.chart[^{]*)\{([^}]*)\}", css, re.M):
@@ -474,7 +485,7 @@ def chart_hover_outline_targets(css: str) -> set[str]:
 
 def test_chart_hover_outline_covers_every_mark_shape(pages):
     """The outline reaches the publishing chart's status cells, not only the plain bars."""
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     targets = chart_hover_outline_targets(css)
     # Every status the publishing chart can draw, whether or not the seeded page shows it.
     assert targets >= PUBLISHING_STATUSES, PUBLISHING_STATUSES - targets
@@ -489,7 +500,7 @@ def test_chart_hover_outline_covers_every_mark_shape(pages):
 
 def test_chart_hover_keeps_the_fill():
     """The hover rule outlines the mark; it does not change its fill, filter or visibility."""
-    css = CSS_PATH.read_text(encoding="utf-8")
+    css = all_css()
     for selector, body in re.findall(r"^(svg\.chart[^{]*)\{([^}]*)\}", css, re.M):
         if ":hover" in selector or ":focus" in selector:
             for prop in ("fill", "opacity", "fill-opacity", "filter", "visibility"):
@@ -529,7 +540,7 @@ def test_every_token_has_the_specs_value_in_light_and_dark():
 
 
 def stylesheet() -> str:
-    return re.sub(r"/\*.*?\*/", "", CSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    return re.sub(r"/\*.*?\*/", "", all_css(), flags=re.S)
 
 
 def declarations() -> list[tuple[str, str, str]]:
@@ -720,21 +731,27 @@ def test_the_renderer_copies_the_fonts(tmp_path):
 # These read the stylesheet; the suite has no browser to measure the layout in.
 
 
-def narrow_rules() -> str:
-    """Everything inside the narrow-window media queries."""
-    blocks = re.findall(
-        r"@media \(max-width: 40rem\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", stylesheet()
+def test_a_chapter_row_gives_the_headline_the_width_and_opens_below_it(pages):
+    # A row holds only the headline and its length; the reasons and ratings are the disclosure's
+    # body, so nothing beside the headline squeezes it on a narrow window.
+    row = rule(".chapters .queue__row")
+    assert "display: flex" in row and "width: 100%" in row and "min-height: 72px" in row
+    assert "flex: 1" in rule(".queue__title") and "min-width: 0" in rule(".queue__title")
+    opening = re.compile(
+        r'<details class="why">\s*<summary class="queue__row">'
+        r'<span class="queue__title">[^<]*</span>\s*<time class="queue__length">[^<]*</time>'
+        r'</summary>\s*<div class="queue__more">'
     )
-    assert blocks, "no narrow-window rules"
-    return "".join(blocks)
-
-
-def test_a_narrow_chapter_row_gives_the_headline_its_own_line():
-    assert "flex-wrap: wrap" in rule(".page--player .chapters > li")
-    assert re.search(r"\.page--player \.seek\s*\{[^}]*flex-basis: 100%", narrow_rules())
-    assert "flex-basis: 100%" in rule(".page--player .chapters details[open]")
-    # Only the chapter rows: the lists inside an opened disclosure are not rows of controls.
-    assert rule(".page--player .chapters li") == ""
+    for name in ("account", "player"):
+        summaries = re.findall(r"<summary[^>]*\bqueue__row\b", pages[name])
+        assert summaries and len(opening.findall(pages[name])) == len(summaries), name
+    # A flex or grid disclosure would set the opened body beside the headline, not below it.
+    disclosure = re.compile(r"\.chapters\b.*\bdetails(\[[^\]]*\]|[.:][\w-]+)*$")
+    assert not [
+        (selector, value)
+        for selector, prop, value in declarations()
+        if prop == "display" and any(disclosure.search(p.strip()) for p in selector.split(","))
+    ]
 
 
 def test_the_footer_uses_the_headers_inner_box():
@@ -792,3 +809,72 @@ def test_a_table_wrapper_contains_its_hidden_headings():
 def test_a_count_in_a_heading_does_not_take_the_headings_weight_or_tracking():
     selector = ":is(h1, h2, h3) :is(small, .muted)"
     assert rule(selector) == "font-weight: 600;letter-spacing: normal"
+
+
+# ── One shared stylesheet and a file per large area (decision 0033) ────────
+
+PAGE_CSS_BUDGET = 32 * 1024
+
+
+def linked_sheets(html: str) -> list[str]:
+    return [a["href"] for t, a in parse(html).tags if t == "link" and a.get("rel") == "stylesheet"]
+
+
+def classes_used(html: str) -> set[str]:
+    """The classes in the markup, and those the page's own scripts put on."""
+    used = {c for _, a in parse(html).tags for c in (a.get("class") or "").split()}
+    for script in re.findall(r"<script[^>]*>(.*?)</script>", html, re.S):
+        used |= set(re.findall(r"classList\.(?:add|toggle)\(\s*[\"']([\w-]+)", script))
+        for names in re.findall(r"className\s*=\s*[\"']([^\"']*)", script):
+            used |= set(names.split())
+    return used
+
+
+def classes_defined(href: str) -> set[str]:
+    path = CSS_PATH.parent / href.removeprefix("/static/")
+    css = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+    selectors = " ".join(re.findall(r"([^{};]+)\{", css))
+    return set(re.findall(r"\.([A-Za-z_][\w-]*)", selectors))
+
+
+def unstyled(html: str, links: list[str]) -> set[str]:
+    """Classes the page uses that some stylesheet defines and none of ``links`` does."""
+    anywhere = set().union(*(classes_defined(f"/static/{p.name}") for p in stylesheets()))
+    linked = set().union(*(classes_defined(href) for href in links))
+    return (classes_used(html) & anywhere) - linked
+
+
+@pytest.mark.parametrize("name", PAGE_NAMES)
+def test_a_page_links_its_stylesheets_within_the_budget(pages, name):
+    links = linked_sheets(pages[name])
+    assert links[0] == "/static/earbrief.css"
+    assert len(links) == len(set(links))
+    files = [CSS_PATH.parent / href.removeprefix("/static/") for href in links]
+    assert all(href.startswith("/static/") for href in links), links
+    assert all(f.is_file() for f in files), links
+    assert sum(f.stat().st_size for f in files) < PAGE_CSS_BUDGET, links
+
+
+@pytest.mark.parametrize("name", PAGE_NAMES)
+def test_a_page_links_the_stylesheet_of_every_class_it_uses(pages, name):
+    html = pages[name]
+    links = linked_sheets(html)
+    assert not unstyled(html, links), (name, unstyled(html, links))
+    # Dropping any area file it links would be noticed, so it links none it has no use for.
+    for href in links[1:]:
+        assert unstyled(html, [other for other in links if other != href]), (name, href)
+
+
+def test_every_area_file_is_linked_and_keeps_to_rules(pages):
+    linked = {href for name in PAGE_NAMES for href in linked_sheets(pages[name])}
+    assert linked == {f"/static/{sheet.name}" for sheet in stylesheets()}
+    for sheet in stylesheets()[1:]:
+        css = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.S)
+        for banned in (":root", "@import", "url("):
+            assert banned not in css, (sheet.name, banned)
+
+
+def test_the_renderer_copies_every_stylesheet(tmp_path):
+    load_renderer().render(tmp_path)
+    for sheet in stylesheets():
+        assert (tmp_path / "static" / sheet.name).read_bytes() == sheet.read_bytes()

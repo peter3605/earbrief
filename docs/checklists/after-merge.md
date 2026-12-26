@@ -18,6 +18,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 ## After deploy
 
+- [ ] EAR-B45a: signed in, in a real browser, save something on your topics page. Good: it says saved. Before this fix it was a 403 page.
+- [ ] EAR-B45: open Today on a real iPhone in Safari. Play an episode, jump to a story, change the speed, and press "More like this" and "Less like this". Good: the audio keeps playing and the pressed choice is still marked after a reload.
+
 - [ ] EAR-B38: merge after 07:00 ET. The next morning's `earbrief-run` log looks as it does today and ends `status=published`. If a listener's build ever crashes, the log has one line with their id and the exception's type, the others still publish, and the last line is `status=failed stage=error`.
 
 - [ ] EAR-B37: watch the first `image.yml` run on main after this merge (`gh run list --workflow image.yml --branch main -L 1`, then `gh run view <id>`). Good: the deploy job signs in to AWS (`configure-aws-credentials@v6`), logs in to ECR (`amazon-ecr-login@v2`), pushes the `<sha>` and `latest` tags (`build-push-action@v7`, `setup-buildx-action@v4`) and runs the `earbrief-deploy` SSM document; https://earbrief.peterho.dev serves; and the run's annotations show no "Node.js 20" deprecation warning. The first build may be slow (cold Docker cache). If the AWS sign-in step fails, put that one line back to `@v4` and re-run; the PR could not test this path because the deploy job runs only on push to main (decision 0026).

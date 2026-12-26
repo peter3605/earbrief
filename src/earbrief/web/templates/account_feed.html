@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_account_nav.html" import account_nav %}
 {% block title %}Your feed link{% endblock %}
-{% block nav %}{{ account_nav("feed") }}{% endblock %}
+{% block nav %}{{ account_nav("account") }}{% endblock %}
 {% block content %}
   <h1>Your feed link</h1>
   {% if feed_url %}

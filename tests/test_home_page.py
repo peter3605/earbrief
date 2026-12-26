@@ -24,7 +24,10 @@ from earbrief.web import sample as samples
 from earbrief.web.app import WebConfig
 from web_layout_support import ratio, token_blocks
 
-CSS = (samples.STATIC_DIR / "earbrief.css").read_text(encoding="utf-8")
+# The shared stylesheet, then the home page's own, as `/` links them (decision 0033).
+CSS = "".join(
+    (samples.STATIC_DIR / name).read_text(encoding="utf-8") for name in ("earbrief.css", "home.css")
+)
 ROWS = [
     ("world", "World", "China investigates Politburo member Chen Jining", "1:00", 60),
     ("business", "Business", "Dell rises as AI demand more than doubles sales", "1:14", 75),

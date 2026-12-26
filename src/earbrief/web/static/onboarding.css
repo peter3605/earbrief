@@ -1,0 +1,78 @@
+/* Only the two sign-up steps link this, after earbrief.css (decision 0033), which holds the tokens and
+   everything shared. */
+
+/* ── Onboarding (EAR-B44, docs/specs/onboarding.md) ─────────────────────── */
+
+.onboard { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2rem; margin-top: 1rem; }
+.onboard__choices { flex: 1 1 36rem; min-width: 0; }
+/* Step 1 sits in the wide column, whose h1 is small; it takes step 2's size. */
+.page--wide h1.onboard-title { font-size: clamp(2.25rem, 4.4vw, 3rem); }
+.topic-group { margin: 0 0 1.5rem; padding: 0; border: 0; }
+/* Padding, not margin: not every browser spaces a legend's margin. */
+.topic-group legend { padding: 0 0 .5rem; }
+.topic-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .625rem; }
+.topic-cards label.topic-card {
+  display: grid; grid-template-columns: 1fr auto; align-items: start; align-content: start;
+  gap: .5rem; padding: 1rem; font-weight: 400; cursor: pointer;
+  background: var(--surface); border: 2px solid var(--control); border-radius: 14px;
+}
+.topic-card input { grid-column: 2; grid-row: 1; }
+.topic-card__name { grid-column: 1; grid-row: 1; font-size: 1.1875rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.topic-card__about { grid-column: 1 / -1; font-size: .9375rem; }
+/* Side by side, cards share a height with the text at the foot. Stacked, each is as tall as its text. */
+@media (min-width: 48rem) {
+  .topic-cards label.topic-card { grid-template-rows: auto 1fr; min-height: 116px; }
+  .topic-card__about { align-self: end; }
+}
+.topic-cards label.topic-card:has(> input:checked) {
+  background: var(--section-bg, var(--section-none)); color: var(--on-section); border-color: var(--on-section);
+}
+.topic-card:has(> input:checked) input { accent-color: var(--on-section); }
+.topic-card:has(> input:checked) input:focus-visible { outline-color: var(--on-section); }
+.topic-card:has(> input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* The tick box, drawn: a ring, or a dark disc whose tick is the label's, since not every browser
+   draws a pseudo-element on an input. Without :has the card never takes its colour, so the
+   browser's own box stays. */
+@supports selector(:has(*)) {
+  .topic-cards .topic-card input {
+    appearance: none; -webkit-appearance: none; width: 1.5rem; height: 1.5rem;
+    background: transparent; border: 2px solid var(--control); border-radius: 50%; cursor: pointer;
+  }
+  .topic-cards .topic-card input:checked { background: var(--on-section); border-color: var(--on-section); }
+  .topic-cards label.topic-card:has(> input:checked)::after {
+    content: ""; grid-column: 2; grid-row: 1; justify-self: center; width: .4375rem; height: .75rem;
+    margin-top: .3125rem; border: solid var(--section-bg, var(--section-none)); border-width: 0 2px 2px 0;
+    transform: rotate(45deg); pointer-events: none;
+  }
+}
+/* Forced colours would paint the disc and tick away, so the system's own box returns. */
+@media (forced-colors: active) {
+  .topic-cards .topic-card input { appearance: auto; -webkit-appearance: auto; }
+  .topic-cards label.topic-card:has(> input:checked)::after { content: none; }
+}
+
+.episode { flex: 1 1 20rem; min-width: 0; padding: 1.75rem; border-radius: 20px; background: var(--signal); color: var(--on-signal); }
+.episode h2 { margin-top: 0; }
+.episode :focus-visible { outline-color: var(--on-signal); }
+.episode__summary { font-weight: 700; }
+.episode__stack { display: flex; flex-direction: column; gap: 4px; margin: 0 0 1rem; padding: 0; list-style: none; }
+.episode__stack li { display: flex; flex: 1; align-items: center; min-height: 2.25rem; max-height: 6rem; padding: .25rem 1rem; border-radius: 6px; font-weight: 700; }
+/* Three or more share one height, and more than fit grow the stack. One or two are each as tall as
+   the cap, and the stack is no taller than they are. */
+.episode__stack:not(.is-short) { min-height: 16rem; }
+.episode__stack.is-short li { flex: none; min-height: 6rem; }
+.episode__stack li:first-child { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+.episode .episode__go { width: 100%; color: var(--on-closing); background: var(--closing); border-color: var(--closing); }
+.episode .episode__go:hover { filter: brightness(1.15); }
+@media (min-width: 64rem) { .episode { max-width: 26rem; } }
+
+.app-rows { display: flex; flex-direction: column; gap: .625rem; margin: 1.5rem 0; padding: 0; list-style: none; }
+.app-rows a {
+  display: flex; align-items: center; min-height: 66px; padding: .5rem 1.25rem; font-size: 1.1875rem; font-weight: 700;
+  text-decoration: none; background: var(--surface); border: 2px solid var(--control); border-radius: 12px;
+}
+.app-rows a:hover { background: var(--stage); }
+.button.app-done { width: 100%; }
+.done-row { margin: 1rem 0; }
+.zone-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; border-top: 1px solid var(--rule); padding-top: .75rem; }
+.zone-line a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin-left: auto; }

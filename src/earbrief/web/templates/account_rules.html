@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_account_nav.html" import account_nav %}
 {% block title %}Your rules{% endblock %}
-{% block nav %}{{ account_nav("rules") }}{% endblock %}
+{% block nav %}{{ account_nav("topics") }}{% endblock %}
 {% block content %}
   <h1>Your rules</h1>
+  <p><a class="button" href="/account/topics">Choose your topics</a></p>
   {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
   {% if message %}<p class="notice notice--ok" role="status">{{ message }}</p>{% endif %}
 

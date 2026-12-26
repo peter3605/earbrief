@@ -51,13 +51,6 @@ STORIES = [
 def seed(conn: Connection) -> dict[str, object]:
     """Fake demo rows: a listener's published episode with stories, a rating, a rule, a waitlist."""
     day = NOW.date()
-    source = conn.execute(
-        text("""
-            INSERT INTO sources (name, kind, class, url, trust_score, enabled)
-            VALUES ('Demo Wire', 'rss', 'wire', 'https://example.invalid/feed', 0.95, true)
-            RETURNING id
-        """)
-    ).scalar_one()
     episode = conn.execute(
         text("""
             INSERT INTO episodes (episode_date, status, audio_url, duration_ms, published_at)
@@ -72,6 +65,20 @@ def seed(conn: Connection) -> dict[str, object]:
     spans = [(0, 4000, "open", None), (4600, 60000, "story", 0), (60600, 110000, "story", 1)]
     spans += [(110600, 170000, "story", 2), (170600, 180000, "signoff", None)]
     segment_ids = []
+    # A source per story: a story's section comes from its source's first topic.
+    sources = [
+        conn.execute(
+            text("""
+                INSERT INTO sources (name, kind, class, url, topics, trust_score, enabled)
+                VALUES (:n, 'rss', 'wire', :u, ARRAY[:t], 0.95, true) RETURNING id
+            """),
+            {"n": name, "u": f"https://example.invalid/{n}", "t": topic},
+        ).scalar_one()
+        for n, (name, topic) in enumerate(
+            [("Demo Times", "world news"), ("Demo Post", "AI"), ("Demo Ledger", "soccer")]
+        )
+    ]
+    listener = conn.execute(text("SELECT id FROM listeners ORDER BY id LIMIT 1")).scalar_one()
     for position, (start, end, kind, story_index) in enumerate(spans):
         story_id = None
         if story_index is not None:
@@ -83,7 +90,7 @@ def seed(conn: Connection) -> dict[str, object]:
                     VALUES (:s, :e, :u, :t, :at, :h) RETURNING id
                 """),
                 {
-                    "s": source,
+                    "s": sources[story_index],
                     "e": f"demo-{story_index}",
                     "u": f"https://example.invalid/demo/{story_index}",
                     "t": title,
@@ -113,6 +120,20 @@ def seed(conn: Connection) -> dict[str, object]:
                 """),
                 {"item": item, "at": NOW},
             ).scalar_one()
+            conn.execute(
+                text("INSERT INTO story_items (story_id, item_id) VALUES (:s, :i)"),
+                {"s": story_id, "i": item},
+            )
+            # Why it was chosen, as the script stage records it (EAR-B30a).
+            conn.execute(
+                text("""
+                    INSERT INTO candidate_outcomes (listener_id, episode_date, story_id, outcome,
+                                                    detail)
+                    VALUES (:l, :d, :s, 'picked',
+                            '{"terms": {"similarity": 0.4, "importance": 0.3}, "sources": 2}')
+                """),
+                {"l": listener, "d": day, "s": story_id},
+            )
         segment_ids.append(
             conn.execute(
                 text("""
@@ -165,7 +186,6 @@ def seed(conn: Connection) -> dict[str, object]:
             """),
             {"k": key, "n": name, "p": position, "r": "dc" if key == "dc_local" else None},
         )
-    listener = conn.execute(text("SELECT id FROM listeners ORDER BY id LIMIT 1")).scalar_one()
     me = accounts.add_user(
         conn, "demo.listener@example.test", status="active", listener_id=listener, now=NOW
     )
@@ -199,6 +219,7 @@ def seed(conn: Connection) -> dict[str, object]:
     accounts.invite_next(conn, 1, cap=10, now=NOW)
     return {
         "episode": episode,
+        "leaving_listener": leaving.id,
         "session": accounts.create_session(conn, me, now=NOW),
         "onboarding_session": accounts.create_session(conn, onboarding_user, now=NOW),
         "leaving_session": accounts.create_session(conn, leaving_user, now=NOW),
@@ -213,6 +234,7 @@ COMPONENTS = """{% extends "base.html" %}
 {% block wordmark %}<a class="wordmark" href="/">Earbrief</a>{% endblock %}
 {% block nav %}{{ account_nav("topics") }}{% endblock %}
 {% block page_class %}page--player{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/player.css">{% endblock %}
 {% block content %}
   <h1>Components</h1>
 
@@ -318,18 +340,74 @@ COMPONENTS = """{% extends "base.html" %}
     <li class="rule off"><span class="what">A setting that is off</span></li>
   </ul>
   <ol class="chapters" aria-label="Chapters">
-    <li class="current">
-      <button type="button" class="seek"><time>0:00</time><span>Current chapter</span></button>
-      <div class="thumbs">
-        <button type="button" aria-label="thumbs up" aria-pressed="true">👍</button>
-        <button type="button" aria-label="thumbs down" aria-pressed="false">👎</button>
-      </div>
-      <details class="why"><summary>Sources and why</summary><p>Backed by 1 source</p></details>
+    <li class="section section--world">
+      <details class="why" open>
+        <summary class="queue__row" aria-current="true">
+          <span class="queue__title">Current story</span> <time class="queue__length">1:00</time>
+        </summary>
+        <div class="queue__more">
+          <p>Backed by 1 source</p>
+          <div class="thumbs">
+            <button type="button" aria-pressed="true">More like this</button>
+            <button type="button" aria-pressed="false">Less like this</button>
+          </div>
+        </div>
+      </details>
     </li>
-    <li><button type="button" class="seek"><time>1:00</time><span>Next chapter</span></button></li>
+    <li class="section">
+      <div class="queue__row">
+        <span class="queue__title">A chapter with nothing to open</span>
+        <time class="queue__length">0:30</time>
+      </div>
+    </li>
   </ol>
 {% endblock %}
 """
+
+
+def _today_variants(seeded: dict) -> list[tuple[str, str, list]]:
+    """``(page name, session, changes to the demo rows first)`` for /account's other states."""
+    episode = {"e": seeded["episode"]}
+    return [
+        (
+            "account_queued",  # a started listener with no published episode yet
+            seeded["leaving_session"],
+            [
+                (
+                    "INSERT INTO jobs (listener_id, kind) VALUES (:l, 'first_episode')",
+                    {"l": seeded["leaving_listener"]},
+                )
+            ],
+        ),
+        (
+            "account_plain",  # no sections and no reasons
+            seeded["session"],
+            [
+                (
+                    "UPDATE sources SET topics = '{}' WHERE id IN (SELECT r.source_id"
+                    " FROM raw_items r JOIN items i ON i.raw_item_id = r.id"
+                    " JOIN story_items si ON si.item_id = i.id"
+                    " JOIN segments s ON s.story_id = si.story_id WHERE s.episode_id = :e)",
+                    episode,
+                ),
+                (
+                    "DELETE FROM candidate_outcomes WHERE story_id IN"
+                    " (SELECT story_id FROM segments WHERE episode_id = :e)",
+                    episode,
+                ),
+                (
+                    "DELETE FROM story_items WHERE story_id IN"
+                    " (SELECT story_id FROM segments WHERE episode_id = :e)",
+                    episode,
+                ),
+            ],
+        ),
+        (
+            "account_no_chapters",
+            seeded["session"],
+            [("UPDATE segments SET start_ms = NULL, end_ms = NULL WHERE episode_id = :e", episode)],
+        ),
+    ]
 
 
 def render(out: Path) -> list[Path]:
@@ -379,6 +457,7 @@ def render(out: Path) -> list[Path]:
                     {"data": {"email": "new.person@example.test", "topics": ["tech"]}},
                 ),
                 "account": ("GET", "/account", {"cookies": {SESSION_COOKIE: seeded["session"]}}),
+                "account_settings": ("GET", "/account/settings", {"cookies": mine}),
                 "account_topics": ("GET", "/account/topics", {"cookies": mine}),
                 "account_rules": ("GET", "/account/rules", {"cookies": mine}),
                 "account_feed": ("GET", "/account/feed", {"cookies": mine}),
@@ -430,6 +509,18 @@ def render(out: Path) -> list[Path]:
                     target.write_text(response.text, encoding="utf-8")
                     written.append(target)
                     print(f"{name}: {response.status_code}")
+                # Today with less to show (EAR-B45). Each change stays for the ones after it and
+                # is rolled back with the rest.
+                for name, cookie, changes in _today_variants(seeded):
+                    for statement, values in changes:
+                        conn.execute(text(statement), values)
+                    client.cookies.clear()
+                    client.cookies.update({SESSION_COOKIE: cookie})
+                    response = client.get("/account")
+                    target = out / f"{name}.html"
+                    target.write_text(response.text, encoding="utf-8")
+                    written.append(target)
+                    print(f"{name}: {response.status_code}")
             # Step 2 with podcast links switched off: a new link is issued but none is shown.
             no_feed = create_app(dataclasses.replace(config, feed_token=None))
             no_feed.dependency_overrides.update(app.dependency_overrides)
@@ -455,10 +546,15 @@ def render(out: Path) -> list[Path]:
     written.append(sheet)
     static = Path(__file__).resolve().parent.parent / "src/earbrief/web/static"
     (out / "static").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(static / "earbrief.css", out / "static/earbrief.css")
+    for sheet in sorted(static.glob("*.css")):
+        shutil.copyfile(sheet, out / "static" / sheet.name)
+        written.append(out / "static" / sheet.name)
     shutil.copytree(static / "fonts", out / "static/fonts", dirs_exist_ok=True)
     shutil.copytree(static / "sample", out / "static/sample", dirs_exist_ok=True)
-    written.append(out / "static/earbrief.css")
+    # The demo episode's audio, so a served copy of the player pages has something to play.
+    (out / "audio").mkdir(exist_ok=True)
+    shutil.copyfile(static / "sample/episode.mp3", out / f"audio/{seeded['episode']}.mp3")
+    written.append(out / f"audio/{seeded['episode']}.mp3")
     written += sorted((out / "static/fonts").iterdir())
     written += sorted((out / "static/sample").iterdir())
     return written

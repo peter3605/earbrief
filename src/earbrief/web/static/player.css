@@ -1,0 +1,86 @@
+/* Only /account and /listen link this, after earbrief.css (decision 0033), which holds the tokens and
+   everything shared. */
+
+/* ── Today and the player (EAR-B45, docs/specs/today-page.md) ───────────── */
+
+.today { display: flex; flex-wrap: wrap; align-items: stretch; gap: 1.5rem; }
+.player, .today__side { flex: 1 1 30rem; min-width: 0; display: flex; flex-direction: column; }
+.player { gap: 1.75rem; padding: 1.25rem; background: var(--closing); color: var(--on-closing); border-radius: 20px; }
+.player > p { margin: 0; }
+.player :focus-visible { outline-color: var(--on-closing); }
+.page--player .player h1 { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.3; letter-spacing: normal; }
+/* Hidden copies of every headline share the cell, so the tallest one sets the height. It does not
+   grow: a taller running order must not move the title or controls, so spare height stays at the foot. */
+.player__now { flex: none; display: grid; align-content: center; min-height: 15.625rem; }
+.player__story { grid-area: 1 / 1; align-self: center; min-width: 0; }
+.player__story.is-sizer { visibility: hidden; }
+.player__tagline { min-height: 1.75rem; margin: 0; }
+/* A story with no section has no empty line above it; the sizing copies keep theirs. */
+.player__tagline:has(> [hidden]) { display: none; }
+.player__tagline:has(> [hidden]) + .player__title { margin-top: 0; }
+.player .player__title, .page--player .player--first h1 { margin: 1rem 0 0; font-size: clamp(2rem, 3.6vw, 2.875rem); font-weight: 800; line-height: 1.08; letter-spacing: -.035em; }
+.player a:not(.button) { color: var(--on-closing); }
+.scrub { display: flex; gap: 3px; }
+.scrub button { flex: 1 1 0; min-width: 0; min-height: 44px; height: 44px; padding: 0; background: transparent; border: 0; border-radius: 0; }
+.scrub button:hover { background: transparent; }
+.scrub button::before { content: ""; width: 100%; height: 16px; background: var(--player-idle); }
+.scrub button:first-child::before { border-radius: 8px 0 0 8px; }
+.scrub button:last-child::before { border-radius: 0 8px 8px 0; }
+.scrub button:only-child::before { border-radius: 8px; }
+/* Taller as well as coloured, so the current story does not depend on colour. */
+.scrub button[aria-current="true"]::before { height: 24px; background: var(--section-bg, var(--section-none)); }
+@media (forced-colors: active) { .scrub button::before { forced-color-adjust: none; } }
+.player__times { display: flex; justify-content: space-between; margin: 0; color: var(--player-muted); }
+.player__controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.player .play-round { flex: none; width: 72px; height: 72px; padding: 0; color: var(--on-signal); background: var(--signal); border: 0; border-radius: 50%; }
+.player .play-round:hover { filter: brightness(1.1); }
+.player .player__button { padding: .5rem .625rem; font-size: 1rem; font-weight: 600; color: var(--on-closing); background: transparent; border-color: var(--closing-rule); }
+.player .player__button:hover { background: var(--player-button); }
+.player__rate { display: flex; flex-wrap: wrap; gap: .75rem; padding-top: 1.5rem; border-top: 1px solid var(--closing-rule); }
+.player .player__rate button { flex: 1 1 8rem; min-height: 52px; padding: .5rem; color: var(--on-closing); background: var(--player-button); border-color: var(--player-button); }
+.player .player__rate button[aria-pressed="true"] { color: var(--on-signal); background: var(--signal); border-color: var(--signal); }
+.player__message { margin: 1rem 0 0; font-size: 1.1875rem; }
+.player__again { margin: 1.5rem 0 0; }
+/* Without script every control here is hidden; the empty box takes no gap. */
+.player__controls:not(:has(> :not([hidden]))) { display: none; }
+/* The status line sits close under the pair it reports on. */
+.player > .player__status { min-height: 1.5rem; margin: -1.25rem 0 0; color: var(--player-muted); }
+
+.today__side { gap: 1rem; }
+.today__side > * { margin: 0; }
+.today__side h2 { margin-top: .5rem; }
+.podcast-app { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding: 1.25rem; }
+.podcast-app p { flex: 1 1 15rem; margin: 0; }
+.chapters { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.chapters > li { border-radius: 6px; }
+.chapters > li:first-child, .chapters > li:first-child .queue__row { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.chapters > li:last-child, .chapters > li:last-child .queue__row { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.chapters details { margin: 0; }
+.chapters .queue__row { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; width: 100%; min-height: 72px; padding: .875rem 1.25rem; font-size: 1.125rem; font-weight: 600; line-height: 1.25; text-align: left; list-style: none; color: inherit; background: transparent; border: 0; border-radius: inherit; }
+.chapters .queue__row::-webkit-details-marker { display: none; }
+/* The row fills its tile: a ring outside it would be drawn on the page, where --on-section all but
+   disappears in dark mode. Inside, it is on the section colour. The end rows are named with their tiles above, so the ring
+   follows the corners: a <summary> cannot inherit them. */
+.chapters .queue__row:focus-visible { outline-offset: -5px; }
+.queue__title { flex: 1; min-width: 0; }
+.queue__length { flex: none; font-size: .9375rem; font-weight: 400; }
+.queue__row[aria-current="true"] .queue__title { font-weight: 800; }
+.queue__more { padding: 0 1.25rem 1.25rem; }
+.queue__more p { margin: 0 0 .75rem; }
+.queue__more .queue__read { margin-bottom: 0; }
+.outlets { margin: 0 0 .75rem; padding: 0; list-style: none; }
+.outlets a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-weight: 700; }
+.thumbs { display: flex; flex-wrap: wrap; gap: .5rem; scroll-margin-top: 6rem; }
+.thumbs form { margin: 0; }
+.say-more a { display: inline-flex; align-items: center; min-height: 44px; }
+.thumbs button[aria-pressed="true"] { color: var(--on-signal); background: var(--signal); border-color: var(--signal); }
+
+/* The design's wider insets, where there is room for them. */
+@media (min-width: 48rem) {
+  .player { padding: 2.5rem; }
+  .player .player__controls { gap: 1rem; }
+  .player .player__button { padding: .5rem 1.125rem; }
+  .chapters .queue__row { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .queue__more { padding: 0 1.5rem 1.25rem; }
+  .podcast-app { padding: 1.25rem 1.5rem; }
+}

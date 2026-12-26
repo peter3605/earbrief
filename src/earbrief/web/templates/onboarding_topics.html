@@ -3,6 +3,7 @@
 {% extends "base.html" %}
 {% block title %}What do you want to hear about?{% endblock %}
 {% block page_class %}page--wide{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/onboarding.css">{% endblock %}
 {% macro topic_card(topic) -%}
   {%- set card = cards.get(topic.key) %}
   <label class="topic-card{% if card and card.section %} section--{{ card.section }}{% endif %}">
