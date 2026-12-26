@@ -1,6 +1,6 @@
 # Private items: forwarded newsletters belong to one listener
 
-Story: EAR-50; `primary_only` sources, EAR-70. Decisions: `docs/decisions/0004-private-items.md`,
+Story: EAR-50; `primary_only` sources, EAR-70; segments with no item, EAR-B54. Decisions: `docs/decisions/0004-private-items.md`,
 `docs/decisions/0025-primary-only-sources.md`.
 
 ## Terms
@@ -62,6 +62,18 @@ values (including `last_seen_at` and `embedding`).
   (`web/app.py` `_STORIES`), the feedback page (`_RATED_SEGMENTS`), the admin page
   (`_SEGMENT_STORIES`), chapters and `/listen` (`publish.py` `_SEGMENTS`), and the profile's
   ratings (`profile.py` `_RATINGS`).
+- **The item must be visible to the episode's listener (EAR-B54).** Each of those queries applies the
+  visibility rule to the item it reads, so an old or unexpected segment with no `item_id` cannot show
+  another listener's newsletter or a `primary_only` item through the canonical item. The rule is the
+  same one sections and "why" use, whichever way the item was found.
+  - The rule has one definition in `script.py`: `visible_raw_item(listener: str = ":listener")`
+    returns the SQL, and `VISIBLE_RAW_ITEM` is its value for the default. A query that has only
+    episode ids passes the episode's own column (`e.listener_id`), never a caller's listener.
+  - A failed check hides the item, never the segment. The row stays, with its position, times and
+    rating; title and url are NULL.
+  - What the listener sees: "Story N", N being the story's place among the episode's stories, the
+    same number everywhere; and no source title or link.
+  - In the profile, the signal still counts with its story's vector, and has no topic.
 - Not changed: `preferences._KNOWN_TOPICS` (topic names only) and admin `why`
   (`candidates.py` `_SELECT_DAY`, Peter-only; it keeps showing the stored, all-member counts).
 

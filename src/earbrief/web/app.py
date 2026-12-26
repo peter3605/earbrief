@@ -116,13 +116,13 @@ import logging
 import mimetypes
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.utils import format_datetime
 from functools import partial
 from html import escape
 from pathlib import Path
-from typing import Annotated, TypeVar
+from typing import Annotated, Any, TypeVar
 from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -177,7 +177,14 @@ from earbrief.ingest import FeedItem
 from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, client_from_env
 from earbrief.mailer import Mailer, MailError
-from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
+from earbrief.publish import (
+    PublishConfig,
+    chapters,
+    episode_title,
+    load_segments,
+    story_words,
+)
+from earbrief.script import visible_raw_item
 from earbrief.tts import DEFAULT_AUDIO_DIR
 from earbrief.web import media
 from earbrief.web import sample as samples
@@ -557,14 +564,20 @@ _PUBLISHED = text("""
     LIMIT :limit
 """)
 
-_STORIES = text("""
-    SELECT s.episode_id, i.title, r.url
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+# In this and ``_SEGMENT_STORIES``, title and url are NULL for an item the episode's listener may
+# not see (EI-4, EAR-B54).
+_STORIES = text(f"""
+    SELECT g.episode_id,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN r.url END AS url
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
-    WHERE s.episode_id = ANY(:ids) AND s.kind = 'story'
-    ORDER BY s.episode_id, s.position
+    JOIN sources s ON s.id = r.source_id
+    WHERE g.episode_id = ANY(:ids) AND g.kind = 'story'
+    ORDER BY g.episode_id, g.position
 """)
 
 _IS_PUBLISHED = text("""
@@ -582,14 +595,18 @@ _EPISODE_ON = text("""
     WHERE listener_id = 1 AND episode_date = :day
 """)
 
-_SEGMENT_STORIES = text("""
-    SELECT s.position, i.title, r.url
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+_SEGMENT_STORIES = text(f"""
+    SELECT g.position,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN r.url END AS url
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
-    WHERE s.episode_id = :id AND s.kind = 'story'
-    ORDER BY s.position
+    JOIN sources s ON s.id = r.source_id
+    WHERE g.episode_id = :id AND g.kind = 'story'
+    ORDER BY g.position
 """)
 
 _SOURCES = text("""
@@ -609,7 +626,17 @@ def _sub(parent: ET.Element, tag: str, value: str | None = None, **attrs: str) -
     return element
 
 
-def _description(stories: list[tuple[str, str]], links: list[tuple[str, str]] | None = None) -> str:
+def _numbered(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Story rows, in order, with "Story N" for a hidden headline; its url stays None."""
+    return [
+        {**row, "title": row["title"] if row["title"] is not None else story_words(n)}
+        for n, row in enumerate(rows, start=1)
+    ]
+
+
+def _description(
+    stories: list[tuple[str | None, str | None]], links: list[tuple[str, str]] | None = None
+) -> str:
     # Plain HTML in the item description; ElementTree escapes it, which is
     # the RSS 2.0 way to carry markup (equivalent to CDATA for readers).
     # ``links`` (label, absolute URL) open the notes: the feedback page and the
@@ -619,6 +646,8 @@ def _description(stories: list[tuple[str, str]], links: list[tuple[str, str]] | 
     ]
     lines += [
         f'{n}. {escape(title)} — <a href="{escape(url, quote=True)}">source</a>'
+        if title is not None and url is not None
+        else f"{n}. {story_words(n)}"
         for n, (title, url) in enumerate(stories, start=1)
     ]
     return "<br/>\n".join(lines) or "Today's briefing."
@@ -635,7 +664,7 @@ def build_feed(
     episodes = (
         conn.execute(_PUBLISHED, {"listener": listener_id, "limit": FEED_LIMIT}).mappings().all()
     )
-    stories: dict[int, list[tuple[str, str]]] = {}
+    stories: dict[int, list[tuple[str | None, str | None]]] = {}
     if episodes:
         for row in conn.execute(_STORIES, {"ids": [e["id"] for e in episodes]}).mappings():
             stories.setdefault(row["episode_id"], []).append((row["title"], row["url"]))
@@ -806,7 +835,9 @@ def admin_context(conn: Connection, today: dt.date) -> dict:
     """What the admin page shows: today's episode (or ``None``) and the sources."""
     episode = conn.execute(_EPISODE_ON, {"day": today}).mappings().first()
     stories = (
-        conn.execute(_SEGMENT_STORIES, {"id": episode["id"]}).mappings().all() if episode else []
+        _numbered(conn.execute(_SEGMENT_STORIES, {"id": episode["id"]}).mappings().all())
+        if episode
+        else []
     )
     return {
         "today": today,
@@ -846,7 +877,7 @@ def feedback_context(
         "title": episode_title(episode["episode_date"]),
         "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
-        "segments": episodes.rated_stories(conn, episode["id"]),
+        "segments": _numbered(episodes.rated_stories(conn, episode["id"])),
         "submissions": preferences.submissions(conn, listener_id=listener_id),
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }

@@ -22,7 +22,7 @@ from sqlalchemy import Connection, text
 
 from earbrief import sections
 from earbrief.publish import chapters, episode_title, load_segments, load_segments_many
-from earbrief.script import VISIBLE_RAW_ITEM
+from earbrief.script import VISIBLE_RAW_ITEM, visible_raw_item
 from earbrief.sections import SectionTag
 
 log = logging.getLogger(__name__)
@@ -80,15 +80,22 @@ _LIST = text("""
     LIMIT :limit
 """)
 
-_RATED_SEGMENTS = text("""
-    SELECT s.id, s.position, i.title, r.url, g.rating
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+# ``title`` and ``url`` are NULL for an item the episode's listener may not see (EI-4, EAR-B54).
+# ``r`` and ``s`` are the aliases the visibility rule expects.
+_RATED_SEGMENTS = text(f"""
+    SELECT g.id, g.position,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN r.url END AS url,
+           sr.rating
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
-    LEFT JOIN segment_ratings g ON g.segment_id = s.id
-    WHERE s.episode_id = :id AND s.kind = 'story'
-    ORDER BY s.position
+    JOIN sources s ON s.id = r.source_id
+    LEFT JOIN segment_ratings sr ON sr.segment_id = g.id
+    WHERE g.episode_id = :id AND g.kind = 'story'
+    ORDER BY g.position
 """)
 
 # The item heard, and only if this listener may see it (EI-4): a segment from before ``item_id``
@@ -193,7 +200,8 @@ def story_sections(
 def rated_stories(conn: Connection, episode_id: int) -> list[Any]:
     """The episode's story segments with headline, lead source url and rating (feedback page).
 
-    Callers have already checked the episode is the listener's.
+    Headline and url are None for an item the listener may not see. Callers have already checked
+    the episode is the listener's.
     """
     return list(conn.execute(_RATED_SEGMENTS, {"id": episode_id}).mappings().all())
 
@@ -208,7 +216,11 @@ def episode_segments(conn: Connection, episode_id: int, listener_id: int) -> lis
     published_episode(conn, episode_id, listener_id, require_audio=True)
     segments = [s for s in load_segments(conn, episode_id) if s.start_ms is not None]
     given = ratings(conn, episode_id)
-    sources = {r["id"]: Source(r["title"], r["url"]) for r in rated_stories(conn, episode_id)}
+    sources = {
+        r["id"]: Source(r["title"], r["url"])
+        for r in rated_stories(conn, episode_id)
+        if r["title"] is not None
+    }
     tags = story_sections(conn, listener_id=listener_id, episode_ids=[episode_id])
     return [
         SegmentView(

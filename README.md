@@ -430,9 +430,15 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
   recency and vector come from those items too, so a newsletter cannot keep an old story
   in another listener's 48-hour window or bring back a follow-up they already heard.
   The primary's episodes are unchanged (docs/specs/private-items.md).
+  A segment with no `item_id` is read from its story's canonical item only if the
+  episode's listener may see it, under that same rule (which also covers `primary_only`
+  sources): otherwise chapters, show notes, the player, the feedback and admin pages and
+  the API call it "Story N", N being its place among the episode's stories, with no source
+  title or link; it keeps its thumb, and the profile counts it with no topic.
 
 ```sh
 uv run pytest tests/test_private_items.py     # who can hear a forwarded item
+uv run pytest tests/test_hidden_items.py      # no private headline for a segment with no item
 uv run pytest tests/test_email_in.py          # parsing and the webhook, on saved messages
 (cd email-worker && node --test)              # the Worker
 ```

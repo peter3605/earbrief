@@ -61,7 +61,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, TextClause, text
 
 from earbrief import preferences
 from earbrief.bandit import Arm, graduates
@@ -513,19 +513,28 @@ def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
     return counts
 
 
-_RATINGS = text(
-    SIGNALS_CTE
-    + """
+def _ratings_query() -> TextClause:
+    """Every signalled story segment of ``:listener``, with its item's topics if they may see it.
+
+    A hidden item (EI-4, EAR-B54) keeps the signal and the story's vector and gives no topic.
+    """
+    from earbrief.script import VISIBLE_RAW_ITEM  # script imports this module
+
+    return text(
+        SIGNALS_CTE
+        + f"""
     SELECT sg.value AS rating, sg.at AS updated_at, sg.source, st.embedding::real[] AS embedding,
-           i.topics, s.was_exploration
+           CASE WHEN {VISIBLE_RAW_ITEM} THEN i.topics END AS topics, g.was_exploration
     FROM signals sg
-    JOIN segments s ON s.id = sg.segment_id AND s.kind = 'story'
-    JOIN episodes e ON e.id = s.episode_id AND e.listener_id = :listener
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+    JOIN segments g ON g.id = sg.segment_id AND g.kind = 'story'
+    JOIN episodes e ON e.id = g.episode_id AND e.listener_id = :listener
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
+    JOIN raw_items r ON r.id = i.raw_item_id
+    JOIN sources s ON s.id = r.source_id
     ORDER BY sg.segment_id
 """
-)
+    )
 
 
 def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
@@ -540,7 +549,7 @@ def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
             from_app=row["source"] == "app",
         )
         for row in conn.execute(
-            _RATINGS, {"listener": listener_id, "rated_before": None}
+            _ratings_query(), {"listener": listener_id, "rated_before": None}
         ).mappings()
     ]
 

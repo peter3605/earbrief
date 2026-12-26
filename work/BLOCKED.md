@@ -5,6 +5,24 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Could an old MP3 still carry a private headline? (2026-12-25, from EAR-B54)
+EAR-B54 fixed every page, the API, show notes and new episodes. Chapter titles are also written into
+each MP3 when it is published, and files already published are not rewritten. A guest's old episode
+could still carry one, if such a segment exists. Nobody has checked. Migration 0020 says the rows with
+no `item_id` were all yours, which makes it unlikely. This read-only query counts them (listener 1 is
+you); 0 means there is nothing to do:
+
+```sql
+SELECT count(*) FROM segments g JOIN episodes e ON e.id = g.episode_id
+JOIN stories st ON st.id = g.story_id
+JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
+JOIN raw_items r ON r.id = i.raw_item_id JOIN sources s ON s.id = r.source_id
+WHERE e.status = 'published' AND e.listener_id <> 1
+  AND (s.primary_only OR (r.listener_id IS NOT NULL AND r.listener_id <> e.listener_id));
+```
+
+If it is not 0, say so and a story can be groomed to rewrite those files.
+
 ### The home page headline says "A few minutes", not "Six minutes" (2026-12-24, from EAR-B43)
 Your design says "Six minutes of news, made for you every morning". Public text has to be true of the
 code: scripts aim for seven minutes (`SCRIPT_LENGTH_S` 420), lengths vary, and a day with no eligible

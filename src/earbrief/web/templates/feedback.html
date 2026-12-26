@@ -23,7 +23,7 @@
       <ul class="list-plain">
         {% for segment in segments %}
           <li>
-            {{ segment.title }} — <a href="{{ segment.url }}" rel="noreferrer noopener">source</a><br>
+            {{ segment.title }}{% if segment.url is not none %} — <a href="{{ segment.url }}" rel="noreferrer noopener">source</a>{% endif %}<br>
             {% for value, label in [(1, "👍"), (-1, "👎")] %}
               <form class="inline" method="post" action="/feedback/rate?{{ query }}">
                 <input type="hidden" name="segment_id" value="{{ segment.id }}">
