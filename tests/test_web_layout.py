@@ -162,9 +162,12 @@ def test_every_page_renders(pages):
         "metrics",
         "admin_listeners",
         "setup",
+        "onboarding_topics_empty",
         "onboarding_topics",
-        "onboarding_about",
+        "onboarding_topics_error",
         "onboarding_subscribe",
+        "onboarding_subscribe_again",
+        "onboarding_subscribe_off",
     }
     assert expected <= set(pages)
 
@@ -193,9 +196,12 @@ def test_every_page_renders(pages):
             "signin_confirm",
             "signin_notice",
             "waitlist_error",
+            "onboarding_topics_empty",
             "onboarding_topics",
-            "onboarding_about",
+            "onboarding_topics_error",
             "onboarding_subscribe",
+            "onboarding_subscribe_again",
+            "onboarding_subscribe_off",
             "components",
         }
     ),
@@ -635,6 +641,44 @@ def test_focus_motion_and_target_sizes():
     ]:
         assert f"min-height: {height}px" in rule(selector), selector
     assert "height: 44px" in rule("input.switch[type=checkbox][role=switch]")
+
+
+def test_step_one_heading_is_as_large_as_step_twos(pages):
+    assert '<h1 class="onboard-title">' in pages["onboarding_topics"]
+    size = "font-size: clamp(2.25rem, 4.4vw, 3rem)"
+    assert size in rule("h1") and size in rule(".page--wide h1.onboard-title")
+
+
+def test_topic_tick_boxes_are_drawn_and_give_way_to_forced_colours():
+    box = rule(".topic-cards .topic-card input")
+    assert "appearance: none" in box and "border-radius: 50%" in box
+    assert "border: 2px solid var(--control)" in box
+    assert "appearance: auto" in box  # the forced-colours block restores the system's box
+    assert "background: var(--on-section)" in rule(".topic-cards .topic-card input:checked")
+    tick = rule(".topic-cards label.topic-card:has(> input:checked)::after")
+    assert "border-width: 0 2px 2px 0" in tick and "content: none" in tick
+    css = stylesheet()
+    assert css.index("@supports selector(:has(*))") < css.index(".topic-cards .topic-card input {")
+
+
+def test_onboarding_spacing_and_sizes(pages):
+    card = rule(".topic-cards label.topic-card")
+    # Height and foot alignment are the side-by-side layout's only.
+    wide = re.search(r"@media \(min-width: 48rem\) \{\s*\.topic-cards[^}]*\}[^}]*\}", stylesheet())
+    assert "min-height: 116px" in wide[0] and "align-self: end" in wide[0]
+    assert card.count("min-height") == 1 and stylesheet().count("align-self: end") == 1
+    assert "max-height: 6rem" in rule(".episode__stack li")
+    # No height is held open for one or two blocks; three or more fill the 16rem between them.
+    assert "min-height" not in rule(".episode__stack")
+    assert "min-height: 16rem" in rule(".episode__stack:not(.is-short)")
+    short = rule(".episode__stack.is-short li")
+    assert "flex: none" in short and "min-height: 6rem" in short
+    assert 'classList.toggle("is-short", count < 3)' in pages["onboarding_topics"]
+    assert "padding: 0 0 .5rem" in rule(".topic-group legend")
+    assert "onboard__zone" not in stylesheet() + pages["onboarding_topics"]
+    assert "margin: 1rem 0" in rule(".done-row")
+    for name in ("onboarding_subscribe", "onboarding_subscribe_again", "onboarding_subscribe_off"):
+        assert '<p class="done-row">' in pages[name], name
 
 
 def test_fonts_are_served_as_woff2_without_a_system_mime_table(monkeypatch):

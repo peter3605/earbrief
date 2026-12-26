@@ -29,6 +29,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import Connection, text
 
+from earbrief import sections
 from earbrief import sources as sources_module
 from earbrief import topics as topics_module
 from earbrief.accounts import offered_topics
@@ -193,12 +194,31 @@ def test_a_valid_small_catalog_parses() -> None:
         (lambda t: t[0].update(sources=["Outlet 0", "Nope"]), "not in the allowlist"),
         (lambda t: t[0].pop("sources"), "missing sources"),
         (lambda t: t[0].update(region="Washington DC"), "region"),
+        (lambda t: t[0].update(about="x" * 61), "about"),
+        (lambda t: t[0].update(about=""), "about"),
+        (lambda t: t[0].update(about="one\ntwo"), "about"),
+        (lambda t: t[0].update(section="opera"), "section must be one of"),
     ],
 )
 def test_a_rule_breaking_topic_fails_the_loader(change: Any, message: str) -> None:
     with pytest.raises(TopicsError, match=message) as caught:
         parse_topics(broken(change), SOURCES)
     assert "topics[0]" in str(caught.value) or "duplicate" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "failure", [OSError("gone"), ValueError("bad\nmapping"), yaml.YAMLError("bad\nyaml")]
+)
+def test_an_unreadable_sections_file_is_a_one_line_refusal(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    def fail() -> None:
+        raise failure
+
+    monkeypatch.setattr(sections, "load", fail)
+    with pytest.raises(TopicsError, match=r"sections\.yaml cannot be read") as caught:
+        parse_topics(broken(lambda t: t[0].update(section="tech")), SOURCES)
+    assert "\n" not in str(caught.value)
 
 
 def test_two_feeds_of_one_publisher_are_one_outlet() -> None:

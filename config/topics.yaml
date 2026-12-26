@@ -5,6 +5,8 @@
 # `hidden` (EAR-70) keeps a topic here but offers it to nobody: too few of its sources are outlets
 # every listener may hear. A topic that is not hidden cannot name a `primary_only` source; a hidden
 # one lists the sources it is waiting for. The recount is in docs/source-terms.md.
+# `about` (max 60 characters) and `section` (a display key from config/sections.yaml) are the
+# onboarding card's text and colour (EAR-B44). Read from this file, not synced to the database.
 # File order is the order the page shows. Synced by `python -m earbrief.sources sync`.
 #
 # Left out for now (no second outlet whose terms row is `keep`, 2026-12-02): tennis (BBC
@@ -14,17 +16,23 @@ topics:
   - key: world
     name: World news
     description: "The biggest world news overnight, with a short explanation of why it matters."
+    about: "The biggest stories overnight, and why they matter."
+    section: world
     sources: [NPR News, BBC News World, The Guardian World]
 
   - key: us_politics
     name: US politics and policy
     description: "US national politics and policy, the decisions made and what they change."
+    about: "National politics, and what the decisions change."
+    section: politics
     hidden: true
     sources: [NPR News, PBS NewsHour Politics, Politico]
 
   - key: business_markets
     name: Business and markets
     description: "How the stock market moved, major earnings, the Federal Reserve, inflation and jobs."
+    about: "Markets, earnings, the Fed and jobs."
+    section: business
     sources:
       # Not outlets while primary_only: CNBC Top News, CNBC Earnings.
       - MarketWatch Top Stories
@@ -35,63 +43,85 @@ topics:
   - key: tech
     name: Technology
     description: "Big tech business, products and regulation at the largest technology companies."
+    about: "The largest tech companies and what they make."
+    section: tech
     sources: [Ars Technica, The Verge]
 
   - key: ai
     name: Artificial intelligence
     description: "AI models and products that actually shipped, and what they can really do."
+    about: "Models and products that actually shipped."
+    section: tech
     sources: [OpenAI News, Google AI Blog, Ars Technica, The Verge]
 
   - key: cloud_software
     name: Software and cloud
     description: "Software engineering, cloud infrastructure and open-source news for developers."
+    about: "For developers: tools, cloud and open source."
+    section: tech
     # Not an outlet while primary_only: AWS News Blog.
     sources: [The GitHub Blog, The Cloudflare Blog, Ars Technica]
 
   - key: science
     name: Science
     description: "Science and research findings explained plainly, and what is established."
+    about: "New findings, explained plainly."
+    section: science
     sources: [NPR Science, NASA]
 
   - key: health
     name: Health and medicine
     description: "Drug approvals and public-health announcements from the US regulator."
+    about: "Drug approvals and public-health notices."
+    section: science
     beta: true
     sources: [FDA press releases]
 
   - key: nfl
     name: NFL
     description: "The NFL: games, trades, injuries and the league's business."
+    about: "Games, trades and injuries."
+    section: sports
     hidden: true
     sources: [ESPN NFL, Pro Football Talk, New York Post NFL, The Guardian NFL, Baltimore Ravens]
 
   - key: nba
     name: NBA
     description: "The NBA: results, trades, injuries and the league's business."
+    about: "Results, trades and injuries."
+    section: sports
     hidden: true
     sources: [ESPN NBA, New York Post NBA, The Guardian NBA]
 
   - key: mlb
     name: MLB
     description: "Major League Baseball: results, trades, injuries and standings."
+    about: "Results, trades, injuries and standings."
+    section: sports
     beta: true  # ESPN MLB is primary_only, which leaves the Orioles' own feed alone
     sources: [Baltimore Orioles (MLB.com)]
 
   - key: nhl
     name: NHL
     description: "The NHL: results, trades, injuries and standings."
+    about: "Results, trades, injuries and standings."
+    section: sports
     hidden: true
     sources: [ESPN NHL, New York Post NHL, Daily Faceoff]
 
   - key: soccer
     name: Soccer
     description: "Soccer results from the major leagues and competitions, with brief analysis."
+    about: "Results from the major leagues."
+    section: sports
     hidden: true
     sources: [ESPN Soccer, BBC Sport Football, The Guardian Football]
 
   - key: dc_local
     name: DC local news
     description: "Washington DC area news: local government, transit and daily life in the region."
+    about: "Local government, transit and daily life."
+    section: local
     region: dc
     hidden: true
     sources: [WTOP Local, WAMU, The 51st]
@@ -99,6 +129,8 @@ topics:
   - key: dc_traffic_weather
     name: DC traffic and weather
     description: "Today's traffic and weather for the Washington DC area."
+    about: "Today's traffic and weather."
+    section: local
     local: true
     region: dc
     sources: []

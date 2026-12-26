@@ -180,6 +180,13 @@ def seed(conn: Connection) -> dict[str, object]:
         text("INSERT INTO listener_topics (listener_id, topic_key) VALUES (:l, 'world')"),
         {"l": new.id},
     )
+    # A second unstarted one with no saved choices: step 1 with nothing picked.
+    fresh = listeners.create(conn, "demo-fresh")
+    conn.execute(text("UPDATE listeners SET started_at = NULL WHERE id = :l"), {"l": fresh.id})
+    conn.execute(text("INSERT INTO profile (listener_id) VALUES (:l)"), {"l": fresh.id})
+    fresh_user = accounts.add_user(
+        conn, "demo.fresh@example.test", status="active", listener_id=fresh.id, now=NOW
+    )
     # A started listener who is not the primary one: the only kind that may delete an account.
     leaving = listeners.create(conn, "demo-leaving")
     conn.execute(text("UPDATE listeners SET started_at = now() WHERE id = :l"), {"l": leaving.id})
@@ -195,6 +202,7 @@ def seed(conn: Connection) -> dict[str, object]:
         "session": accounts.create_session(conn, me, now=NOW),
         "onboarding_session": accounts.create_session(conn, onboarding_user, now=NOW),
         "leaving_session": accounts.create_session(conn, leaving_user, now=NOW),
+        "fresh_session": accounts.create_session(conn, fresh_user, now=NOW),
     }
 
 
@@ -338,6 +346,7 @@ def render(out: Path) -> list[Path]:
                 listen_salt=SALT,
                 admin_token=ADMIN,
                 mailer=FakeMailer(),
+                first_episode_jobs=True,
             )
             app = create_app(config)
 
@@ -379,13 +388,28 @@ def render(out: Path) -> list[Path]:
                     "/account/delete",
                     {"cookies": {SESSION_COOKIE: seeded["leaving_session"]}},
                 ),
-                # Onboarding: the third page is the response that issues a made-up user's token.
+                # Onboarding: step 1 as a new user sees it (nothing, then some topics, picked)
+                # and refused, then step 2, whose first response issues a made-up user's token.
+                "onboarding_topics_empty": (
+                    "GET",
+                    "/onboarding/topics",
+                    {"cookies": {SESSION_COOKIE: seeded["fresh_session"]}},
+                ),
                 "onboarding_topics": ("GET", "/onboarding/topics", {"cookies": onboarding}),
-                "onboarding_about": ("GET", "/onboarding/about", {"cookies": onboarding}),
+                "onboarding_topics_error": (
+                    "POST",
+                    "/onboarding/topics",
+                    {"cookies": onboarding, "data": {"want": "football"}},
+                ),
                 "onboarding_subscribe": (
                     "POST",
-                    "/onboarding/about",
-                    {"cookies": onboarding, "data": {"want": "football"}},
+                    "/onboarding/topics",
+                    {"cookies": onboarding, "data": {"topics": ["world", "tech"]}},
+                ),
+                "onboarding_subscribe_again": (
+                    "GET",
+                    "/onboarding/subscribe",
+                    {"cookies": onboarding},
                 ),
                 "feedback": ("GET", "/feedback", {"params": {"e": episode, "t": FEED}}),
                 "player": ("GET", f"/listen/{episode}", {"params": {"t": FEED}}),
@@ -406,6 +430,16 @@ def render(out: Path) -> list[Path]:
                     target.write_text(response.text, encoding="utf-8")
                     written.append(target)
                     print(f"{name}: {response.status_code}")
+            # Step 2 with podcast links switched off: a new link is issued but none is shown.
+            no_feed = create_app(dataclasses.replace(config, feed_token=None))
+            no_feed.dependency_overrides.update(app.dependency_overrides)
+            with TestClient(no_feed, base_url="https://testserver") as client:
+                client.cookies.update(onboarding)
+                response = client.post("/onboarding/feed-link")
+                target = out / "onboarding_subscribe_off.html"
+                target.write_text(response.text, encoding="utf-8")
+                written.append(target)
+                print(f"onboarding_subscribe_off: {response.status_code}")
             # The home page as it is with sign-in off (no salt, no mailer): no form, no link.
             off = create_app(dataclasses.replace(config, listen_salt=None, mailer=None))
             with TestClient(off, base_url="https://testserver") as client:

@@ -1292,19 +1292,24 @@ uv run pytest tests/test_web.py
 
   - **Onboarding** (EAR-58; spec `docs/specs/onboarding.md`, decision
     `docs/decisions/0010-onboarding.md`), for a signed-in user whose listener is unstarted.
-    Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
-    topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
-    words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
-    bad OPML is a 400 with the text kept; the step is `onboarding.submit_about`, shared with the
-    JSON API) and the subscribe page. The typed text is seeded through
-    the same parse and embed path as `/setup`, for the user's own listener; a model failure never
-    blocks. Finishing starts the listener and issues its feed token. The feed link is shown
-    once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
-    Podcasts, Overcast and Pocket Casts; `GET /onboarding/subscribe` later shows no URL, and
-    `POST /onboarding/feed-link` issues a new one (the old link keeps working for seven days,
-    `feed_tokens.GRACE`). Chosen topics are stored in `listener_topics`; the ranking does not
+    Two pages. `/onboarding/topics` is one form: topic cards (catalog topics, beta and `local`
+    ones left out, region topics in their own fieldset and never pre-checked), optional typed
+    words, a time zone and a preview that a script fills as boxes change. "Make my episode" saves
+    the topics, seeds the profile, sets the zone, starts the listener, issues the feed token,
+    queues the first episode (below) and shows step 2; 5 submits an hour per user, then 429 and
+    no model call. Each card's short text and colour are `about` and `section` in
+    `config/topics.yaml`, read from the file; a missing or unreadable file gives plain cards.
+    The typed text is seeded through the same parse and embed path as `/setup`, for the user's
+    own listener, by `onboarding.submit_about`, which the JSON API also calls (OPML is accepted
+    there and at `/setup`, not on this page); a model failure never blocks. Step 2,
+    `/onboarding/subscribe`, has one-tap links for Apple Podcasts, Overcast and Pocket Casts and
+    the private link with a copy button, shown once, in the response that creates it
+    (`no-store`); a later visit shows no URL, and `POST /onboarding/feed-link` issues a new one
+    (the old link keeps working for seven days, `feed_tokens.GRACE`). With podcast links
+    switched off, step 2 says so and offers no new link. `/onboarding/about`, the
+    old middle step, only redirects. Chosen topics are stored in `listener_topics`; the ranking does not
     read them yet. Every route is a 404 without a session or without a listener, and a started
-    user is sent to `/account` from steps 1 and 2.
+    user is sent to `/account` from step 1.
     Finishing is safe to submit twice (the listener row is locked, one setup row, one job) and
     the button disables on submit. With `FIRST_EPISODE_JOBS=1` it queues the first-episode job
     (above); the subscribe page shows its state in a `role="status"` notice and polls
@@ -1312,7 +1317,7 @@ uv run pytest tests/test_web.py
     own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
     JavaScript. `uv run pytest tests/test_jobs.py` covers it.
     **Time zone** (EAR-B32a; spec `docs/specs/time-zone-delivery.md`, decision
-    `docs/decisions/0015-time-zone-delivery.md`): the `/onboarding/about` step asks for one
+    `docs/decisions/0015-time-zone-delivery.md`): onboarding step 1 asks for one
     (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
     browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
     changed on `/account/topics` (`POST /account/time-zone`; a missing field is a 400 and changes

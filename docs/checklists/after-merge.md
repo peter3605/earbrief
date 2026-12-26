@@ -14,6 +14,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-B37: before merging PR #3, `gh pr checks 3` is green on its last commit (CI, ci-gate, image), and none of the three runs shows a "Node.js 20 is deprecated" annotation. The image build on 963101e was already clean; CI was still running when the twelfth run ended.
 
+- [ ] EAR-B44 and EAR-B46 go out in the same merge: between them the website has no podcast-list (OPML) import (decision 0031).
+
 ## After deploy
 
 - [ ] EAR-B38: merge after 07:00 ET. The next morning's `earbrief-run` log looks as it does today and ends `status=published`. If a listener's build ever crashes, the log has one line with their id and the exception's type, the others still publish, and the last line is `status=failed stage=error`.
@@ -46,11 +48,12 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
 
 - [ ] EAR-57: on production, open `/`, `/feedback?t=…` and `/listen/<name>?t=…` from a phone in light and in dark mode. Nothing scrolls sideways, buttons are easy to tap, and the player still plays and its thumbs still work.
-- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
+- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics and your own words, then your podcast app). Check the page reads well and nothing scrolls sideways.
 - [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
 - [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
+- [ ] EAR-B44: on a real phone, sign up with a test invite and add the podcast in Apple Podcasts, Overcast and Pocket Casts from step 2.
 - [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing. The `jobs` service already has the 300-cent global cap (EAR-47d, shared `*settings`), so first-episode jobs respect it.
-- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your feed" and the episode appears in a real podcast app within about five minutes.
+- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your podcast app" and the episode appears in a real podcast app within about five minutes.
 - [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
 - [ ] EAR-60: sign in on a phone and use each account page: play and rate today's episode on `/account`, change topics, add a rule in your own words and switch one off, get a new feed link and update the podcast app with it (the old link keeps working for 7 days).
 

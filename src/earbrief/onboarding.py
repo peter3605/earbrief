@@ -1,4 +1,4 @@
-"""Onboarding: pick topics, say what you want in your own words, subscribe (design 18.5, EAR-58).
+"""Onboarding: pick topics and say anything more, then subscribe (design 18.5, EAR-58, EAR-B44).
 
 The service functions behind ``/onboarding/*`` (docs/specs/onboarding.md, decision 0010). Routes
 stay thin and the iOS API reuses these. Every function takes the listener id from the caller,
@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, jobs, listeners, opml, preferences
+from earbrief import feed_tokens, jobs, listeners, opml, preferences, topics
 from earbrief import profile as profiles
 from earbrief.account import _run
 from earbrief.llm import LLMClient, TokenBudget
@@ -44,6 +44,24 @@ class OfferedTopic:
     name: str
     description: str
     region: str | None
+
+
+@dataclass(frozen=True)
+class TopicCard:
+    """A topic as step 1 shows it: the catalog file's short text and section colour."""
+
+    about: str | None
+    section: str | None
+
+
+def topic_cards() -> dict[str, TopicCard]:
+    """Card text and colour by topic key, from ``config/topics.yaml`` (EAR-B44).
+
+    Empty when the file cannot be read or is invalid, so the page shows descriptions on neutral
+    cards and never fails for it (EI-11).
+    """
+    catalog = topics.load_best_effort() or []
+    return {t.key: TopicCard(t.about, t.section) for t in catalog}
 
 
 def region_name(region: str) -> str:
@@ -113,6 +131,20 @@ def saved_keys(conn: Connection, listener_id: int) -> list[str]:
             """),
             {"l": listener_id},
         ).scalars()
+    )
+
+
+def lock_listener(conn: Connection, listener_id: int) -> bool:
+    """Lock the listener's row until commit and say whether onboarding already started it.
+
+    A double submit waits here for the first request, then finds the listener started.
+    """
+    return (
+        conn.execute(
+            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
+            {"l": listener_id},
+        ).scalar()
+        is True
     )
 
 
@@ -198,11 +230,7 @@ def complete(
     then finds the listener started, stores no second setup row and does not seed again. It still
     returns a working token (EAR-59).
     """
-    already = conn.execute(
-        text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
-        {"l": listener_id},
-    ).scalar()
-    if already:
+    if lock_listener(conn, listener_id):
         return finish(conn, listener_id, now=now)
     if result is None:
         preferences.store(conn, text_raw, [], episode_id=None, setup=True, listener_id=listener_id)
@@ -258,8 +286,8 @@ def submit_about(
     first_episode_jobs: bool,
     now: dt.datetime,
 ) -> str:
-    """Step 2: what the listener wants, an optional OPML export and a zone. Returns the raw feed
-    token, shown once.
+    """What the listener wants, an optional OPML export (the API only) and a zone. Returns the raw
+    feed token, shown once.
 
     Raises ``OnboardingError`` (``time-zone``, ``opml``, ``no-topics``) before anything is
     written. The started check and the rate limit belong to the caller, before this runs

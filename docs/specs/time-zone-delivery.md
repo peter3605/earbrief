@@ -19,7 +19,7 @@ In `src/earbrief/listeners.py` (or a small `time_zones.py` beside it):
   by `listener_id` (EI-4).
 - `listener_time_zone(conn, listener_id) -> ZoneInfo`.
 
-### Onboarding (`/onboarding/about`, the last step)
+### Onboarding (step 1, `/onboarding/topics`, since EAR-B44)
 - A labelled `<select name="time_zone">` ("Your time zone. Your episode is ready by 6am here.")
   listing `TIME_ZONES`, with `America/New_York` selected in the HTML.
 - A small inline script (same style as the page's existing one) selects the browser's zone

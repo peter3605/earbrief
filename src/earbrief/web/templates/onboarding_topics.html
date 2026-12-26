@@ -1,11 +1,97 @@
+{#- Step 1 of onboarding (EAR-B44, docs/specs/onboarding.md). The preview and its count need
+    script, so both start hidden and the form works without them. -#}
 {% extends "base.html" %}
-{% block title %}Pick your topics{% endblock %}
+{% block title %}What do you want to hear about?{% endblock %}
+{% block page_class %}page--wide{% endblock %}
+{% macro topic_card(topic) -%}
+  {%- set card = cards.get(topic.key) %}
+  <label class="topic-card{% if card and card.section %} section--{{ card.section }}{% endif %}">
+    <input type="checkbox" name="topics" value="{{ topic.key }}"{% if topic.key in checked %} checked{% endif %}>
+    <span class="topic-card__name">{{ topic.name }}</span>
+    <span class="topic-card__about">{{ card.about if card and card.about else topic.description }}</span>
+  </label>
+{%- endmacro %}
 {% block content %}
-  <h1>What do you want to hear about?</h1>
-  <p class="muted">Step 1 of 3</p>
+  <p class="muted">Step 1 of 2</p>
+  <h1 class="onboard-title">What do you want to hear about?</h1>
+  <p>Pick at least one. You can change this any time.</p>
   {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" action="/onboarding/topics">
-    {% include "_topic_fieldsets.html" %}
-    <button type="submit" class="button--primary">Continue</button>
+  <form method="post" action="/onboarding/topics" class="onboard"{% if not error %} data-detect-zone{% endif %}>
+    <div class="onboard__choices">
+      <fieldset class="topic-group">
+        <legend class="visually-hidden">Topics</legend>
+        <div class="topic-cards">
+          {% for topic in topics if not topic.region %}{{ topic_card(topic) }}{% endfor %}
+        </div>
+      </fieldset>
+      {% for region_name, region_topics in regions %}
+      <fieldset class="topic-group">
+        <legend>Local to {{ region_name }}</legend>
+        <div class="topic-cards">
+          {% for topic in region_topics %}{{ topic_card(topic) }}{% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+      <div class="field">
+        <label for="want">Anything more specific?</label>
+        <textarea id="want" name="want" maxlength="2000" placeholder="More about batteries. Less celebrity news.">{{ want }}</textarea>
+      </div>
+      {% include "_time_zone_select.html" %}
+    </div>
+    <aside class="episode" aria-label="Your episode so far">
+      <h2>Your first episode</h2>
+      <p class="episode__summary" role="status" hidden></p>
+      <ul class="episode__stack" aria-label="Picked topics" hidden>
+        {% for topic in topics %}
+        {%- set card = cards.get(topic.key) %}
+        <li class="section{% if card and card.section %} section--{{ card.section }}{% endif %}" data-topic="{{ topic.key }}" hidden>{{ topic.name }}</li>
+        {% endfor %}
+      </ul>
+      <p>Your topics shape it. The day’s news decides what makes it in.</p>
+      <p>{% if first_episode_jobs %}It’s usually ready within five minutes.{% else %}It arrives tomorrow morning.{% endif %}</p>
+      <button type="submit" class="button--large episode__go">Make my episode</button>
+    </aside>
   </form>
+{% endblock %}
+{% block scripts %}
+  <script>
+    (function () {
+      var form = document.querySelector('form[action="/onboarding/topics"]');
+      if (!form) return;
+      var select = form.querySelector('select[name="time_zone"]');
+      if (select && form.hasAttribute("data-detect-zone")) {
+        try {
+          var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          for (var i = 0; zone && i < select.options.length; i++) {
+            if (select.options[i].value === zone) { select.selectedIndex = i; break; }
+          }
+        } catch (e) {}
+      }
+      var summary = form.querySelector(".episode__summary");
+      var stack = form.querySelector(".episode__stack");
+      var button = form.querySelector('button[type="submit"]');
+      function update() {
+        var picked = {};
+        var count = 0;
+        form.querySelectorAll('input[name="topics"]').forEach(function (box) {
+          if (box.checked) { picked[box.value] = true; count++; }
+        });
+        stack.querySelectorAll("li").forEach(function (block) {
+          block.hidden = !picked[block.getAttribute("data-topic")];
+        });
+        stack.hidden = count === 0;
+        stack.classList.toggle("is-short", count < 3);
+        summary.textContent = count === 0 ? "Pick a topic to start building it."
+          : count === 1 ? "1 topic picked." : count + " topics picked.";
+      }
+      summary.hidden = false;
+      form.addEventListener("change", update);
+      // Going back to the page can restore ticks and leave the button disabled.
+      window.addEventListener("pageshow", function () { button.disabled = false; update(); });
+      form.addEventListener("submit", function () {
+        setTimeout(function () { button.disabled = true; }, 0);
+      });
+      update();
+    })();
+  </script>
 {% endblock %}

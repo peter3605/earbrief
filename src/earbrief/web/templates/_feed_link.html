@@ -1,7 +1,8 @@
-{#- The feed URL, its Copy button, the privacy hint and the three app links. Shared by onboarding
-    step 3 and POST /account/feed-link (EAR-60). Needs ``feed_url`` and ``app_links``. -#}
+{#- The private URL, its Copy button, the privacy hint and the three app links. Shown by
+    POST /account/feed-link (EAR-60); onboarding
+    step 2 has its own layout with the same ids. Needs ``feed_url`` and ``app_links``. -#}
     <div class="field">
-      <label for="feed-url">Your private feed link</label>
+      <label for="feed-url">Your private link</label>
       <input id="feed-url" type="text" readonly value="{{ feed_url }}">
     </div>
     <p>

@@ -95,7 +95,7 @@ When the user is signed in and started, the header nav shows: **Episode** (`/acc
   their podcast app.
 - `POST /account/feed-link`: `new_feed_link`, then render the subscribe content directly (status
   200, `Cache-Control: no-store`): the feed URL with its label and Copy button, and the three app
-  links, from the same partial onboarding step 3 uses.
+  links, from `_feed_link.html`.
 - **Feed off:** no form and no URL; one line saying the feed is not available yet (EI-11).
 
 ## `/feedback` and `/listen` move to the session (DESIGN §18.2)

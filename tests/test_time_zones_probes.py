@@ -99,8 +99,8 @@ def test_account_empty_or_missing_zone_is_400_and_changes_nothing(env: Env) -> N
 
 def test_onboarding_empty_zone_is_400_and_starts_nothing(site: OSite, conn: Connection) -> None:
     invite(site)
-    site.client.post("/onboarding/topics", data={"topics": ["world"]})
-    r = site.client.post("/onboarding/about", data={"want": "w", "time_zone": ""})
+    form = {"topics": ["world"], "want": "w", "time_zone": ""}
+    r = site.client.post("/onboarding/topics", data=form)
     assert r.status_code == 400 and "Pick a time zone from the list." in r.text
     lid = listener_of(conn)
     started = conn.execute(

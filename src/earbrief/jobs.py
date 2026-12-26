@@ -68,9 +68,11 @@ QUIET_UNTIL = dt.time(8, 0)
 #: What the subscribe page shows for each job state (docs/specs/first-episode-jobs.md).
 MESSAGES = {
     "none": "Your first episode arrives tomorrow morning.",
-    "queued": "Your first episode is queued. It's usually in your feed within five minutes.",
+    "queued": (
+        "Your first episode is queued. It\u2019s usually in your podcast app within five minutes."
+    ),
     "running": "Your first episode is being made now.",
-    "published": "Your first episode is in your feed.",
+    "published": "Your first episode is in your podcast app.",
     "later": "Your first episode will arrive tomorrow morning.",
 }
 #: The states the page keeps polling in.

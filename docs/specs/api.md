@@ -172,7 +172,7 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
 
 ### Service: `src/earbrief/onboarding.py`
 
-The about step's logic leaves `app.py`. `POST /onboarding/about` and the API route both call the same
+The about step's logic leaves `app.py`. `POST /onboarding/topics` (since EAR-B44) and the API route both call the same
 function, and the web page's behaviour, status codes and order of checks do not change.
 
 - `async interpret_setup(client, text_raw, known_topics, arm_topics, *, parse_model, embed_model,

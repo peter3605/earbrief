@@ -363,8 +363,8 @@ Ready to start (Peter, 2026-12-25).
 | ID | Task | Depends on | Status |
 |---|---|---|---|
 | EAR-B54 | Never show a private headline for a segment with no item |  | done |
-| EAR-B44 | Sign-up in two steps |  | in progress |
-| EAR-B45 | Rebuild Today | EAR-B44 | todo |
+| EAR-B44 | Sign-up in two steps |  | done |
+| EAR-B45 | Rebuild Today | EAR-B44 | in progress |
 | EAR-B46 | Build Your mix | EAR-B45 | todo |
 | EAR-B47 | Move the remaining pages to the new look | EAR-B46 | todo |
 | EAR-B48 | Plan shared stories (document only) |  | todo |

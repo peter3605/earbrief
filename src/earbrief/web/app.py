@@ -17,10 +17,11 @@
   set; off, ``/signin`` says so and the rest are 404. The logic is in
   :mod:`earbrief.accounts`; the session cookie is read by one dependency,
   :func:`current_user`. No existing route accepts the cookie.
-- ``GET/POST /onboarding/topics``, ``/onboarding/about``, ``GET /onboarding/subscribe``,
+- ``GET/POST /onboarding/topics``, ``GET /onboarding/subscribe``,
   ``GET /onboarding/first-episode`` (the first-episode job's progress, JSON, EAR-59) and
   ``POST /onboarding/feed-link`` — onboarding for an unstarted listener (EAR-58,
-  ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`.
+  ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`. The old
+  ``/onboarding/about`` step only redirects (EAR-B44).
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -1349,7 +1350,7 @@ def create_app(
     def subscribe_page(
         request: Request, user: accounts.SessionUser, conn: Connection, token: str | None
     ) -> HTMLResponse:
-        """Step 3. ``token`` is the raw token just issued, or None for the page without a URL."""
+        """Step 2. ``token`` is the raw token just issued, or None for the page without a URL."""
         assert user.listener_id is not None
         state = jobs.first_episode_state(conn, user.listener_id)
         feed_url = config.absolute("/feed.xml?t=" + token) if token and config.serves_feed else None
@@ -1360,8 +1361,10 @@ def create_app(
             feed_url=feed_url,
             app_links=onboarding.app_links(feed_url) if feed_url else [],
             started_only=token is None,
+            links_on=config.serves_feed,
             first_state=state,
             first_message=jobs.MESSAGES[state],
+            time_zone=listener_zones.listener_time_zone(conn, user.listener_id).key,
         )
 
     def topics_page(
@@ -1371,6 +1374,8 @@ def create_app(
         checked: set[str],
         status: int = 200,
         error: str | None = None,
+        want: str = "",
+        time_zone: str = listener_zones.DEFAULT_TIME_ZONE,
     ) -> HTMLResponse:
         offered, regions = onboarding.topic_groups(conn)
         return onboarding_page(
@@ -1380,8 +1385,12 @@ def create_app(
             status,
             topics=offered,
             regions=regions,
+            cards=onboarding.topic_cards(),
             checked=checked,
             error=error,
+            want=want,
+            time_zone=time_zone,
+            first_episode_jobs=config.first_episode_jobs,
         )
 
     def posted_zone(request: Request, missing: str = listener_zones.DEFAULT_TIME_ZONE) -> str:
@@ -1395,26 +1404,6 @@ def create_app(
         value = form.get("time_zone")
         return missing if value is None else str(value)
 
-    def about_page(
-        request: Request,
-        user: accounts.SessionUser,
-        status: int = 200,
-        error: str | None = None,
-        want: str = "",
-        dont_want: str = "",
-        time_zone: str = listener_zones.DEFAULT_TIME_ZONE,
-    ) -> HTMLResponse:
-        return onboarding_page(
-            request,
-            user,
-            "onboarding_about.html",
-            status,
-            error=error,
-            want=want,
-            dont_want=dont_want,
-            time_zone=time_zone,
-        )
-
     def not_found(request: Request) -> HTMLResponse:
         return notice(request, "Not found", "Not found.", 404)
 
@@ -1427,6 +1416,8 @@ def create_app(
         checked = onboarding.prechecked(conn, user.user_id, user.listener_id)
         return topics_page(request, user, conn, checked)
 
+    # Sync with one async step, like POST /setup: the parse and the embeddings run on the event
+    # loop, the database work in this thread, all in one transaction.
     @app.post("/onboarding/topics", include_in_schema=False, dependencies=signin_guard)
     def onboarding_topics_save(
         request: Request,
@@ -1434,40 +1425,7 @@ def create_app(
         user: CurrentUser,
         now: Now,
         topics: Annotated[list[str] | None, Form()] = None,
-    ) -> Response:
-        if user is None or user.listener_id is None:
-            return not_found(request)
-        if onboarding.is_started(conn, user.listener_id):
-            return redirect_to(request, user, "/account")
-        try:
-            onboarding.save_topics(conn, user.listener_id, topics or [], now=now)
-        except onboarding.OnboardingError:
-            return topics_page(
-                request, user, conn, set(topics or []), 400, error="Pick at least one topic."
-            )
-        return redirect_to(request, user, "/onboarding/about")
-
-    @app.get("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
-    def onboarding_about_form(request: Request, conn: Tx, user: CurrentUser) -> Response:
-        if user is None or user.listener_id is None:
-            return not_found(request)
-        if onboarding.is_started(conn, user.listener_id):
-            return redirect_to(request, user, "/account")
-        if not onboarding.saved_keys(conn, user.listener_id):
-            return redirect_to(request, user, "/onboarding/topics")
-        return about_page(request, user)
-
-    # Sync with one async step, like POST /setup: the parse and the embeddings run on the event
-    # loop, the database work in this thread, all in one transaction.
-    @app.post("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
-    def onboarding_about_save(
-        request: Request,
-        conn: Tx,
-        user: CurrentUser,
-        now: Now,
         want: Annotated[str, Form()] = "",
-        dont_want: Annotated[str, Form()] = "",
-        subscriptions: Annotated[UploadFile | None, File()] = None,
     ) -> Response:
         assert config.listen_salt
         if user is None or user.listener_id is None:
@@ -1475,36 +1433,37 @@ def create_app(
         listener_id = user.listener_id
         if onboarding.is_started(conn, listener_id):
             return redirect_to(request, user, "/account")
-        chosen = onboarding.chosen_topics(conn, listener_id)
-        if not chosen:
-            return redirect_to(request, user, "/onboarding/topics")
+        picked = set(topics or [])
         # A missing field (an old cached page) means the default; a bad one is refused.
         zone = posted_zone(request)
-        if not listener_zones.valid_time_zone(zone):
-            return about_page(
-                request, user, 400, "Pick a time zone from the list.", want, dont_want
+
+        def refuse(status: int, error: str) -> HTMLResponse:
+            # A zone the list lacks would select nothing, and the browser would take the first.
+            shown = (
+                zone if listener_zones.valid_time_zone(zone) else listener_zones.DEFAULT_TIME_ZONE
             )
+            return topics_page(request, user, conn, picked, status, error, want, shown)
+
+        if not picked & {t.key for t in onboarding.onboarding_topics(conn)}:
+            return refuse(400, "Pick at least one topic.")
+        if not listener_zones.valid_time_zone(zone):
+            return refuse(400, "Pick a time zone from the list.")
         key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
         if not accounts.allow(
             conn, "onboarding", key, limit=ONBOARDING_LIMIT, window=SIGNIN_WINDOW, now=now
         ):
-            return about_page(
-                request,
-                user,
-                429,
-                "Too many tries. Wait an hour and try again.",
-                want,
-                dont_want,
-                zone,
-            )
-        data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
-        try:
+            return refuse(429, "Too many tries. Wait an hour and try again.")
+        if onboarding.lock_listener(conn, listener_id):
+            # A double submit: the first request did the work. Only a working link is owed.
+            token = onboarding.finish(conn, listener_id, now=now)
+        else:
+            onboarding.save_topics(conn, listener_id, topics or [], now=now)
             token = onboarding.submit_about(
                 conn,
                 listener_id,
                 want=want,
-                dont_want=dont_want,
-                opml_data=data,
+                dont_want="",
+                opml_data=None,
                 time_zone=zone,
                 llm=llm_client,
                 parse_model=config.preferences_model,
@@ -1512,17 +1471,20 @@ def create_app(
                 first_episode_jobs=config.first_episode_jobs,
                 now=now,
             )
-        except onboarding.OnboardingError as exc:
-            if exc.args[0] == "opml":
-                return about_page(
-                    request, user, 400, "That file isn't an OPML export.", want, dont_want, zone
-                )
-            if exc.args[0] == "time-zone":
-                return about_page(
-                    request, user, 400, "Pick a time zone from the list.", want, dont_want
-                )
-            return redirect_to(request, user, "/onboarding/topics")
         return subscribe_page(request, user, conn, token)
+
+    @app.api_route(
+        "/onboarding/about",
+        methods=["GET", "POST"],
+        include_in_schema=False,
+        dependencies=signin_guard,
+    )
+    def onboarding_about(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        """The old step 2: a redirect for bookmarks and open tabs. Writes nothing."""
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        started = onboarding.is_started(conn, user.listener_id)
+        return redirect_to(request, user, "/account" if started else "/onboarding/topics")
 
     @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
     def onboarding_subscribe(request: Request, conn: Tx, user: CurrentUser) -> Response:

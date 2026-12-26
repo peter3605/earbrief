@@ -1,5 +1,5 @@
-{#- The topic checkboxes: main topics, then each region's opt-in group. Shared by onboarding step 1
-    and /account/topics (EAR-60). Needs ``topics``, ``regions`` and ``checked``. -#}
+{#- The topic checkboxes of /account/topics (EAR-60): main topics, then each region's opt-in group.
+    Onboarding step 1 draws its own cards (EAR-B44). Needs ``topics``, ``regions`` and ``checked``. -#}
     <fieldset>
       <legend>Topics</legend>
       {% for topic in topics if not topic.region %}
