@@ -1336,7 +1336,10 @@ uv run pytest tests/test_web.py
     link keeps working for seven days. With the feed off there is no form. Every page is a 404
     without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
     A session POST whose `Origin` header is present and not the site's gets 403 and changes
-    nothing.
+    nothing. One exception: `Origin: null`, which browsers send for our own forms because of
+    `no-referrer`, is accepted only with `Sec-Fetch-Site: same-origin` (decision
+    `docs/decisions/0032-null-origin-on-our-own-forms.md`).
+    `uv run pytest tests/test_same_origin.py`
   - **Account deletion** (EAR-60b; spec `docs/specs/account-deletion.md`, decision
     `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete` asks
     the user to type "delete", then removes in one transaction every row keyed by their listener

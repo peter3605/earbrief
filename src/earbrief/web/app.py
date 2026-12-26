@@ -1167,9 +1167,15 @@ def create_app(
 
         A second guard beside ``SameSite=Lax`` (decision 0012). No ``Origin``: allowed. No
         ``PUBLIC_BASE_URL``: no check. Token-authenticated POSTs do not call this.
+
+        Our pages are sent with ``Referrer-Policy: no-referrer``, so a browser posts our own
+        forms with ``Origin: null``. That is accepted only with ``Sec-Fetch-Site: same-origin``,
+        which the browser sets and a page cannot (decision 0032).
         """
         origin = request.headers.get("origin")
         if origin is None or not config.public_base_url:
+            return
+        if origin == "null" and request.headers.get("sec-fetch-site") == "same-origin":
             return
         if _origin_of(origin) != _origin_of(config.public_base_url):
             raise HTTPException(status_code=403)

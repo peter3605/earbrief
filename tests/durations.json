@@ -75,6 +75,7 @@
   "tests/test_run_concurrency_more.py": 83.9,
   "tests/test_run_crash.py": 124.7,
   "tests/test_run_crash_more.py": 138.1,
+  "tests/test_same_origin.py": 8.0,
   "tests/test_sample.py": 1.0,
   "tests/test_schema.py": 5.0,
   "tests/test_script.py": 13.2,

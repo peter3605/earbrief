@@ -22,7 +22,8 @@ Every page and form below is for a **signed-in, started** user (session cookie, 
 new account forms, and `/feedback` and `/listen` POSTs when they use the session, below) rejects a
 request whose `Origin` header is present and is not the origin of `PUBLIC_BASE_URL`, with 403 and no
 change. No `Origin` header: allowed (the cookie is `SameSite=Lax`). `PUBLIC_BASE_URL` unset: no
-check. One helper in `src/earbrief/web/app.py` (or `web/` beside it), used as a dependency. Token-
+check. `Origin: null` (what browsers send for our own forms, because of `no-referrer`) is accepted only
+with `Sec-Fetch-Site: same-origin`, compared exactly (decision 0032). One helper in `src/earbrief/web/app.py` (or `web/` beside it), used as a dependency. Token-
 authenticated POSTs (`?t=`) are unchanged.
 
 ## The service module
