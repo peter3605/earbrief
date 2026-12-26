@@ -7,27 +7,39 @@
     },
     {
       "start_s": 11.424,
-      "title": "China investigates Politburo member Chen Jining in anti-corruption probe"
+      "title": "China investigates Politburo member Chen Jining in anti-corruption probe",
+      "section": "world",
+      "short_title": "China investigates Politburo member Chen Jining"
     },
     {
       "start_s": 70.992,
-      "title": "Dell stock rises as AI demand drives sales more than doubling"
+      "title": "Dell stock rises as AI demand drives sales more than doubling",
+      "section": "business",
+      "short_title": "Dell rises as AI demand more than doubles sales"
     },
     {
       "start_s": 145.104,
-      "title": "Tom Hart becomes Max Verstappen’s new race engineer"
+      "title": "Tom Hart becomes Max Verstappen’s new race engineer",
+      "section": "sports",
+      "short_title": "Tom Hart is Max Verstappen’s new race engineer"
     },
     {
       "start_s": 205.488,
-      "title": "Minutes released for Federal Reserve discount rate meetings in October 2026"
+      "title": "Minutes released for Federal Reserve discount rate meetings in October 2026",
+      "section": "business",
+      "short_title": "Fed releases minutes from its discount rate meetings"
     },
     {
       "start_s": 270.0,
-      "title": "Five drivers most likely to win Qatar Grand Prix identified"
+      "title": "Five drivers most likely to win Qatar Grand Prix identified",
+      "section": "sports",
+      "short_title": "Five drivers most likely to win in Qatar"
     },
     {
       "start_s": 326.232,
-      "title": "Orioles add 'Fastball Freddy' to rotation with franchise-record deal"
+      "title": "Orioles add 'Fastball Freddy' to rotation with franchise-record deal",
+      "section": "sports",
+      "short_title": "Orioles sign ‘Fastball Freddy’ to a record deal"
     },
     {
       "start_s": 380.016,

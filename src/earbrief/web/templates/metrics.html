@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}earbrief metrics{% endblock %}
 {% block page_class %}page--wide page--metrics{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/metrics.css">{% endblock %}
 {% block content %}
   {%- macro bar_chart(bars, top, fmt, name, cls="bar", labelled=false) -%}
     <svg class="chart" viewBox="-34 -6 {{ width + 40 }} {{ height + (30 if labelled else 12) }}" role="img" aria-label="{{ name }}">

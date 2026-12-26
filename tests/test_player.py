@@ -83,12 +83,18 @@ async def test_the_player_plays_the_episode_with_its_chapters(
 
     assert page.status_code == 200
     assert f'src="/audio/{episode}.mp3"' in page.text
-    # One seek button per chapter, at the chapter's start, as the feed's chapters have them.
-    for start_ms, _ in SPANS:
-        assert f'class="seek" data-start="{start_ms / 1000}"' in page.text
-    for title in ["Open", *headlines(conn, episode), "Sign-off"]:
-        assert f"<span>{title}</span>" in page.text
-    assert "<time>0:31</time>" in page.text
+    # One row and scrubber part per story, at the chapter's start, as the feed's chapters have
+    # them. The open and the sign-off are not listed.
+    for start_ms, _ in SPANS[1:-1]:
+        assert f'data-start="{start_ms / 1000}"' in page.text
+    for start_ms, _ in (SPANS[0], SPANS[-1]):
+        assert f'data-start="{start_ms / 1000}"' not in page.text
+    for title in headlines(conn, episode):
+        assert f'<span class="queue__title">{title}</span>' in page.text
+        assert f'aria-label="Skip to: {title}"' in page.text
+    for title in ["Open", "Sign-off"]:
+        assert f'data-title="{title}"' not in page.text
+    assert '<time class="queue__length">0:27</time>' in page.text
     # The audio served under that src is the episode, range support and all.
     audio = client.get(f"/audio/{episode}.mp3", headers={"Range": "bytes=0-2"})
     assert audio.status_code == 206 and audio.content == b"ID3"
@@ -189,7 +195,7 @@ async def test_without_script_a_thumb_redirects_back_to_the_player_showing_it(
     assert response.status_code == 303
     assert response.headers["location"] == f"/listen/{episode}?t={TOKEN}#chapter-{first}"
     assert f'id="chapter-{first}"' in page.text
-    assert 'aria-label="thumbs down: ' in page.text
+    assert 'aria-label="Less like this: ' in page.text
     pressed = page.text.split(f'value="{first}"')[2]  # the thumbs-down form
     assert 'aria-pressed="true"' in pressed.split("</form>")[0]
 

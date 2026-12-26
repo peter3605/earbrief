@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Your feed link{% endblock %}
+{% block title %}Where do you want to listen?{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/onboarding.css">{% endblock %}
 {% block content %}
-  <h1>Your feed link</h1>
-  <p class="muted">Step 3 of 3</p>
+  <p class="muted">Step 2 of 2</p>
+  <h1>Where do you want to listen?</h1>
   {% if feed_url %}
     <p class="notice notice--ok" role="status" aria-live="polite" id="first-episode" data-state="{{ first_state }}">You’re set up. {{ first_message }}</p>
     {% if first_state in ("queued", "running") %}
     <noscript><p><a href="/onboarding/subscribe">Check again</a></p></noscript>
     {% endif %}
-    {% include "_feed_link.html" %}
-    <p><a href="/account">Done</a></p>
-  {% elif started_only %}
-    <p>You’re set up. Your feed link was shown once, when you finished, and can’t be shown again.</p>
+    {% include "_app_rows.html" %}
+  {% elif started_only and links_on %}
+    <p>You’re set up. Your private link was shown once, when you finished, and can’t be shown again.</p>
     {% if first_state != "none" %}
     <p class="notice notice--ok" role="status" aria-live="polite" id="first-episode" data-state="{{ first_state }}">{{ first_message }}</p>
     {% if first_state in ("queued", "running") %}
@@ -19,15 +19,23 @@
     {% endif %}
     {% endif %}
     <form method="post" action="/onboarding/feed-link">
-      <button type="submit" class="button--danger">Get a new feed link</button>
+      <button type="submit" class="button--danger">Get a new link</button>
       <p class="field__hint">Your old link keeps working in podcast apps for seven days, then stops. You will need to add the new one.</p>
     </form>
-    <p><a href="/account">Done</a></p>
   {% else %}
-    <p class="notice" role="status">You’re set up. {{ first_message }}</p>
-    <p class="notice notice--warn" role="status">Feeds are switched off right now; your link will appear on your account page.</p>
-    <p><a href="/account">Done</a></p>
+    {#- Links are switched off. On a later visit with no job there is no morning to promise. #}
+    {% if started_only and first_state == "none" %}
+    <p>You’re set up.</p>
+    {% else %}
+    <p class="notice notice--ok" role="status" aria-live="polite" id="first-episode" data-state="{{ first_state }}">You’re set up. {{ first_message }}</p>
+    {% if first_state in ("queued", "running") %}
+    <noscript><p><a href="/onboarding/subscribe">Check again</a></p></noscript>
+    {% endif %}
+    {% endif %}
+    <p class="notice notice--warn" role="status">Podcast links are switched off right now; yours will appear on your account page.</p>
   {% endif %}
+    <p class="done-row"><a class="button button--primary button--large app-done" href="/account">Done</a></p>
+    <p class="zone-line">Time zone: <strong>{{ time_zone.split("/")|last|replace("_", " ") }}</strong> <a href="/account/mix">Change</a></p>
 {% endblock %}
 {% block scripts %}
   {% if first_state in ("queued", "running") %}

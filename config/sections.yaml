@@ -17,3 +17,15 @@ sections:
 
 # The section for a topic not listed above.
 default: the news
+
+# What pages and the app show for each section (EAR-B42, docs/specs/story-sections.md).
+# Keys are a public contract: lowercase letters, never renamed. The default section has
+# no entry, so a story with an unlisted topic shows no section.
+display:
+  world news: {key: world, label: World}
+  politics: {key: politics, label: Politics}
+  local news: {key: local, label: Local}
+  science and health: {key: science, label: Science}
+  sports: {key: sports, label: Sports}
+  tech: {key: tech, label: Tech}
+  business: {key: business, label: Business}

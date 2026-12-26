@@ -136,7 +136,8 @@
         "title": "EpisodeDetailOut",
         "type": "object"
       },
-      "EpisodeOut": {
+      "EpisodeListItemOut": {
+        "description": "Its own class, so ``stories`` stays out of the detail reply.",
         "properties": {
           "date": {
             "format": "date",
@@ -158,6 +159,20 @@
             "title": "Id",
             "type": "integer"
           },
+          "stories": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StoryOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stories"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -169,14 +184,14 @@
           "title",
           "duration_s"
         ],
-        "title": "EpisodeOut",
+        "title": "EpisodeListItemOut",
         "type": "object"
       },
       "EpisodesOut": {
         "properties": {
           "episodes": {
             "items": {
-              "$ref": "#/components/schemas/EpisodeOut"
+              "$ref": "#/components/schemas/EpisodeListItemOut"
             },
             "title": "Episodes",
             "type": "array"
@@ -602,6 +617,24 @@
         "title": "RulesOut",
         "type": "object"
       },
+      "SectionOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "SectionOut",
+        "type": "object"
+      },
       "SegmentOut": {
         "properties": {
           "end_s": {
@@ -618,6 +651,16 @@
               }
             ],
             "title": "Rating"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "segment_id": {
             "anyOf": [
@@ -733,6 +776,30 @@
           "url"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "StoryOut": {
+        "properties": {
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "section",
+          "duration_s"
+        ],
+        "title": "StoryOut",
         "type": "object"
       },
       "TopicOut": {

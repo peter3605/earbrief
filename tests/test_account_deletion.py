@@ -412,7 +412,7 @@ def test_the_delete_page_says_what_goes_and_has_the_form(env: Env) -> None:
 
 
 def test_the_account_page_links_to_it_for_a_listener(env: Env) -> None:
-    assert 'href="/account/delete"' in env.client.get("/account").text
+    assert 'href="/account/delete"' in env.client.get("/account/settings").text
 
 
 def test_a_missing_or_wrong_confirmation_is_400_and_deletes_nothing(env: Env) -> None:
@@ -476,6 +476,8 @@ def test_the_page_is_404_without_a_session_and_303_for_an_unstarted_listener(env
 def test_the_admin_gets_404_and_no_link(env: Env) -> None:
     env.conn.execute(text("UPDATE users SET is_admin = true WHERE id = :u"), {"u": env.me_user})
     assert 'href="/account/delete"' not in env.client.get("/account").text
+    settings = env.client.get("/account/settings")
+    assert settings.status_code == 200 and 'href="/account/delete"' not in settings.text
     assert env.client.get("/account/delete").status_code == 404
     assert post_delete(env).status_code == 404
     assert rows_for(env.conn, "listeners", "id", env.me) == 1
@@ -487,6 +489,8 @@ def test_the_primary_listeners_user_gets_404_too(env: Env) -> None:
     env.conn.execute(text("UPDATE listeners SET started_at = now() WHERE id = 1"))
     env.client.cookies.set(SESSION_COOKIE, accounts.create_session(env.conn, owner, now=T0))
     assert 'href="/account/delete"' not in env.client.get("/account").text
+    settings = env.client.get("/account/settings")
+    assert settings.status_code == 200 and 'href="/account/delete"' not in settings.text
     assert env.client.get("/account/delete").status_code == 404
     assert post_delete(env).status_code == 404
 

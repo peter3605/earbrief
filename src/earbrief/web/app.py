@@ -12,15 +12,17 @@
 - ``GET /privacy`` and ``GET /terms`` — the draft legal pages (EAR-62), public,
   rendered from templates and ``LEGAL_CONTACT_EMAIL`` only (EI-5).
 - ``GET/POST /signin``, ``GET/POST /signin/confirm``, ``POST /signout`` and
-  ``GET /account`` — accounts (EAR-54, ``docs/specs/accounts.md``). Sign-in is on
+  ``GET /account`` and ``GET /account/settings`` — accounts (EAR-54,
+  ``docs/specs/accounts.md``). Sign-in is on
   only when the mail settings, ``LISTEN_SALT`` and ``PUBLIC_BASE_URL`` are all
   set; off, ``/signin`` says so and the rest are 404. The logic is in
   :mod:`earbrief.accounts`; the session cookie is read by one dependency,
   :func:`current_user`. No existing route accepts the cookie.
-- ``GET/POST /onboarding/topics``, ``/onboarding/about``, ``GET /onboarding/subscribe``,
+- ``GET/POST /onboarding/topics``, ``GET /onboarding/subscribe``,
   ``GET /onboarding/first-episode`` (the first-episode job's progress, JSON, EAR-59) and
   ``POST /onboarding/feed-link`` — onboarding for an unstarted listener (EAR-58,
-  ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`.
+  ``docs/specs/onboarding.md``); the logic is in :mod:`earbrief.onboarding`. The old
+  ``/onboarding/about`` step only redirects (EAR-B44).
 - ``GET /healthz`` — for the deploy target to probe.
 - ``GET /feed.xml?t=<token>`` — RSS 2.0 with the iTunes namespace, one item per
   published episode (the latest :data:`FEED_LIMIT`). The token is the only
@@ -113,15 +115,16 @@ import datetime as dt
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.utils import format_datetime
 from functools import partial
 from html import escape
 from pathlib import Path
-from typing import Annotated, TypeVar
+from typing import Annotated, Any, TypeVar
 from urllib.parse import urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -176,7 +179,14 @@ from earbrief.ingest import FeedItem
 from earbrief.listeners import PRIMARY
 from earbrief.llm import LLMClient, ProviderNotConfiguredError, client_from_env
 from earbrief.mailer import Mailer, MailError
-from earbrief.publish import PublishConfig, chapters, episode_title, load_segments
+from earbrief.publish import (
+    PublishConfig,
+    chapters,
+    episode_title,
+    load_segments,
+    story_words,
+)
+from earbrief.script import visible_raw_item
 from earbrief.tts import DEFAULT_AUDIO_DIR
 from earbrief.web import media
 from earbrief.web import sample as samples
@@ -335,10 +345,26 @@ class WebConfig:
         return self.public_base_url.rstrip("/") + path
 
 
-#: What ``/account/rules?added=`` says.
-RULES_MESSAGES = {
-    "1": "Added.",
-    "0": "Saved your words, but no rule could be read from them. Try saying it another way.",
+#: What ``/account/mix?done=`` says. An unknown value says nothing.
+MIX_MESSAGES = {
+    "topics": "Topics saved.",
+    "zone": "Saved.",
+    "words": "Added.",
+    "no-change": (
+        "Saved your words, but we couldn\u2019t turn them into a change. Try saying it another way."
+    ),
+    "shows": "Imported. Your next episode takes them into account.",
+    "shows-known": "There was nothing new to add from that list.",
+}
+
+#: The status and alert for each ``OnboardingError`` of an import.
+IMPORT_ERRORS = {
+    "opml": (400, "That file isn\u2019t a podcast list we can read. Nothing was saved."),
+    "no-shows": (400, "We found no podcasts in that file. Nothing was saved."),
+    "unavailable": (
+        503,
+        "We couldn\u2019t read that right now. Nothing was saved. Try again later.",
+    ),
 }
 
 
@@ -556,14 +582,20 @@ _PUBLISHED = text("""
     LIMIT :limit
 """)
 
-_STORIES = text("""
-    SELECT s.episode_id, i.title, r.url
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+# In this and ``_SEGMENT_STORIES``, title and url are NULL for an item the episode's listener may
+# not see (EI-4, EAR-B54).
+_STORIES = text(f"""
+    SELECT g.episode_id,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN r.url END AS url
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
-    WHERE s.episode_id = ANY(:ids) AND s.kind = 'story'
-    ORDER BY s.episode_id, s.position
+    JOIN sources s ON s.id = r.source_id
+    WHERE g.episode_id = ANY(:ids) AND g.kind = 'story'
+    ORDER BY g.episode_id, g.position
 """)
 
 _IS_PUBLISHED = text("""
@@ -581,14 +613,18 @@ _EPISODE_ON = text("""
     WHERE listener_id = 1 AND episode_date = :day
 """)
 
-_SEGMENT_STORIES = text("""
-    SELECT s.position, i.title, r.url
-    FROM segments s
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+_SEGMENT_STORIES = text(f"""
+    SELECT g.position,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN r.url END AS url
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
     JOIN raw_items r ON r.id = i.raw_item_id
-    WHERE s.episode_id = :id AND s.kind = 'story'
-    ORDER BY s.position
+    JOIN sources s ON s.id = r.source_id
+    WHERE g.episode_id = :id AND g.kind = 'story'
+    ORDER BY g.position
 """)
 
 _SOURCES = text("""
@@ -608,7 +644,17 @@ def _sub(parent: ET.Element, tag: str, value: str | None = None, **attrs: str) -
     return element
 
 
-def _description(stories: list[tuple[str, str]], links: list[tuple[str, str]] | None = None) -> str:
+def _numbered(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Story rows, in order, with "Story N" for a hidden headline; its url stays None."""
+    return [
+        {**row, "title": row["title"] if row["title"] is not None else story_words(n)}
+        for n, row in enumerate(rows, start=1)
+    ]
+
+
+def _description(
+    stories: list[tuple[str | None, str | None]], links: list[tuple[str, str]] | None = None
+) -> str:
     # Plain HTML in the item description; ElementTree escapes it, which is
     # the RSS 2.0 way to carry markup (equivalent to CDATA for readers).
     # ``links`` (label, absolute URL) open the notes: the feedback page and the
@@ -618,6 +664,8 @@ def _description(stories: list[tuple[str, str]], links: list[tuple[str, str]] | 
     ]
     lines += [
         f'{n}. {escape(title)} — <a href="{escape(url, quote=True)}">source</a>'
+        if title is not None and url is not None
+        else f"{n}. {story_words(n)}"
         for n, (title, url) in enumerate(stories, start=1)
     ]
     return "<br/>\n".join(lines) or "Today's briefing."
@@ -634,7 +682,7 @@ def build_feed(
     episodes = (
         conn.execute(_PUBLISHED, {"listener": listener_id, "limit": FEED_LIMIT}).mappings().all()
     )
-    stories: dict[int, list[tuple[str, str]]] = {}
+    stories: dict[int, list[tuple[str | None, str | None]]] = {}
     if episodes:
         for row in conn.execute(_STORIES, {"ids": [e["id"] for e in episodes]}).mappings():
             stories.setdefault(row["episode_id"], []).append((row["title"], row["url"]))
@@ -805,7 +853,9 @@ def admin_context(conn: Connection, today: dt.date) -> dict:
     """What the admin page shows: today's episode (or ``None``) and the sources."""
     episode = conn.execute(_EPISODE_ON, {"day": today}).mappings().first()
     stories = (
-        conn.execute(_SEGMENT_STORIES, {"id": episode["id"]}).mappings().all() if episode else []
+        _numbered(conn.execute(_SEGMENT_STORIES, {"id": episode["id"]}).mappings().all())
+        if episode
+        else []
     )
     return {
         "today": today,
@@ -820,9 +870,9 @@ def admin_context(conn: Connection, today: dt.date) -> dict:
 
 #: What the page says after a redirect, keyed by the ``m`` parameter.
 FEEDBACK_MESSAGES = {
-    "saved": "Saved. The rules below apply from the next episode.",
-    "no-rules": "Saved, but no rule came from it. Try saying what to have more or less of.",
-    "unparsed": "Saved, but it could not be turned into rules right now.",
+    "saved": "Saved. The changes below apply from the next episode.",
+    "no-rules": "Saved, but nothing changed. Try saying what to have more or less of.",
+    "unparsed": "Saved, but it could not be turned into changes right now.",
     "empty": "Nothing to save: the box was empty.",
     "too-long": f"Too long to save: keep it under {preferences.MAX_TEXT} characters.",
     "updated": "Updated.",
@@ -837,16 +887,23 @@ def feedback_context(
     message: str | None,
     *,
     listener_id: int = PRIMARY,
+    now: dt.datetime | None = None,
 ) -> dict:
     """What the feedback page shows. ``token`` is None on a page reached by the session: no URL
     on it then carries a ``t`` (EAR-60)."""
+    tags = episodes.story_sections(conn, listener_id=listener_id, episode_ids=[episode["id"]])
+    now = now or dt.datetime.now(dt.UTC)
+    zone = listener_zones.listener_time_zone(conn, listener_id)
     return {
         "episode": episode,
         "title": episode_title(episode["episode_date"]),
         "query": _query(episode["id"], token),
         "listen_url": _listen_path(episode["id"], token),
-        "segments": episodes.rated_stories(conn, episode["id"]),
-        "submissions": preferences.submissions(conn, listener_id=listener_id),
+        "segments": [
+            {**segment, "section": tags.get(segment["id"])}
+            for segment in _numbered(episodes.rated_stories(conn, episode["id"]))
+        ],
+        "said": [(g, said_day(g.created_at, now, zone)) for g in account.rules(conn, listener_id)],
         "message": FEEDBACK_MESSAGES.get(message or ""),
     }
 
@@ -900,24 +957,52 @@ def _timestamp(ms: int) -> str:
     return f"{minutes}:{seconds:02d}"
 
 
+def day_heading(episode_date: dt.date, today: dt.date) -> str:
+    """The player's heading: the weekday for the last seven days, else the date.
+
+    ``today`` is the date now in the listener's zone (``docs/specs/today-page.md``).
+    """
+    if 0 <= (today - episode_date).days <= 6:
+        return f"{episode_date:%A}\u2019s episode"
+    year = "" if episode_date.year == today.year else f", {episode_date.year}"
+    return f"Episode for {episode_date:%B} {episode_date.day}{year}"
+
+
+def said_day(said: dt.datetime, now: dt.datetime, zone: dt.tzinfo) -> str:
+    """The day something was said, in the listener's zone (``docs/specs/your-mix.md``)."""
+    day, today = said.astimezone(zone).date(), now.astimezone(zone).date()
+    if day == today:
+        return "Today"
+    if day == today - dt.timedelta(days=1):
+        return "Yesterday"
+    year = "" if day.year == today.year else f", {day.year}"
+    return f"{day:%B} {day.day}{year}"
+
+
 def player_context(
     conn: Connection,
     episode: dict,
     token: str | None,
     config: WebConfig | None = None,
     listener_id: int = PRIMARY,
+    *,
+    now: dt.datetime | None = None,
 ) -> dict:
-    """What the player shows: the episode's chapters, each story's with its thumb.
+    """What the player shows: the episode's chapters, each story's with its thumb and section.
 
     Chapters come from :func:`~earbrief.publish.chapters`, as the feed's do, so
-    the player seeks to the same spans an app shows.
+    the player seeks to the same spans an app shows. ``listed`` chapters (all but the open and
+    the sign-off, told apart by segment kind) make the running order and the scrubber.
     """
     segments = [s for s in load_segments(conn, episode["id"]) if s.start_ms is not None]
     ratings = episodes.ratings(conn, episode["id"])
     whys = segment_why(conn, listener_id=listener_id, episode_id=episode["id"])
+    tags = episodes.story_sections(conn, listener_id=listener_id, episode_ids=[episode["id"]])
+    zone = listener_zones.listener_time_zone(conn, listener_id)
+    today = (now or dt.datetime.now(dt.UTC)).astimezone(zone).date()
     return {
         "episode": episode,
-        "title": episode_title(episode["episode_date"]),
+        "heading": day_heading(episode["episode_date"], today),
         "audio_src": (
             signed_media_path(config, "audio", listener_id, episode["id"])
             if config is not None and config.media_signing_key
@@ -930,11 +1015,13 @@ def player_context(
             {
                 "start_s": c.start_ms / 1000,
                 "end_s": c.end_ms / 1000,
-                "timestamp": _timestamp(c.start_ms),
+                "length": _timestamp(c.end_ms - c.start_ms),
+                "listed": s.kind not in ("open", "signoff"),
                 "title": c.title,
                 "segment_id": s.id if s.kind == "story" else None,
                 "rating": ratings.get(s.id),
                 "why": whys.get(s.id) if s.kind == "story" else None,
+                "section": tags.get(s.id),
             }
             for s, c in zip(segments, chapters(segments), strict=True)
         ],
@@ -1064,6 +1151,8 @@ def create_app(
     sample = samples.load()
     if sample is None:
         log.warning("no demo sample in %s: / will say so", samples.SAMPLE_DIR)
+    # The slim image has no system MIME table to tell Python what a .woff2 is.
+    mimetypes.add_type("font/woff2", ".woff2")
     app.mount("/static", StaticFiles(directory=samples.STATIC_DIR, check_dir=False), name="static")
 
     def share_context(path: str) -> dict[str, str | None]:
@@ -1130,9 +1219,15 @@ def create_app(
 
         A second guard beside ``SameSite=Lax`` (decision 0012). No ``Origin``: allowed. No
         ``PUBLIC_BASE_URL``: no check. Token-authenticated POSTs do not call this.
+
+        Our pages are sent with ``Referrer-Policy: no-referrer``, so a browser posts our own
+        forms with ``Origin: null``. That is accepted only with ``Sec-Fetch-Site: same-origin``,
+        which the browser sets and a page cannot (decision 0032).
         """
         origin = request.headers.get("origin")
         if origin is None or not config.public_base_url:
+            return
+        if origin == "null" and request.headers.get("sec-fetch-site") == "same-origin":
             return
         if _origin_of(origin) != _origin_of(config.public_base_url):
             raise HTTPException(status_code=403)
@@ -1232,7 +1327,7 @@ def create_app(
         return response
 
     @app.get("/account", include_in_schema=False, dependencies=signin_guard)
-    def account_home(request: Request, conn: Tx, user: CurrentUser) -> Response:
+    def account_home(request: Request, conn: Tx, now: Now, user: CurrentUser) -> Response:
         if user is None:
             return notice(request, "Not found", "Not found.", 404)
         if user.listener_id is None:
@@ -1242,24 +1337,41 @@ def create_app(
         if isinstance(listener, Response):
             return listener
         summary = account.latest_episode(conn, listener)
-        context: dict[str, object] = {
-            "email": user.email,
-            "episode": None,
-            "can_delete": not (user.is_admin or listener == PRIMARY),
-        }
+        context: dict[str, object] = {"episode": None, "podcast_app": True}
         if summary is None:
             state = jobs.first_episode_state(conn, listener)
             context["first_message"] = jobs.MESSAGES[state]
+            context["check_again"] = state in jobs.LIVE_STATES
         else:
             episode = _published_episode(conn, summary.id, listener)
-            context.update(player_context(conn, episode, None, config, listener))
+            context.update(player_context(conn, episode, None, config, listener, now=now))
         return account_page(request, user, "account_episode.html", **context)
+
+    @app.get("/account/settings", include_in_schema=False, dependencies=signin_guard)
+    def account_settings(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return account_page(
+            request,
+            user,
+            "account_settings.html",
+            email=user.email,
+            can_delete=not (user.is_admin or listener == PRIMARY),
+        )
 
     # ── Waitlist (EAR-55) ──────────────────────────────────────────────────
 
     @app.get("/waitlist", include_in_schema=False, dependencies=signin_guard)
     def waitlist_form(request: Request, conn: Conn) -> HTMLResponse:
-        return page(request, "waitlist.html", error=None, offered=accounts.offered_topics(conn))
+        return page(
+            request,
+            "waitlist.html",
+            error=None,
+            offered=accounts.offered_topics(conn),
+            cards=onboarding.topic_cards(),
+        )
 
     @app.post("/waitlist", include_in_schema=False, dependencies=signin_guard)
     def waitlist_join(
@@ -1290,6 +1402,7 @@ def create_app(
                 400,
                 error="Enter a valid email address.",
                 offered=accounts.offered_topics(conn),
+                cards=onboarding.topic_cards(),
             )
         accounts.join_waitlist(conn, normalized, topics or [], now=now)
         return page(request, "waitlist_done.html")
@@ -1313,7 +1426,7 @@ def create_app(
     def subscribe_page(
         request: Request, user: accounts.SessionUser, conn: Connection, token: str | None
     ) -> HTMLResponse:
-        """Step 3. ``token`` is the raw token just issued, or None for the page without a URL."""
+        """Step 2. ``token`` is the raw token just issued, or None for the page without a URL."""
         assert user.listener_id is not None
         state = jobs.first_episode_state(conn, user.listener_id)
         feed_url = config.absolute("/feed.xml?t=" + token) if token and config.serves_feed else None
@@ -1324,8 +1437,10 @@ def create_app(
             feed_url=feed_url,
             app_links=onboarding.app_links(feed_url) if feed_url else [],
             started_only=token is None,
+            links_on=config.serves_feed,
             first_state=state,
             first_message=jobs.MESSAGES[state],
+            time_zone=listener_zones.listener_time_zone(conn, user.listener_id).key,
         )
 
     def topics_page(
@@ -1335,6 +1450,8 @@ def create_app(
         checked: set[str],
         status: int = 200,
         error: str | None = None,
+        want: str = "",
+        time_zone: str = listener_zones.DEFAULT_TIME_ZONE,
     ) -> HTMLResponse:
         offered, regions = onboarding.topic_groups(conn)
         return onboarding_page(
@@ -1344,8 +1461,12 @@ def create_app(
             status,
             topics=offered,
             regions=regions,
+            cards=onboarding.topic_cards(),
             checked=checked,
             error=error,
+            want=want,
+            time_zone=time_zone,
+            first_episode_jobs=config.first_episode_jobs,
         )
 
     def posted_zone(request: Request, missing: str = listener_zones.DEFAULT_TIME_ZONE) -> str:
@@ -1359,26 +1480,6 @@ def create_app(
         value = form.get("time_zone")
         return missing if value is None else str(value)
 
-    def about_page(
-        request: Request,
-        user: accounts.SessionUser,
-        status: int = 200,
-        error: str | None = None,
-        want: str = "",
-        dont_want: str = "",
-        time_zone: str = listener_zones.DEFAULT_TIME_ZONE,
-    ) -> HTMLResponse:
-        return onboarding_page(
-            request,
-            user,
-            "onboarding_about.html",
-            status,
-            error=error,
-            want=want,
-            dont_want=dont_want,
-            time_zone=time_zone,
-        )
-
     def not_found(request: Request) -> HTMLResponse:
         return notice(request, "Not found", "Not found.", 404)
 
@@ -1391,6 +1492,8 @@ def create_app(
         checked = onboarding.prechecked(conn, user.user_id, user.listener_id)
         return topics_page(request, user, conn, checked)
 
+    # Sync with one async step, like POST /setup: the parse and the embeddings run on the event
+    # loop, the database work in this thread, all in one transaction.
     @app.post("/onboarding/topics", include_in_schema=False, dependencies=signin_guard)
     def onboarding_topics_save(
         request: Request,
@@ -1398,40 +1501,7 @@ def create_app(
         user: CurrentUser,
         now: Now,
         topics: Annotated[list[str] | None, Form()] = None,
-    ) -> Response:
-        if user is None or user.listener_id is None:
-            return not_found(request)
-        if onboarding.is_started(conn, user.listener_id):
-            return redirect_to(request, user, "/account")
-        try:
-            onboarding.save_topics(conn, user.listener_id, topics or [], now=now)
-        except onboarding.OnboardingError:
-            return topics_page(
-                request, user, conn, set(topics or []), 400, error="Pick at least one topic."
-            )
-        return redirect_to(request, user, "/onboarding/about")
-
-    @app.get("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
-    def onboarding_about_form(request: Request, conn: Tx, user: CurrentUser) -> Response:
-        if user is None or user.listener_id is None:
-            return not_found(request)
-        if onboarding.is_started(conn, user.listener_id):
-            return redirect_to(request, user, "/account")
-        if not onboarding.saved_keys(conn, user.listener_id):
-            return redirect_to(request, user, "/onboarding/topics")
-        return about_page(request, user)
-
-    # Sync with one async step, like POST /setup: the parse and the embeddings run on the event
-    # loop, the database work in this thread, all in one transaction.
-    @app.post("/onboarding/about", include_in_schema=False, dependencies=signin_guard)
-    def onboarding_about_save(
-        request: Request,
-        conn: Tx,
-        user: CurrentUser,
-        now: Now,
         want: Annotated[str, Form()] = "",
-        dont_want: Annotated[str, Form()] = "",
-        subscriptions: Annotated[UploadFile | None, File()] = None,
     ) -> Response:
         assert config.listen_salt
         if user is None or user.listener_id is None:
@@ -1439,36 +1509,37 @@ def create_app(
         listener_id = user.listener_id
         if onboarding.is_started(conn, listener_id):
             return redirect_to(request, user, "/account")
-        chosen = onboarding.chosen_topics(conn, listener_id)
-        if not chosen:
-            return redirect_to(request, user, "/onboarding/topics")
+        picked = set(topics or [])
         # A missing field (an old cached page) means the default; a bad one is refused.
         zone = posted_zone(request)
-        if not listener_zones.valid_time_zone(zone):
-            return about_page(
-                request, user, 400, "Pick a time zone from the list.", want, dont_want
+
+        def refuse(status: int, error: str) -> HTMLResponse:
+            # A zone the list lacks would select nothing, and the browser would take the first.
+            shown = (
+                zone if listener_zones.valid_time_zone(zone) else listener_zones.DEFAULT_TIME_ZONE
             )
+            return topics_page(request, user, conn, picked, status, error, want, shown)
+
+        if not picked & {t.key for t in onboarding.onboarding_topics(conn)}:
+            return refuse(400, "Pick at least one topic.")
+        if not listener_zones.valid_time_zone(zone):
+            return refuse(400, "Pick a time zone from the list.")
         key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
         if not accounts.allow(
             conn, "onboarding", key, limit=ONBOARDING_LIMIT, window=SIGNIN_WINDOW, now=now
         ):
-            return about_page(
-                request,
-                user,
-                429,
-                "Too many tries. Wait an hour and try again.",
-                want,
-                dont_want,
-                zone,
-            )
-        data = subscriptions.file.read(opml.MAX_OPML_BYTES + 1) if subscriptions else b""
-        try:
+            return refuse(429, "Too many tries. Wait an hour and try again.")
+        if onboarding.lock_listener(conn, listener_id):
+            # A double submit: the first request did the work. Only a working link is owed.
+            token = onboarding.finish(conn, listener_id, now=now)
+        else:
+            onboarding.save_topics(conn, listener_id, topics or [], now=now)
             token = onboarding.submit_about(
                 conn,
                 listener_id,
                 want=want,
-                dont_want=dont_want,
-                opml_data=data,
+                dont_want="",
+                opml_data=None,
                 time_zone=zone,
                 llm=llm_client,
                 parse_model=config.preferences_model,
@@ -1476,17 +1547,20 @@ def create_app(
                 first_episode_jobs=config.first_episode_jobs,
                 now=now,
             )
-        except onboarding.OnboardingError as exc:
-            if exc.args[0] == "opml":
-                return about_page(
-                    request, user, 400, "That file isn't an OPML export.", want, dont_want, zone
-                )
-            if exc.args[0] == "time-zone":
-                return about_page(
-                    request, user, 400, "Pick a time zone from the list.", want, dont_want
-                )
-            return redirect_to(request, user, "/onboarding/topics")
         return subscribe_page(request, user, conn, token)
+
+    @app.api_route(
+        "/onboarding/about",
+        methods=["GET", "POST"],
+        include_in_schema=False,
+        dependencies=signin_guard,
+    )
+    def onboarding_about(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        """The old step 2: a redirect for bookmarks and open tabs. Writes nothing."""
+        if user is None or user.listener_id is None:
+            return not_found(request)
+        started = onboarding.is_started(conn, user.listener_id)
+        return redirect_to(request, user, "/account" if started else "/onboarding/topics")
 
     @app.get("/onboarding/subscribe", include_in_schema=False, dependencies=signin_guard)
     def onboarding_subscribe(request: Request, conn: Tx, user: CurrentUser) -> Response:
@@ -1528,55 +1602,65 @@ def create_app(
 
     account_post = [*signin_guard, session_post_guard]
 
-    def topics_form(
+    def mix_page(
         request: Request,
         user: accounts.SessionUser,
         conn: Connection,
         listener: int,
-        checked: set[str],
+        now: dt.datetime,
         status: int = 200,
         error: str | None = None,
-        saved: bool = False,
-        zone_saved: bool = False,
-        time_zone: str | None = None,
+        message: str | None = None,
+        typed: str = "",
+        checked: set[str] | None = None,
     ) -> HTMLResponse:
+        """Your mix. ``typed`` and ``checked`` keep what a refused form held."""
         offered, regions = onboarding.topic_groups(conn)
+        zone = listener_zones.listener_time_zone(conn, listener)
+        said = [(g, said_day(g.created_at, now, zone)) for g in account.rules(conn, listener)]
         return account_page(
             request,
             user,
-            "account_topics.html",
+            "account_mix.html",
             status,
             topics=offered,
             regions=regions,
-            checked=checked,
+            cards=onboarding.topic_cards(),
+            checked=set(onboarding.saved_keys(conn, listener)) if checked is None else checked,
+            said=said,
             error=error,
-            saved=saved,
-            zone_saved=zone_saved,
-            time_zone=time_zone or listener_zones.listener_time_zone(conn, listener).key,
+            message=message,
+            typed=typed,
+            max_text=preferences.MAX_TEXT,
+            time_zone=zone.key,
         )
 
-    @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
-    def account_topics(
-        request: Request,
-        conn: Tx,
-        user: CurrentUser,
-        saved: str | None = None,
-        zone: str | None = None,
+    @app.get("/account/mix", include_in_schema=False, dependencies=signin_guard)
+    def account_mix(
+        request: Request, conn: Tx, user: CurrentUser, now: Now, done: str | None = None
     ) -> Response:
         listener = started_listener(request, conn, user)
         if isinstance(listener, Response):
             return listener
         assert user is not None
-        checked = set(onboarding.saved_keys(conn, listener))
-        return topics_form(
-            request, user, conn, listener, checked, saved=saved == "1", zone_saved=zone == "1"
-        )
+        return mix_page(request, user, conn, listener, now, message=MIX_MESSAGES.get(done or ""))
+
+    @app.get("/account/topics", include_in_schema=False, dependencies=signin_guard)
+    @app.get("/account/rules", include_in_schema=False, dependencies=signin_guard)
+    def account_old_pages(request: Request, conn: Tx, user: CurrentUser) -> Response:
+        """The pages Your mix replaced: a redirect for bookmarks and open tabs."""
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        return redirect_to(request, user, "/account/mix")
 
     @app.post("/account/time-zone", include_in_schema=False, dependencies=account_post)
     def account_time_zone_save(
         request: Request,
         conn: Tx,
         user: CurrentUser,
+        now: Now,
     ) -> Response:
         listener = started_listener(request, conn, user)
         if isinstance(listener, Response):
@@ -1584,17 +1668,17 @@ def create_app(
         assert user is not None
         zone = posted_zone(request, missing="")
         if not listener_zones.valid_time_zone(zone):
-            return topics_form(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
-                set(onboarding.saved_keys(conn, listener)),
+                now,
                 400,
                 error="Pick a time zone from the list.",
             )
         listener_zones.set_time_zone(conn, listener, zone)
-        return redirect_to(request, user, "/account/topics?zone=1")
+        return redirect_to(request, user, "/account/mix?done=zone")
 
     @app.post("/account/topics", include_in_schema=False, dependencies=account_post)
     def account_topics_save(
@@ -1611,47 +1695,17 @@ def create_app(
         try:
             onboarding.save_topics(conn, listener, topics or [], now=now)
         except onboarding.OnboardingError:
-            return topics_form(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
-                set(topics or []),
+                now,
                 400,
                 error="Pick at least one topic.",
+                checked=set(topics or []),
             )
-        return redirect_to(request, user, "/account/topics?saved=1")
-
-    def rules_page(
-        request: Request,
-        user: accounts.SessionUser,
-        conn: Connection,
-        listener: int,
-        status: int = 200,
-        error: str | None = None,
-        message: str | None = None,
-        typed: str = "",
-    ) -> HTMLResponse:
-        return account_page(
-            request,
-            user,
-            "account_rules.html",
-            status,
-            groups=account.rules(conn, listener),
-            error=error,
-            message=message,
-            typed=typed,
-        )
-
-    @app.get("/account/rules", include_in_schema=False, dependencies=signin_guard)
-    def account_rules(
-        request: Request, conn: Tx, user: CurrentUser, added: str | None = None
-    ) -> Response:
-        listener = started_listener(request, conn, user)
-        if isinstance(listener, Response):
-            return listener
-        assert user is not None
-        return rules_page(request, user, conn, listener, message=RULES_MESSAGES.get(added or ""))
+        return redirect_to(request, user, "/account/mix?done=topics")
 
     # Sync with one async step, like POST /feedback: the model call runs on the event loop.
     @app.post("/account/rules", include_in_schema=False, dependencies=account_post)
@@ -1670,11 +1724,12 @@ def create_app(
         # The limit comes first: each add is a model call (decision 0012). The key is a keyed hash.
         key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
         if not accounts.allow(conn, "rules", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now):
-            return rules_page(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
+                now,
                 429,
                 error="Too many tries. Wait an hour and try again.",
                 typed=rules_text,
@@ -1688,21 +1743,22 @@ def create_app(
             model=config.preferences_model,
         )
         if result.status == "empty":
-            return rules_page(
-                request, user, conn, listener, 400, error="Say what you want to change."
+            return mix_page(
+                request, user, conn, listener, now, 400, error="Say what you want to change."
             )
         if result.status == "too-long":
-            return rules_page(
+            return mix_page(
                 request,
                 user,
                 conn,
                 listener,
+                now,
                 400,
                 error=f"Too long: keep it under {preferences.MAX_TEXT} characters.",
                 typed=rules_text,
             )
-        added = "1" if result.rule_count else "0"
-        return redirect_to(request, user, f"/account/rules?added={added}")
+        done = "words" if result.rule_count else "no-change"
+        return redirect_to(request, user, f"/account/mix?done={done}")
 
     @app.post("/account/rules/toggle", include_in_schema=False, dependencies=account_post)
     def account_rules_toggle(
@@ -1721,7 +1777,51 @@ def create_app(
             account.set_rule(conn, listener, preference_id, index, active)
         except account.NotFound:
             return notice(request, "Not found", "Not found.", 404)
-        return redirect_to(request, user, "/account/rules")
+        return redirect_to(request, user, "/account/mix#words")
+
+    # Sync with one async step, like POST /account/rules: the embedding runs on the event loop.
+    @app.post("/account/mix/shows", include_in_schema=False, dependencies=account_post)
+    def account_mix_shows(
+        request: Request,
+        conn: Tx,
+        user: CurrentUser,
+        now: Now,
+        subscriptions: Annotated[UploadFile | None, File()] = None,
+    ) -> Response:
+        assert config.listen_salt
+        listener = started_listener(request, conn, user)
+        if isinstance(listener, Response):
+            return listener
+        assert user is not None
+        key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
+        if not accounts.allow(
+            conn, "import", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now
+        ):
+            return mix_page(
+                request,
+                user,
+                conn,
+                listener,
+                now,
+                429,
+                error="Too many tries. Wait an hour and try again.",
+            )
+        # A browser sends an unfilled file field as a part with no file name.
+        if subscriptions is None or not subscriptions.filename:
+            return mix_page(request, user, conn, listener, now, 400, error="Choose a file first.")
+        try:
+            added = onboarding.import_shows(
+                conn,
+                listener,
+                subscriptions.file.read(opml.MAX_OPML_BYTES + 1),
+                llm=llm_client,
+                embed_model=config.embed_model,
+            )
+        except onboarding.OnboardingError as exc:
+            status, error = IMPORT_ERRORS[exc.args[0]]
+            return mix_page(request, user, conn, listener, now, status, error=error)
+        done = "shows" if added else "shows-known"
+        return redirect_to(request, user, f"/account/mix?done={done}")
 
     @app.get("/account/feed", include_in_schema=False, dependencies=signin_guard)
     def account_feed(request: Request, conn: Tx, user: CurrentUser) -> Response:
@@ -2005,6 +2105,7 @@ def create_app(
         request: Request,
         conn: Conn,
         listener: Listener,
+        now: Now,
         e: int,
         t: str | None = None,
         m: str | None = None,
@@ -2015,7 +2116,7 @@ def create_app(
             TEMPLATES.TemplateResponse(
                 request,
                 "feedback.html",
-                feedback_context(conn, episode, t, m, listener_id=listener),
+                feedback_context(conn, episode, t, m, listener_id=listener, now=now),
                 headers=PRIVATE_HEADERS,
             ),
         )
@@ -2077,7 +2178,12 @@ def create_app(
     # Behind the feedback guard: the feed's token or the session, and only its own episodes.
     @app.get("/listen/{name}", include_in_schema=False, dependencies=feedback_guard)
     def listen(
-        request: Request, conn: Conn, listener: Listener, name: str, t: str | None = None
+        request: Request,
+        conn: Conn,
+        listener: Listener,
+        now: Now,
+        name: str,
+        t: str | None = None,
     ) -> HTMLResponse:
         episode = _published_episode(conn, _episode_id(name), listener)
         return renewed(
@@ -2085,7 +2191,7 @@ def create_app(
             TEMPLATES.TemplateResponse(
                 request,
                 "player.html",
-                player_context(conn, episode, t, config, listener),
+                player_context(conn, episode, t, config, listener, now=now),
                 headers=PRIVATE_HEADERS,
             ),
         )

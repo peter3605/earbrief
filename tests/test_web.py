@@ -9,6 +9,7 @@ never decode it, and the audio itself is tests/test_publish.py's business.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import secrets
 from collections.abc import Iterator
 from pathlib import Path
@@ -504,8 +505,11 @@ def test_the_home_page_is_public_and_has_the_player_and_the_trust_points(
     assert sample is not None
     assert f'<audio id="sample" controls preload="none" src="{sample.audio_path}">' in page
     assert 'id="trust-heading"' in page
-    for chapter in sample.chapters:
-        assert str(escape(chapter.title)) in page
+    # One row per story, under its short title, in playing order; the open and sign-off are
+    # not rows.
+    assert sample.stories
+    shown = re.findall(r'<span class="run__title">([^<]*)</span>', page)
+    assert shown == [str(escape(c.short_title or c.title)) for c in sample.stories]
     # Public: indexable, unlike every token page.
     assert "noindex" not in page
     assert "noindex" not in response.headers.get("x-robots-tag", "")

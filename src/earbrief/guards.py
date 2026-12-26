@@ -85,6 +85,22 @@ _ADD_SPEND = text("""
       tts_characters = daily_spend.tts_characters + EXCLUDED.tts_characters
 """)
 
+# After a rollback (:func:`set_spend`): the row as it should now stand, not an addition to it.
+_SET_SPEND = text("""
+    INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters)
+    VALUES (:listener, :date, :tokens, :characters)
+    ON CONFLICT (listener_id, episode_date) DO UPDATE SET
+      tokens = EXCLUDED.tokens, tts_characters = EXCLUDED.tts_characters
+""")
+
+_RAISE_SPEND = text("""
+    INSERT INTO daily_spend (listener_id, episode_date, tokens, tts_characters)
+    VALUES (:listener, :date, :tokens, :characters)
+    ON CONFLICT (listener_id, episode_date) DO UPDATE SET
+      tokens = GREATEST(daily_spend.tokens, EXCLUDED.tokens),
+      tts_characters = GREATEST(daily_spend.tts_characters, EXCLUDED.tts_characters)
+""")
+
 # Deleted listeners' usage stays in the day's total (EAR-60b, design 18.9).
 _GLOBAL_SPEND = text("""
     SELECT
@@ -237,6 +253,39 @@ class SpendGuard:
                 "cents": math.ceil(self.spent_cents),
             },
         )
+
+
+def spend_so_far(conn: Connection, *, listener_id: int, episode_date: dt.date) -> tuple[int, int]:
+    """The tokens and TTS characters ``daily_spend`` holds for the listener's date."""
+    row = conn.execute(_LOAD_SPEND, {"listener": listener_id, "date": episode_date}).one_or_none()
+    return (int(row[0]), int(row[1])) if row is not None else (0, 0)
+
+
+def set_spend(
+    conn: Connection,
+    *,
+    listener_id: int,
+    episode_date: dt.date,
+    tokens: int,
+    characters: int,
+    never_lower: bool = False,
+) -> None:
+    """Make the listener's ``daily_spend`` row hold these totals. The caller owns the transaction.
+
+    For a run whose stage in flight was rolled back after the provider was paid: the caller
+    passes what the row held before the run plus everything the run used, so nothing is lost or
+    counted twice whatever its checkpoints committed. ``never_lower`` keeps a larger figure
+    that is already there (EAR-B38).
+    """
+    conn.execute(
+        _RAISE_SPEND if never_lower else _SET_SPEND,
+        {
+            "listener": listener_id,
+            "date": episode_date,
+            "tokens": tokens,
+            "characters": characters,
+        },
+    )
 
 
 def global_spent_cents(conn: Connection, *, episode_date: dt.date, config: SpendConfig) -> float:

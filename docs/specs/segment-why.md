@@ -62,7 +62,8 @@ Decision: `docs/decisions/0020-why-this-story.md`. Part **B30a**: server, API an
        term counts only when n is 2 or more)
      - `trust`: "It comes from outlets with a strong track record."
      - `follow_up`: "It follows up a story you rated up."
-  3. If `detail.rules` > 0: "It matches a rule you set."
+  3. If `detail.rules` > 0: "It matches something you asked for." (reworded in EAR-B47: listeners
+     never see the word "rule")
   - With no terms recorded: `recorded = False`, and `reasons` holds only the exploration sentence,
     if any.
   - The sentences are constants in `why.py`, and the tests use them.
@@ -82,17 +83,7 @@ Decision: `docs/decisions/0020-why-this-story.md`. Part **B30a**: server, API an
 
 ## Web
 
-- `_player.html`, used by `/listen/{id}` and `/account`: each story chapter gets a
-  `<details><summary>Sources and why</summary>…</details>` holding:
-  - the reasons as a list;
-  - "Backed by N independent sources"; "Backed by 1 source" for one; no line at all for 0 (the
-    same words as the iOS `sourcesLine`; clarified for EAR-B30c);
-  - the outlets as links with `rel="noopener noreferrer"`. An outlet with no URL is plain text.
-  - When nothing is recorded, "The reasons weren't recorded for this episode."
-- Feed and item text is escaped by Jinja autoescape; no `|safe`.
-- No JavaScript, and the existing layout and design-system classes stay.
-- Access is unchanged: the same `feedback_guard` rules. A wrong or missing token, or another
-  listener's episode, gets 404.
+Replaced by "In this episode" in `docs/specs/today-page.md` (EAR-B45).
 
 ## Tests (B30a)
 

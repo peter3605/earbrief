@@ -436,9 +436,9 @@ async def test_typed_feedback_is_stored_verbatim_with_its_rule_and_shown_back(
     assert page.headers["cache-control"] == "no-store"
     assert page.headers["referrer-policy"] == "no-referrer"
     assert "“less transfer rumors”" in page.text
-    assert "Score topic “transfer_rumors” times 0.3" in page.text
-    assert 'role="switch" aria-checked="true"' in page.text
-    assert "Saved. The rules below apply" in page.text
+    assert ">Less transfer rumors<" in page.text
+    assert 'role="switch" class="switch" aria-checked="true"' in page.text
+    assert "Saved. The changes below apply" in page.text
 
 
 @pytest.mark.anyio
@@ -456,7 +456,7 @@ async def test_the_toggle_switches_a_rule_off_and_back_on(
             data={"preference_id": preference_id, "index": 1, "active": "false"},
         )  # fmt: skip
         assert off.status_code == 200
-        assert 'class="rule off"' in off.text
+        assert 'class="setting setting--off"' in off.text
         assert preferences.active_rules(conn) == [rule(STYLE)]
 
         client.post(
@@ -490,7 +490,7 @@ async def test_text_that_cannot_be_parsed_is_still_saved(
     assert [(r["text_raw"], r["parsed_rules"]) for r in stored(conn)] == [
         ("less transfer rumors", [])
     ]
-    assert "could not be turned into rules" in page.text
+    assert "could not be turned into changes" in page.text
 
 
 @pytest.mark.anyio
@@ -525,7 +525,7 @@ async def test_thumbs_record_one_rating_per_segment_the_latest_winning(
 
     ratings = conn.execute(text("SELECT segment_id, rating FROM segment_ratings")).all()
     assert [tuple(r) for r in ratings] == [(segment_id, -1)]
-    assert 'aria-label="thumbs down"\n                        aria-pressed="true"' in page.text
+    assert 'aria-pressed="true">Less like this</button>' in page.text
     assert bad.status_code == 422
 
 

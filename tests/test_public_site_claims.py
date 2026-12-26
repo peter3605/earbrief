@@ -11,13 +11,15 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from conftest import NewSource
 from earbrief import opening
+from earbrief.listeners import PRIMARY
 from earbrief.mailer import FakeMailer
 from earbrief.web import create_app
 from earbrief.web.app import WebConfig, get_conn, get_tx
@@ -164,6 +166,16 @@ def test_each_page_scopes_its_checking_claim_to_news_stories(
     client: TestClient, route: str
 ) -> None:
     page = _text(client.get(route).text)
+    if route == "/":
+        # EAR-B43's wording: the claim names what is checked (names and numbers), in what (each
+        # news story), against what (that story's headlines and summaries), and what a failure does.
+        assert "every news story is checked before you hear it" in page
+        assert "names and numbers must match the source" in page
+        assert (
+            "code compares each news story with the headlines and summaries it came from."
+            " a story that fails is dropped." in page
+        )
+        return
     assert re.search(
         r"names? and numbers? in each news story|each name and number must appear in that story",
         page,
@@ -381,3 +393,181 @@ def test_the_box_spend_cap_is_300_cents_as_run_reads_it(
     assert RunLimits.from_env().global_cap_cents == 300
     monkeypatch.delenv("GLOBAL_DAILY_SPEND_CENTS")
     assert RunLimits.from_env().global_cap_cents is None  # EI-11: unset in code is still no cap
+
+
+# ── EAR-B43: each claim on the new home page, tied to the code or a shipped file ────────────────
+
+
+def _home(client: TestClient) -> str:
+    return _text(client.get("/").text)
+
+
+def test_premise_only_outlets_chosen_by_hand_are_read(
+    client: TestClient, conn: Connection, new_source: NewSource
+) -> None:
+    import yaml
+
+    import test_eligibility
+    import test_private_items
+    from earbrief import email_in
+
+    assert "only outlets we chose by hand" in _home(client)
+    assert "no aggregators and no social media" in _home(client)
+    assert "nothing gets added while the show is being made" in _home(client)
+    # Ingest reads the enabled rows of the sources table and nothing else.
+    test_eligibility.test_only_allowlisted_sources_are_read(conn, new_source)
+    # The shipped allowlist holds no aggregator and no social platform.
+    shipped = yaml.safe_load((ROOT / "config/sources.yaml").read_text())["sources"]
+    hosts = [urlsplit(s["url"]).hostname for s in shipped if s["url"]]
+    assert len(hosts) > 20
+    # The one source with no URL to judge is the email one: its senders are not our outlets.
+    unfetched = [(s["name"], s["kind"]) for s in shipped if not s["url"]]
+    assert unfetched == [(email_in.DEFAULT_SOURCE, "email")]
+    for host in hosts:
+        assert not re.search(
+            r"(^|\.)(x\.com|twitter\.com|reddit\.com|facebook\.com|instagram\.com|tiktok\.com|"
+            r"youtube\.com|bsky\.app|mastodon\.social|news\.google\.com|news\.yahoo\.com|"
+            r"flipboard\.com|ycombinator\.com|rsshub\.app|feedburner\.com)$",
+            host,
+        ), host
+    # Nothing but the allowlist sync adds a source, so building a show cannot.
+    adds = [
+        path.name
+        for path in (ROOT / "src/earbrief").rglob("*.py")
+        if re.search(r"insert\s+into\s+sources\b", path.read_text(), re.I)
+    ]
+    assert adds == ["sources.py"]
+    # What is forwarded reaches its forwarder alone: nobody else's episode can carry it, and the
+    # webhook stores every message as the primary's (only their address may forward).
+    test_private_items.test_a_story_only_a_newsletter_backs_is_not_another_listeners_candidate(
+        conn, new_source
+    )
+    new_source(email_in.DEFAULT_SOURCE, kind="email", source_class="newsletter", url=None)
+    message = (ROOT / "tests/fixtures/email/autoforward.eml").read_bytes()
+    stored = email_in.store(conn, email_in.parse_message(message))
+    owner = text("SELECT listener_id FROM raw_items WHERE id = :id")
+    assert conn.execute(owner, {"id": stored.raw_item_id}).scalar_one() == PRIMARY
+
+
+def test_premise_a_story_is_compared_with_its_headline_and_summary(client: TestClient) -> None:
+    from types import SimpleNamespace
+
+    from earbrief import grounding
+
+    assert "with the headlines and summaries it came from" in _home(client)
+    facts = SimpleNamespace(
+        title="Council approves tram line",
+        summary="The council passed the plan by 7 votes.",
+        entities=(),
+        source="WTOP",
+        cites_source=None,
+        needs_attribution=False,
+        claim_type="reported_fact",
+    )
+
+    def reasons(said: str) -> set[str]:
+        return {
+            reason.split(":")[0]
+            for reason in grounding.violations(said, 30, facts)
+            if reason.split(":")[0] in ("number", "entity")
+        }
+
+    assert reasons("The plan passed by 7 votes.") == set()
+    assert reasons("The plan passed by 9 votes.") == {"number"}
+    assert "entity" in reasons("The plan was praised by Mayor Goldberg.")
+
+
+def test_premise_two_copies_of_one_report_count_once(
+    client: TestClient, conn: Connection, new_source: NewSource
+) -> None:
+    import test_cluster
+
+    assert "if one outlet repeats another, that is one source" in _home(client)
+    test_cluster.test_an_outlet_and_one_citing_it_count_as_one(conn, new_source)
+
+
+@pytest.mark.anyio
+async def test_premise_an_episode_links_its_original_articles(
+    client: TestClient, conn: Connection, new_source: NewSource, tmp_path: Path
+) -> None:
+    import test_web
+
+    assert "you can open the original articles from any episode" in _home(client)
+    config = test_web.WebConfig(
+        feed_token=test_web.TOKEN, public_base_url=test_web.BASE, audio_dir=tmp_path
+    )
+    with test_web.client_for(conn, config) as web:
+        await test_web.test_the_description_lists_the_stories_with_source_links(
+            conn, new_source, web, config
+        )
+
+
+def test_premise_a_typed_wish_becomes_a_setting_that_can_be_switched_off(
+    client: TestClient, conn: Connection
+) -> None:
+    from earbrief import preferences
+
+    assert "say it once and it becomes a setting you can see and switch off" in _home(client)
+    rule = preferences.Rule(scope=("topic", "transfers"), action="exclude")
+    preferences.store(conn, "no transfer gossip", [rule], episode_id=None)
+    (stored,) = preferences.active_rules(conn)
+    listed = conn.execute(text("SELECT id FROM preferences")).scalar_one()
+    assert preferences.set_active(conn, listed, 0, False)
+    assert stored not in preferences.active_rules(conn)
+    assert preferences.active_rules(conn) == []
+
+
+def test_premise_a_rating_changes_the_next_episode(
+    client: TestClient, conn: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import contextlib
+
+    import test_profile
+    import test_rank
+    from earbrief import profile, run
+    from earbrief.listeners import Listener
+
+    assert "rate a story and tomorrow\u2019s episode learns from it" in _home(client)
+
+    class Engine:
+        def connect(self) -> contextlib.nullcontext[None]:
+            return contextlib.nullcontext()
+
+        def begin(self) -> contextlib.nullcontext[object]:
+            tx = type("Tx", (), {"execute": lambda self, statement: None})
+            return contextlib.nullcontext(tx())
+
+    # The morning step learns every listener's thumbs (test_profile.py covers what is learned)...
+    updated: list[int] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            run, "all_listeners", lambda conn: [Listener(1, "primary"), Listener(2, "guest")]
+        )
+        patch.setattr(profile, "update", lambda conn, *, listener_id: updated.append(listener_id))
+        run.profile_update_best_effort(Engine())  # type: ignore[arg-type]
+    assert updated == [1, 2]
+    # ...the run takes that step before it ranks, and the profile changes what is picked.
+    with monkeypatch.context() as patch:
+        test_profile.test_the_daily_run_updates_the_profile_before_the_pipeline(conn, patch)
+    test_rank.test_the_profile_changes_what_is_picked_first()
+
+
+def test_premise_the_apps_named_are_the_ones_onboarding_links(client: TestClient) -> None:
+    from earbrief.onboarding import app_links
+
+    names = [name.lower() for name, _ in app_links("https://example.test/feed.xml")]
+    assert f"plays in {names[0]}, {names[1]} and {names[2]}" in _home(client)
+
+
+def test_premise_it_is_free_with_limited_places(client: TestClient) -> None:
+    import tomllib
+
+    import yaml
+
+    assert "free, with limited places" in _home(client)
+    assert "earbrief is free and invite-only" in _text(client.get("/terms").text)
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    paid = ("stripe", "paddle", "braintree", "paypal", "lemonsqueezy")
+    assert not [d for d in project["dependencies"] if d.lower().startswith(paid)]
+    web = yaml.safe_load(BOX_COMPOSE.read_text())["services"]["web"]["environment"]
+    assert int(web["MAX_ACTIVE_LISTENERS"]) > 0

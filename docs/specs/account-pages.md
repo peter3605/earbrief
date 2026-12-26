@@ -22,7 +22,8 @@ Every page and form below is for a **signed-in, started** user (session cookie, 
 new account forms, and `/feedback` and `/listen` POSTs when they use the session, below) rejects a
 request whose `Origin` header is present and is not the origin of `PUBLIC_BASE_URL`, with 403 and no
 change. No `Origin` header: allowed (the cookie is `SameSite=Lax`). `PUBLIC_BASE_URL` unset: no
-check. One helper in `src/earbrief/web/app.py` (or `web/` beside it), used as a dependency. Token-
+check. `Origin: null` (what browsers send for our own forms, because of `no-referrer`) is accepted only
+with `Sec-Fetch-Site: same-origin`, compared exactly (decision 0032). One helper in `src/earbrief/web/app.py` (or `web/` beside it), used as a dependency. Token-
 authenticated POSTs (`?t=`) are unchanged.
 
 ## The service module
@@ -52,19 +53,13 @@ listener's rows.
 ## Pages
 
 All extend `base.html`, pass the EAR-57 structure test, and use the layout's classes (no inline CSS).
-When the user is signed in and started, the header nav shows: **Episode** (`/account`), **Topics**,
-**Rules**, **Feed link**, and the sign-out button.
+The header nav and `GET /account/settings` are in `docs/specs/today-page.md`.
 
 ### `GET /account`: today's episode
-- Heading "Your episode".
-- With a published episode: its date (as the feed shows it) and title, and **the `/listen` player
-  with thumbs for that episode**, rendered from the same template partial and context as
-  `GET /listen/{id}` (factor the player body into an include; `player.html` keeps working). The
-  partial's forms and the rating script post to the session routes (no `t` in any URL on this page).
-- With none: a `role="status"` notice with the first-episode state message from
-  `jobs` (`docs/specs/first-episode-jobs.md`, the states table), so a new listener sees "queued",
-  "being made now" or "arrives tomorrow morning".
-- Below: "Signed in as {email}" and sign out, as today.
+Replaced by `docs/specs/today-page.md` (EAR-B45).
+
+The topics and rules pages below became one page, `/account/mix`, in EAR-B46: `docs/specs/your-mix.md` says
+where each GET and redirect goes now. The POST addresses, limits and checks here still hold.
 
 ### `GET /account/topics`, `POST /account/topics`
 - The same fieldsets as onboarding step 1 (main topics; region topics opt-in, never pre-checked
@@ -91,12 +86,12 @@ When the user is signed in and started, the header nav shows: **Episode** (`/acc
 ### `GET /account/feed`, `POST /account/feed-link`
 - **Feed on** (`config.serves_feed`): a short explanation that the private link was shown at
   sign-up and cannot be shown again, and a form `POST /account/feed-link` with a `.button--danger`
-  "Get a new feed link" and the hint that the old link keeps working for 7 days, so they can update
+  "Get a new link" (EAR-B47) and the hint that the old link keeps working for 7 days, so they can update
   their podcast app.
 - `POST /account/feed-link`: `new_feed_link`, then render the subscribe content directly (status
   200, `Cache-Control: no-store`): the feed URL with its label and Copy button, and the three app
-  links, from the same partial onboarding step 3 uses.
-- **Feed off:** no form and no URL; one line saying the feed is not available yet (EI-11).
+  links, from `_app_rows.html`.
+- **Feed off:** no form and no URL; one line saying podcast links are switched off right now (EI-11).
 
 ## `/feedback` and `/listen` move to the session (DESIGN §18.2)
 

@@ -94,14 +94,13 @@ def test_migration_0028_adds_the_column_and_existing_rows_get_et(conn: Connectio
 # ── Onboarding ─────────────────────────────────────────────────────────────
 
 
-def about_page(site: OSite) -> str:
+def step_one(site: OSite) -> str:
     invite(site)
-    site.client.post("/onboarding/topics", data={"topics": ["world"]})
-    return site.client.get("/onboarding/about").text
+    return site.client.get("/onboarding/topics").text
 
 
-def test_the_about_step_has_a_labelled_select_with_et_selected_and_the_script(site: OSite) -> None:
-    html = about_page(site)
+def test_step_one_has_a_labelled_select_with_et_selected_and_the_script(site: OSite) -> None:
+    html = step_one(site)
     assert (
         '<label for="time_zone">Your time zone. Your episode is ready by 6am here.</label>' in html
     )
@@ -128,8 +127,8 @@ def test_an_invalid_zone_re_renders_and_saves_nothing(
     site: OSite, conn: Connection, bad: str
 ) -> None:
     invite(site)
-    site.client.post("/onboarding/topics", data={"topics": ["world"]})
-    r = site.client.post("/onboarding/about", data={"want": "kept words", "time_zone": bad})
+    form = {"topics": ["world"], "want": "kept words", "time_zone": bad}
+    r = site.client.post("/onboarding/topics", data=form)
     assert r.status_code == 400 and 'role="alert"' in r.text
     assert "Pick a time zone from the list." in r.text and "kept words" in r.text
     assert "<script>alert(1)" not in r.text
@@ -142,7 +141,7 @@ def test_an_invalid_zone_re_renders_and_saves_nothing(
 
 
 def test_topics_page_shows_the_current_zone_and_saves_a_change(env: Env) -> None:
-    page = env.client.get("/account/topics").text
+    page = env.client.get("/account/mix").text
     assert (
         'action="/account/time-zone"' in page
         and '<option value="America/New_York" selected>' in page
@@ -150,9 +149,9 @@ def test_topics_page_shows_the_current_zone_and_saves_a_change(env: Env) -> None
     r = env.client.post(
         "/account/time-zone", data={"time_zone": "Europe/London"}, follow_redirects=False
     )
-    assert r.status_code == 303 and r.headers["location"] == "/account/topics?zone=1"
+    assert r.status_code == 303 and r.headers["location"] == "/account/mix?done=zone"
     assert zone_of(env.conn, env.me) == "Europe/London"
-    page = env.client.get("/account/topics?zone=1").text
+    page = env.client.get("/account/mix?done=zone").text
     assert '<option value="Europe/London" selected>' in page and "Saved." in page
 
 

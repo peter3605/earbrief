@@ -30,7 +30,7 @@ FLOOR = 0.02
 EXPLORATION_SENTENCE = (
     "An exploration pick: a topic outside your usual mix, to learn whether you like it."
 )
-RULE_SENTENCE = "It matches a rule you set."
+RULE_SENTENCE = "It matches something you asked for."
 #: Term sentences, in tie-break order. ``corroboration`` takes the source count.
 TERM_SENTENCES: dict[str, str] = {
     "similarity": "It matches the topics you follow.",

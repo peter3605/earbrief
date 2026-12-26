@@ -620,14 +620,23 @@ def load_candidates(
     return _as_listener_sees(conn, [dict(row) for row in rows], listener_id, window_start=start)
 
 
-#: The one visibility rule (EI-4): a raw item (alias ``r``) is shared, or the listener's own;
-#: and its source (alias ``s``) is not ``primary_only``, unless the listener is the primary
-#: (EAR-70). Never NULL, so ``NOT`` gives exactly the hidden items. ``why.py`` uses it too, so
-#: the sources a listener is shown are the ones ranking counted.
-VISIBLE_RAW_ITEM = (
-    "((r.listener_id IS NULL OR r.listener_id = :listener)"
-    f" AND (NOT s.primary_only OR :listener = {PRIMARY}))"
-)
+def visible_raw_item(listener: str = ":listener") -> str:
+    """The one visibility rule (EI-4) as SQL, for the listener that ``listener`` names.
+
+    A raw item (alias ``r``) is shared, or the listener's own; and its source (alias ``s``) is not
+    ``primary_only``, unless the listener is the primary (EAR-70). Never NULL, so ``NOT`` gives
+    exactly the hidden items. ``listener`` is SQL, never input: the default parameter, or the
+    episode's own column in a query that has only episode ids (EAR-B54).
+    """
+    return (
+        f"((r.listener_id IS NULL OR r.listener_id = {listener})"
+        f" AND (NOT s.primary_only OR {listener} = {PRIMARY}))"
+    )
+
+
+#: :func:`visible_raw_item` for the ``:listener`` parameter. ``why.py`` uses it too, so the sources
+#: a listener is shown are the ones ranking counted.
+VISIBLE_RAW_ITEM = visible_raw_item()
 
 # A story's members that listener ``:listener`` may hear.
 _VISIBLE_MEMBERS = text(f"""

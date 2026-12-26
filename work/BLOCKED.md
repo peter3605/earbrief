@@ -5,6 +5,102 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Should guests share stories? (2026-12-26, from EAR-B48)
+The plan is `docs/specs/shared-segments.md` (decision 0034, proposed). In short: write and voice each story once a day, and keep only the choice,
+the order, the open and the sign-off personal. On estimates, 100 listeners cost about $1.90 a day instead of $10.90, and guests'
+style notes stop working. Your own episode would not change. Nothing is built, and nothing waits on this. The questions:
+1. Should guests hear shared stories at all, or is a script written for one person the point of the product?
+2. Selection only, or set versions from the start? What happens to style notes guests have already saved?
+3. Does your own episode stay fully personal? (The plan assumes yes.)
+4. At how many listeners is it worth building? The estimates suggest between 10 and 50.
+5. What daily cap for shared stories, and what global cap at that size?
+6. Can the site still say "made for you"?
+7. When a story changes after some people have heard it: rewrite for later time zones, or one version a day?
+8. May a second listener run on the box for three mornings, so the costs can be measured?
+
+### One term changed in the privacy page and terms (2026-12-26, from EAR-B47)
+Listeners no longer see the word "feed", so "feed link" now reads "private podcast link" in three places on
+`/privacy` and `/terms`. Nothing else in the legal text changed, and "Last updated" still says 22 December 2026.
+Please read the three places with the rest of the legal text, and decide whether the date should move.
+
+### Changing topics after sign-up does not change the episode (2026-12-26, from EAR-B46)
+Topics shape the mix once, at sign-up. Editing them later is saved, but ranking never reads the saved list
+(decision 0010; only the DC traffic segment does). Your mix says so plainly and points to "In your own
+words", which does work. A listener will still expect the topic buttons to do something. I suggest a story
+to make topic edits count, before more people are invited. Sign-up step 1 also says "You can change this
+any time", which is only half true until then. Yours to decide because it changes what everyone hears.
+
+### Two small gaps in the podcast import (2026-12-26, from the EAR-B46 review)
+Neither was checked by running it. (a) A UTF-16 file can probably get a DOCTYPE past the check in
+`opml.py`, which looks at raw bytes; older than this milestone. (b) Two files imported at the same moment can lose
+one file's shows; importing it again repairs it. Suggested: one small story for both.
+
+### Signed-in forms are refused on the live site (2026-12-26, from EAR-B45a)
+On `main` today, saving topics, rules, the private link, account deletion and signed-in feedback all
+answer 403 in a real browser. Our pages ask browsers not to send a referrer, so they post our own forms
+with `Origin: null`, and the check from decision 0012 refused that. No test sent that header. Fixed in
+b784cbe, which stands alone: you can bring it to `main` before the rest if you want. Browsers without
+`Sec-Fetch-Site` (Safari before 16.4) are still refused. Nothing to decide unless you want it early.
+
+### Could an old MP3 still carry a private headline? (2026-12-25, from EAR-B54)
+EAR-B54 fixed every page, the API, show notes and new episodes. Chapter titles are also written into
+each MP3 when it is published, and files already published are not rewritten. A guest's old episode
+could still carry one, if such a segment exists. Nobody has checked. Migration 0020 says the rows with
+no `item_id` were all yours, which makes it unlikely. This read-only query counts them (listener 1 is
+you); 0 means there is nothing to do:
+
+```sql
+SELECT count(*) FROM segments g JOIN episodes e ON e.id = g.episode_id
+JOIN stories st ON st.id = g.story_id
+JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
+JOIN raw_items r ON r.id = i.raw_item_id JOIN sources s ON s.id = r.source_id
+WHERE e.status = 'published' AND e.listener_id <> 1
+  AND (s.primary_only OR (r.listener_id IS NOT NULL AND r.listener_id <> e.listener_id));
+```
+
+If it is not 0, say so and a story can be groomed to rewrite those files.
+
+### The home page headline says "A few minutes", not "Six minutes" (2026-12-24, from EAR-B43)
+Your design says "Six minutes of news, made for you every morning". Public text has to be true of the
+code: scripts aim for seven minutes (`SCRIPT_LENGTH_S` 420), lengths vary, and a day with no eligible
+story has no episode. The page says "A few minutes of news, made for you each morning". If you want
+the original line, say so; it is one line in `index.html` and its test.
+
+Answer (2026-12-25): keep "A few minutes of news, made for you each morning".
+
+### "Only outlets we chose by hand" and forwarded newsletters (2026-12-24, from EAR-B43)
+The home page says this in your words. One source is not an outlet you chose: the newsletters you
+forward, which are stored as yours and can only be used in your own episode. The wording was kept,
+since it is true for every other listener. Say if you want it qualified.
+
+Answer (2026-12-25): keep as is.
+
+### The sample episode still needs replacing (2026-12-24, from EAR-B43)
+Two of its six stories are Formula 1. After installing a new one (`python -m earbrief.web.sample
+install`), add `section` and `short_title` to each story in `static/sample/episode.json` by hand.
+
+Answer (2026-12-25): Peter's to do. It must come from a non-primary listener's episode, because
+Peter's own can include `primary_only` sources. The rule is in the README's "Installing the sample"
+and in the EAR-61 item of `docs/checklists/after-merge.md`.
+
+### An older gap: a segment with no `item_id` can show a private headline (2026-12-24, from EAR-B42)
+When `segments.item_id` is null (segments made before that column was filled), the chapter title
+(`publish._SEGMENTS`) and the source title and link (`episodes._RATED_SEGMENTS`) come from the
+story's canonical item without the `VISIBLE_RAW_ITEM` check. If that item is another listener's
+newsletter, its headline could show (EI-4). Found by reading, confirmed by the reviewer, not
+reproduced. EAR-B42 does not widen it, and its own section field is filtered. New segments record
+the item heard. Please groom a story for it: apply the check, and fall back to "Story N".
+
+Answer (2026-12-25): EAR-B54, first in Phase J. Apply the `VISIBLE_RAW_ITEM` check wherever the
+canonical item is the fallback, and show "Story N" when it fails. Migration 0020 says all existing
+null rows belong to listener 1.
+
+### CLAUDE.md rule 14 names the old shard count (2026-12-24, from EAR-B39)
+`DEFAULT_SHARDS` is now 12; rule 14 still says "now 9". Nothing breaks, since the rule points to
+`scripts/shards.py`. Please change the number, or drop it.
+
+Answer (2026-12-25): number removed; rule 14 now points to `scripts/shards.py`.
+
 ### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
 
 CI, image and ci-gate on b9b232f (EAR-47d) and 7db3309 (the eleventh run's summary) failed in

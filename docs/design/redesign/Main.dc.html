@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Earbrief home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1D1A45}a:hover{color:#4A3FC4}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #4A3FC4;outline-offset:3px}
+</style>
+</helmet>
+<div style="font-family: 'Schibsted Grotesk', sans-serif; color: #1D1A45; background: #FFFFFF; font-size: 18px; line-height: 1.5">
+  <div style="background: #FFC633">
+    <header style="max-width: 1160px; margin: 0 auto; padding: 24px 32px; display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; justify-content: space-between">
+      <a href="#top" style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; text-decoration: none">Earbrief</a>
+      <nav aria-label="Main" style="display: flex; gap: 28px; font-size: 16px; font-weight: 600">
+        <a href="#checks" style="text-decoration: none; padding: 10px 0">How it works</a>
+        <a href="Today.dc.html" style="text-decoration: none; padding: 10px 0">Sign in</a>
+      </nav>
+    </header>
+    <main id="top" style="max-width: 1160px; margin: 0 auto; padding: 48px 32px 80px; display: flex; flex-wrap: wrap; gap: 56px 72px; align-items: center">
+      <div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+        <h1 style="margin: 0; font-size: clamp(44px, 5.6vw, 72px); line-height: 1; letter-spacing: -0.045em; font-weight: 800; text-wrap: balance">Six minutes of news, made for you every morning</h1>
+        <p style="margin: 0; font-size: 21px; line-height: 1.45; max-width: 30em">Pick your topics. Earbrief reads outlets you can trust overnight and sends one short episode to your podcast app.</p>
+        <form style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 8px">
+          <div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 6px">
+            <label for="email" style="font-size: 16px; font-weight: 600">Email address</label>
+            <input id="email" type="email" autocomplete="email" style="box-sizing: border-box; width: 100%; height: 56px; padding: 0 16px; border: 2px solid #1D1A45; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1D1A45">
+          </div>
+          <button type="button" style="height: 56px; padding: 0 24px; border: 0; border-radius: 10px; background: #1D1A45; color: #FFFFFF; font-size: 18px; font-weight: 700; cursor: pointer">Join the waitlist</button>
+        </form>
+        <p style="margin: 0; font-size: 16px">Free, with limited places. Written and read by AI.</p>
+      </div>
+
+      <section aria-labelledby="sample" style="flex: 1 1 440px; min-width: 0">
+        <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 16px">
+          <button type="button" onClick="{{ toggle }}" aria-label="{{ playLabel }}" style="flex: none; width: 64px; height: 64px; border: 0; border-radius: 50%; background: #1D1A45; color: #FFC633; display: grid; place-items: center; cursor: pointer">
+            <sc-if value="{{ paused }}" hint-placeholder-val="{{ true }}"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"></path></svg></sc-if>
+            <sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"></path></svg></sc-if>
+          </button>
+          <div>
+            <h2 id="sample" style="margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 700">Hear a real episode</h2>
+            <p style="margin: 2px 0 0; font-size: 16px">6 minutes 22 seconds. Tap a story to skip to it.</p>
+          </div>
+        </div>
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; border-radius: 16px; overflow: hidden">
+          <sc-for list="{{ stories }}" as="s" hint-placeholder-count="6">
+            <li>
+              <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="box-sizing: border-box; width: 100%; min-height: {{ s.h }}; padding: 12px 20px; border: 0; background: {{ s.bg }}; color: {{ s.fg }}; display: flex; align-items: center; gap: 20px; text-align: left; cursor: pointer">
+                <span style="flex: none; width: 76px; font-size: 15px; font-weight: 600">{{ s.section }}</span>
+                <span style="flex: 1; font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em">{{ s.title }}</span>
+                <span style="flex: none; font-size: 15px; font-variant-numeric: tabular-nums">{{ s.len }}</span>
+              </button>
+            </li>
+          </sc-for>
+        </ol>
+      </section>
+    </main>
+  </div>
+
+  <section id="checks" style="max-width: 1160px; margin: 0 auto; padding: 104px 32px; display: flex; flex-wrap: wrap; gap: 40px 72px">
+    <h2 style="flex: 1 1 340px; margin: 0; font-size: 44px; line-height: 1.05; letter-spacing: -0.035em; font-weight: 800; text-wrap: balance">Every news story is checked before you hear it</h2>
+    <div style="flex: 2 1 520px; min-width: 0; display: flex; flex-direction: column">
+      <div style="padding: 0 0 28px">
+        <h3 style="margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em">Only outlets we chose by hand</h3>
+        <p style="margin: 0; max-width: 36em; color: #4C4972">No aggregators and no social media. Nothing gets added while the show is being made.</p>
+      </div>
+      <div style="padding: 28px 0; border-top: 2px solid #1D1A45">
+        <h3 style="margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em">Names and numbers must match the source</h3>
+        <p style="margin: 0; max-width: 36em; color: #4C4972">Code compares each news story with the headlines and summaries it came from. A story that fails is dropped.</p>
+      </div>
+      <div style="padding: 28px 0; border-top: 2px solid #1D1A45">
+        <h3 style="margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em">Two copies of one report count once</h3>
+        <p style="margin: 0; max-width: 36em; color: #4C4972">If one outlet repeats another, that is one source. You can open the original articles from any episode.</p>
+      </div>
+    </div>
+  </section>
+
+  <section style="background: #C9C0FF">
+    <div style="max-width: 1160px; margin: 0 auto; padding: 96px 32px; display: flex; flex-wrap: wrap; gap: 48px 72px; align-items: center">
+      <div style="flex: 1 1 400px; min-width: 0">
+        <h2 style="margin: 0 0 16px; font-size: 44px; line-height: 1.05; letter-spacing: -0.035em; font-weight: 800">Tell it what to change, in your own words</h2>
+        <p style="margin: 0; font-size: 20px; max-width: 28em">Say it once and it becomes a setting you can see and switch off. Rate a story and tomorrow’s episode learns from it.</p>
+      </div>
+      <div style="flex: 1 1 440px; min-width: 0; background: #FFFFFF; border-radius: 16px; padding: 12px 24px">
+        <sc-for list="{{ notes }}" as="n" hint-placeholder-count="3">
+          <div style="display: flex; align-items: center; gap: 20px; min-height: 76px">
+            <span style="flex: 1; font-size: 20px; line-height: 1.3; font-weight: 600; color: {{ n.color }}">{{ n.text }}</span>
+            <button type="button" role="switch" aria-checked="{{ n.on }}" aria-label="{{ n.text }}" onClick="{{ n.flip }}" style="flex: none; width: 60px; height: 44px; padding: 5px 0; border: 0; background: transparent; cursor: pointer">
+              <span style="box-sizing: border-box; display: flex; width: 60px; height: 34px; padding: 4px; border-radius: 17px; background: {{ n.track }}; justify-content: {{ n.side }}"><span style="width: 26px; height: 26px; border-radius: 50%; background: #FFFFFF"></span></span>
+            </button>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </section>
+
+  <section style="background: #1D1A45; color: #FFFFFF">
+    <div style="max-width: 1160px; margin: 0 auto; padding: 96px 32px 40px">
+      <div style="display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between">
+        <h2 style="flex: 1 1 480px; margin: 0; font-size: 44px; line-height: 1.05; letter-spacing: -0.035em; font-weight: 800; text-wrap: balance">Plays in Apple Podcasts, Overcast and Pocket Casts</h2>
+        <a href="#top" style="display: inline-flex; align-items: center; height: 56px; padding: 0 24px; border-radius: 10px; background: #FFC633; color: #1D1A45; font-weight: 700; text-decoration: none">Join the waitlist</a>
+      </div>
+      <footer style="margin-top: 88px; padding-top: 24px; border-top: 1px solid #5A568C; display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 16px">
+        <a href="#checks" style="color: #FFFFFF; padding: 10px 0">How it’s built</a>
+        <a href="#top" style="color: #FFFFFF; padding: 10px 0">Privacy</a>
+        <a href="#top" style="color: #FFFFFF; padding: 10px 0">Terms</a>
+      </footer>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2250}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { playing: false, at: 0, notes: [true, true, false] };
+  }
+  renderVals() {
+    const st = this.state;
+    const rows = [
+      ['World', 'China investigates Politburo member Chen Jining', 60, '#8FD0F5'],
+      ['Business', 'Dell rises as AI demand more than doubles sales', 74, '#9FE0B8'],
+      ['Sports', 'Tom Hart is Max Verstappen’s new race engineer', 60, '#FFA58B'],
+      ['Business', 'Fed releases minutes from its discount rate meetings', 65, '#9FE0B8'],
+      ['Sports', 'Five drivers most likely to win in Qatar', 56, '#FFA58B'],
+      ['Sports', 'Orioles sign ‘Fastball Freddy’ to a record deal', 54, '#FFA58B']
+    ];
+    const text = ['Less transfer gossip', 'Explain why it matters, skip the score', 'More about batteries'];
+    return {
+      playing: st.playing, paused: !st.playing,
+      playLabel: st.playing ? 'Pause the sample' : 'Play the sample',
+      toggle: () => this.setState({ playing: !st.playing }),
+      stories: rows.map((r, i) => {
+        const on = st.playing && st.at === i;
+        return { section: r[0], title: r[1], h: Math.round(r[2] * 1.3) + 'px',
+          len: Math.floor(r[2] / 60) + ':' + String(r[2] % 60).padStart(2, '0'),
+          on, bg: on ? '#1D1A45' : r[3], fg: on ? '#FFFFFF' : '#1D1A45',
+          pick: () => this.setState({ at: i, playing: true }) };
+      }),
+      notes: text.map((t, i) => ({ text: t, on: st.notes[i],
+        color: st.notes[i] ? '#1D1A45' : '#5F5C84', track: st.notes[i] ? '#1D1A45' : '#8582A6',
+        side: st.notes[i] ? 'flex-end' : 'flex-start',
+        flip: () => this.setState({ notes: st.notes.map((v, j) => j === i ? !v : v) }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

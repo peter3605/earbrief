@@ -19,7 +19,7 @@ In `src/earbrief/listeners.py` (or a small `time_zones.py` beside it):
   by `listener_id` (EI-4).
 - `listener_time_zone(conn, listener_id) -> ZoneInfo`.
 
-### Onboarding (`/onboarding/about`, the last step)
+### Onboarding (step 1, `/onboarding/topics`, since EAR-B44)
 - A labelled `<select name="time_zone">` ("Your time zone. Your episode is ready by 6am here.")
   listing `TIME_ZONES`, with `America/New_York` selected in the HTML.
 - A small inline script (same style as the page's existing one) selects the browser's zone
@@ -29,7 +29,7 @@ In `src/earbrief/listeners.py` (or a small `time_zones.py` beside it):
   ET; an invalid one re-renders the step with an error and saves nothing (the form's other
   fields keep their values, as the page does for its other errors).
 
-### Account (`/account/topics`)
+### Account (`/account/mix`)
 - A separate small form on that page, `POST /account/time-zone`, with the same select (current zone
   selected) and the same CSRF and session checks as the page's topics form. Success redirects back
   with a "Saved" notice as the topics form does; invalid re-renders with an error.

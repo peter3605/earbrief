@@ -1,0 +1,52 @@
+/* Only /admin/metrics links this, after earbrief.css (decision 0033), which holds the tokens and
+   everything shared. */
+
+/* ── Metrics (admin charts) ─────────────────────────────────────────────── */
+
+.page--metrics {
+  --grid: #efefef;
+  --series-1: #257de0;
+  --series-2: #dd5f1c;
+  --good: #08961f;
+  --serious: #b06f00;
+  --critical: #dc3c3d;
+  --none: #868686;
+}
+@media (prefers-color-scheme: dark) {
+  .page--metrics {
+    --grid: #2a2a2a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --none: #767676;
+  }
+}
+.page--metrics h2 { margin: 2.2rem 0 .2rem; border-bottom: 1px solid var(--rule); font-size: 1.1875rem; }
+.page--metrics .headline { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; margin: .2rem 0; }
+.page--metrics .headline small { font-size: .9rem; font-weight: 400; color: var(--muted); }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+svg.chart text { fill: var(--muted); font: 11px var(--font); }
+svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+svg.chart .base { stroke: var(--rule); stroke-width: 1; }
+svg.chart .bar { fill: var(--series-1); }
+svg.chart .hit { fill: transparent; }
+svg.chart g.mark:hover :is(.bar, .on-time, .late, .missed, .not-yet) { stroke: var(--muted); stroke-width: 1.5px; }
+svg.chart .cap { stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 4 3; }
+svg.chart .seed { stroke: var(--series-2); stroke-width: 2; fill: none; }
+svg.chart .learned { stroke: var(--series-1); stroke-width: 2; fill: none; }
+svg.chart .on-time { fill: var(--good); }
+svg.chart .late { fill: var(--serious); }
+svg.chart .missed { fill: var(--critical); }
+svg.chart .not-yet { fill: var(--none); }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .85rem; color: var(--muted); margin: .3rem 0; }
+.legend span::before {
+  content: ""; display: inline-block; width: .7rem; height: .7rem; border-radius: 2px;
+  margin-right: .35rem; vertical-align: -1px; background: var(--swatch);
+}
+.swatch--series-1 { --swatch: var(--series-1); }
+.swatch--series-2 { --swatch: var(--series-2); }
+.swatch--critical { --swatch: var(--critical); }
+.swatch--good { --swatch: var(--good); }
+.swatch--serious { --swatch: var(--serious); }
+.swatch--none { --swatch: var(--none); }
+.axis { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); }
+.axis--inset { margin-right: 100px; }

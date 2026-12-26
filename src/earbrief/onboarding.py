@@ -1,4 +1,4 @@
-"""Onboarding: pick topics, say what you want in your own words, subscribe (design 18.5, EAR-58).
+"""Onboarding: pick topics and say anything more, then subscribe (design 18.5, EAR-58, EAR-B44).
 
 The service functions behind ``/onboarding/*`` (docs/specs/onboarding.md, decision 0010). Routes
 stay thin and the iOS API reuses these. Every function takes the listener id from the caller,
@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, jobs, listeners, opml, preferences
+from earbrief import feed_tokens, jobs, listeners, opml, preferences, topics
 from earbrief import profile as profiles
 from earbrief.account import _run
 from earbrief.llm import LLMClient, TokenBudget
@@ -28,14 +28,16 @@ log = logging.getLogger(__name__)
 
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
+#: The most interest statements an import may leave a profile with.
+MAX_INTERESTS = 300
 
 #: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
 REGION_NAMES = {"dc": "Washington, DC"}
 
 
 class OnboardingError(ValueError):
-    """``args[0]`` is a short code: ``no-topics``, and from ``submit_about`` ``time-zone`` or
-    ``opml`` too."""
+    """``args[0]`` is a short code: ``no-topics``; from ``submit_about`` ``time-zone`` or
+    ``opml`` too; from ``import_shows`` ``opml``, ``no-shows`` or ``unavailable``."""
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,24 @@ class OfferedTopic:
     name: str
     description: str
     region: str | None
+
+
+@dataclass(frozen=True)
+class TopicCard:
+    """A topic as step 1 shows it: the catalog file's short text and section colour."""
+
+    about: str | None
+    section: str | None
+
+
+def topic_cards() -> dict[str, TopicCard]:
+    """Card text and colour by topic key, from ``config/topics.yaml`` (EAR-B44).
+
+    Empty when the file cannot be read or is invalid, so the page shows descriptions on neutral
+    cards and never fails for it (EI-11).
+    """
+    catalog = topics.load_best_effort() or []
+    return {t.key: TopicCard(t.about, t.section) for t in catalog}
 
 
 def region_name(region: str) -> str:
@@ -113,6 +133,20 @@ def saved_keys(conn: Connection, listener_id: int) -> list[str]:
             """),
             {"l": listener_id},
         ).scalars()
+    )
+
+
+def lock_listener(conn: Connection, listener_id: int) -> bool:
+    """Lock the listener's row until commit and say whether onboarding already started it.
+
+    A double submit waits here for the first request, then finds the listener started.
+    """
+    return (
+        conn.execute(
+            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
+            {"l": listener_id},
+        ).scalar()
+        is True
     )
 
 
@@ -198,11 +232,7 @@ def complete(
     then finds the listener started, stores no second setup row and does not seed again. It still
     returns a working token (EAR-59).
     """
-    already = conn.execute(
-        text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
-        {"l": listener_id},
-    ).scalar()
-    if already:
+    if lock_listener(conn, listener_id):
         return finish(conn, listener_id, now=now)
     if result is None:
         preferences.store(conn, text_raw, [], episode_id=None, setup=True, listener_id=listener_id)
@@ -258,8 +288,8 @@ def submit_about(
     first_episode_jobs: bool,
     now: dt.datetime,
 ) -> str:
-    """Step 2: what the listener wants, an optional OPML export and a zone. Returns the raw feed
-    token, shown once.
+    """What the listener wants, an optional OPML export (the API only) and a zone. Returns the raw
+    feed token, shown once.
 
     Raises ``OnboardingError`` (``time-zone``, ``opml``, ``no-topics``) before anything is
     written. The started check and the rate limit belong to the caller, before this runs
@@ -293,6 +323,58 @@ def submit_about(
     if first_episode_jobs:
         jobs.enqueue_first_episode(conn, listener_id, now=now)
     return token
+
+
+def import_shows(
+    conn: Connection,
+    listener_id: int,
+    data: bytes,
+    *,
+    llm: LLMClient | None,
+    embed_model: str,
+) -> int:
+    """Add the shows of an OPML export to a started listener's interests; return how many.
+
+    One embeddings call and nothing else: rules, bandit arms, ratings, the learned vector and
+    topics are not touched (docs/specs/your-mix.md). Raises ``OnboardingError`` (``opml``,
+    ``no-shows``, ``unavailable``) with nothing stored. Titles are never logged (EI-8).
+    """
+    try:
+        shows = opml.parse(data[: opml.MAX_OPML_BYTES + 1])
+    except opml.OPMLError:
+        log.info("import: OPML upload refused")
+        raise OnboardingError("opml") from None
+    if not shows:
+        raise OnboardingError("no-shows")
+    current = profiles.load(conn, listener_id=listener_id)
+    stored = list(current.interests) if current else []
+    seen = {statement.casefold() for statement in stored}
+    new: list[str] = []
+    for statement in opml.statements(shows):
+        if statement.casefold() not in seen:
+            seen.add(statement.casefold())
+            new.append(statement)
+    new = new[: max(MAX_INTERESTS - len(stored), 0)]
+    if not new:
+        return 0
+    if llm is None:
+        raise OnboardingError("unavailable")
+    try:
+        seed = _run(
+            profiles.build_seed,
+            llm,
+            [*stored, *new],
+            (),
+            model=embed_model,
+            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+        )
+    except Exception as exc:
+        # The type only: a provider's message can repeat what it was sent (EI-8).
+        log.warning("import: embedding failed (%s)", type(exc).__name__)
+        raise OnboardingError("unavailable") from None
+    profiles.save_seed(conn, seed, listener_id=listener_id, keep_seeded_at=True)
+    log.info("import: added %d of %d shows", len(new), len(shows))
+    return len(new)
 
 
 def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:

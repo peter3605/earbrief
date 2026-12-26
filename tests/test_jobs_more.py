@@ -194,18 +194,16 @@ def test_the_live_subscribe_page_has_the_notice_and_poller_and_passes_the_layout
     # A settled state: the notice stays, the poller does not.
     conn.execute(text("UPDATE jobs SET status = 'published'"))
     done = site.client.get("/onboarding/subscribe").text
-    assert "Your first episode is in your feed." in done
+    assert "Your first episode is in your podcast app." in done
     assert "/onboarding/first-episode" not in done
     check_structure({"onboarding_subscribe": done}, "onboarding_subscribe")
 
 
-def test_the_about_page_disables_continue_on_submit(conn, tmp_path, mail, clock) -> None:
+def test_step_one_disables_its_button_on_submit(conn, tmp_path, mail, clock) -> None:
     site = make(conn, tmp_path, mail, clock, first_episode_jobs=True)
     invite(site)
-    r = site.client.post("/onboarding/topics", data={"topics": ["world"]}, follow_redirects=False)
-    assert r.status_code == 303
-    page = site.client.get("/onboarding/about").text
-    assert 'form[action="/onboarding/about"]' in page
+    page = site.client.get("/onboarding/topics").text
+    assert 'action="/onboarding/topics"' in page
     assert "button.disabled = true" in page
 
 
@@ -222,7 +220,7 @@ def test_each_user_sees_only_their_own_job_when_both_have_one(conn, tmp_path, ma
     b = listener_of(conn, "b@x.test")
     assert sorted(jobs_of(conn)) == sorted([(a, "published"), (b, "queued")])
     assert site.client.get("/onboarding/first-episode").json()["state"] == "queued"
-    assert "is in your feed" not in site.client.get("/onboarding/subscribe").text
+    assert "is in your podcast app" not in site.client.get("/onboarding/subscribe").text
 
     conn.execute(text("UPDATE jobs SET status = 'failed' WHERE listener_id = :l"), {"l": b})
     assert site.client.get("/onboarding/first-episode").json()["state"] == "later"

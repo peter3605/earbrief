@@ -10,7 +10,7 @@ why in `docs/decisions/`.
 |---|---|
 | `src/earbrief/<module>.py` | One module per concern (`rank.py`, `profile.py`). Rules live in pure functions that take what they need; I/O and wiring stay thin around them. Each module starts with a docstring that says what it does, why, and which design section and story it serves. |
 | `src/earbrief/web/app.py` | Routes only: parse the request, check the credential, call a module, render. Account, topic, rating and onboarding logic go in their own modules so the iOS API (EAR-B26) can call the same functions. |
-| `src/earbrief/web/templates/` | Jinja templates, autoescaped. After EAR-57 every page extends the base template and uses the one stylesheet in `web/static/`. Server-rendered, HTMX where it helps; no SPA, no JS build step. |
+| `src/earbrief/web/templates/` | Jinja templates, autoescaped. After EAR-57 every page extends the base template and uses the shared stylesheet (plus its area's own, decision 0033) in `web/static/`. Server-rendered, HTMX where it helps; no SPA, no JS build step. |
 | `src/earbrief/worker/` | The morning pipeline's wiring. New best-effort steps follow the pattern of sessionize and the profile update in `run.py`: their own transaction, lock and statement timeouts, and a failure logged, not raised. |
 | `migrations/versions/NNNN_<name>.py` | One Alembic revision per change, numbered in sequence, with a docstring like `0017_listeners.py`: what it adds and why. Additive, with defaults that keep existing rows valid, and a working `downgrade`. |
 | `tests/test_<module>.py` | Tests for a module, with a docstring listing what they cover. Database tests use the `conn` fixture from `tests/conftest.py`, which rolls back. |

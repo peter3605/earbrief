@@ -50,6 +50,7 @@ from earbrief.apple import (
     verify_identity_token,
 )
 from earbrief.publish import episode_title
+from earbrief.sections import SectionTag
 from earbrief.web.app import (
     ONBOARDING_LIMIT,
     RULES_LIMIT,
@@ -182,8 +183,28 @@ class EpisodeOut(BaseModel):
     duration_s: int | None
 
 
+class SectionOut(BaseModel):
+    key: str
+    label: str
+
+
+def _section_out(tag: SectionTag | None) -> SectionOut | None:
+    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
+
+
+class StoryOut(BaseModel):
+    section: SectionOut | None
+    duration_s: float
+
+
+class EpisodeListItemOut(EpisodeOut):
+    """Its own class, so ``stories`` stays out of the detail reply."""
+
+    stories: list[StoryOut] | None = None
+
+
 class EpisodesOut(BaseModel):
-    episodes: list[EpisodeOut]
+    episodes: list[EpisodeListItemOut]
 
 
 class SourceOut(BaseModel):
@@ -224,6 +245,7 @@ class SegmentOut(BaseModel):
     rating: int | None
     source: SourceOut | None
     why: WhyOut | None = None
+    section: SectionOut | None = None
 
 
 class EpisodeDetailOut(EpisodeOut):
@@ -645,8 +667,17 @@ def _seconds(duration_ms: int | None) -> int | None:
 def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
     return EpisodesOut(
         episodes=[
-            EpisodeOut(
-                id=e.id, date=e.episode_date, title=e.title, duration_s=_seconds(e.duration_ms)
+            EpisodeListItemOut(
+                id=e.id,
+                date=e.episode_date,
+                title=e.title,
+                duration_s=_seconds(e.duration_ms),
+                stories=None
+                if e.stories is None
+                else [
+                    StoryOut(section=_section_out(s.section), duration_s=s.duration_s)
+                    for s in e.stories
+                ],
             )
             for e in episodes.list_episodes(conn, listener)
         ]
@@ -694,6 +725,7 @@ def get_episode(
                 rating=s.rating,
                 source=SourceOut(title=s.source.title, url=s.source.url) if s.source else None,
                 why=_why_out(whys.get(s.segment_id)) if s.segment_id is not None else None,
+                section=_section_out(s.section),
             )
             for s in segments
         ],

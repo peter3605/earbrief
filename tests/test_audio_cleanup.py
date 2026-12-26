@@ -231,6 +231,7 @@ async def test_a_cleanup_that_raises_changes_neither_the_exit_code_nor_an_episod
 
     ready = run_command.Preflight(OfflineLLMClient({}), FakeTTSClient(), [])
     monkeypatch.setenv("AUDIO_CLEANUP", "1")
+    monkeypatch.setenv("AUDIO_DIR", str(tmp_path))  # the cache step runs for real (EAR-B40)
     monkeypatch.setattr(run_command, "preflight", lambda: ready)
     monkeypatch.setattr(run_command, "run_pipeline", done)
     monkeypatch.setattr(run_command, "sessionize_best_effort", lambda _e: None)

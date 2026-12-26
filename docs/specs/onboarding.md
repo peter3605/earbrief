@@ -15,8 +15,8 @@ Every route below needs sign-in to be on (`require_signin`) and a session (`Curr
 answer is a 404 (the existing `signin_notice.html` "Not found") for:
 - no session, or an invalid one;
 - a user with no listener.
-A user whose listener is already **started** is redirected (303) to `/account` from steps 1 and 2.
-The subscribe step (3) behaves as below. None of these routes takes a listener id or name from the
+A user whose listener is already **started** is redirected (303) to `/account` from step 1.
+The podcast-app step (2) behaves as below. None of these routes takes a listener id or name from the
 request: the listener is always the session user's own (EI-4).
 
 ## Redirects into onboarding
@@ -74,85 +74,84 @@ Every function takes the listener id from the caller, which is the session user'
   - Called again for an already-started listener, it rotates again (this is the "new feed link"
     path below).
 
-## Routes and pages
+## Routes and pages (two steps since EAR-B44, decision 0031)
 
-All pages extend `base.html` with the EAR-57 components: `.field`, `fieldset`/`legend`, `.notice`
-with `role="status"` or `role="alert"`, and `.button--primary`. Every page has no `style=` and one
-`h1`, and stays `noindex`. A small "Step N of 3" line sits under the heading.
+References: `docs/design/redesign/Topics.dc.html` and `AppPickApp.dc.html`, with their pictures in
+`screens/`. Both pages extend `base.html`, use the tokens and components in `web-layout.md`, have one
+`h1`, no `style=`, stay `noindex`, and show "Step N of 2" by the heading. Listeners never see "feed",
+"RSS" or "rule" on them.
 
-### Step 1: `GET /onboarding/topics` and `POST /onboarding/topics` (`onboarding_topics.html`)
-- **Main fieldset:** one checkbox per non-region topic (`name="topics"`, value = key), labelled
-  with its name, with the description as a `.field__hint`.
-- **Second fieldset**, "Local to Washington, DC" (from `region: dc`; the legend names the region
-  with a small map from region code to place name, `dc` → "Washington, DC", unknown → the code):
-  the region topics, **never pre-checked** (opt-in, §18.4).
-- **Pre-checked:** the user's `requested_topics` from the waitlist that are offered and not region
-  topics. On a return visit, the listener's saved `listener_topics` (region ones included, because
-  the user chose them).
-- **POST:** form field `topics` (repeated). Saves with `save_topics`, then 303 to
-  `/onboarding/about`. No valid topic re-renders the page with status 400, a `role="alert"` notice
-  ("Pick at least one topic."), and the boxes as they were posted.
+### Step 1: `GET` and `POST /onboarding/topics` (`onboarding_topics.html`)
 
-### Step 2: `GET /onboarding/about` and `POST /onboarding/about` (`onboarding_about.html`)
-- Reached with no saved topics: 303 to `/onboarding/topics`.
-- **Form** (multipart):
-  - `want` and `dont_want` textareas, both optional, with the same labels and hints `/setup` uses
-    for listeners, in plain words;
-  - an optional OPML file (`subscriptions`), with a one-line hint on how to export it from a
-    podcast app;
-  - one submit button ("Continue"), with a hint that every field may be left empty.
-- **POST, in this order:**
-  1. **Rate limit:** `accounts.allow(conn, "onboarding", keyed_hash(listen_salt, str(user_id)),
-     limit=5, window=1 hour, now=now)`. Over the limit: status 429, the page re-rendered with
-     "Too many tries. Wait an hour and try again." (`role="alert"`), and no model call.
-  2. **OPML:** read and parsed as `/setup` does (`opml.parse`, capped read). On `OPMLError`: 400,
-     the page re-rendered with the typed text kept and "That file isn't an OPML export."
-     (`role="alert"`), and no model call.
-  3. **Seed:** `text = seed_text(chosen topics, want, dont_want)`. Then interpret and apply it
-     **through the same functions `/setup` uses** (`profile.interpret_setup` with the app's LLM
-     client and `SETUP_TOKEN_CAP`, then `profile.apply_setup`), with `listener_id` = the user's
-     listener and the OPML shows passed as `shows`.
-     - The `/setup` failure rules apply unchanged: a failed parse stores the text with no rules,
-       and a failed embed keeps the rules with no seed.
-     - **A model failure never stops onboarding.** The user goes on to step 3, and the profile
-       stays as seeded so far.
-  4. **Finish:** `onboarding.finish`, then render step 3 directly (status 200, not a redirect,
-     because the raw token cannot be read back later) with the response header
-     `Cache-Control: no-store`.
+One multipart-free form holding everything sign-up asks for. In reading order:
 
-### Step 3: the subscribe page (`onboarding_subscribe.html`)
-Rendered by `POST /onboarding/about` and by `POST /onboarding/feed-link`. It holds:
-- A notice (`role="status"`): "You're set up. Your first episode arrives tomorrow morning."
-  EAR-59 changes this line when first episodes exist.
-- **The feed URL**, `config.absolute("/feed.xml?t=" + token)`, shown in a read-only text input with
-  a `<label>` "Your private feed link", and a **Copy** button. The button needs JavaScript
-  (`navigator.clipboard.writeText`) in `{% block scripts %}`, says "Copied" in a `role="status"`
-  span, and is hidden without JavaScript. The input still allows select-and-copy.
-- **One line** saying the link is private: "This link is yours alone: anyone who has it can hear
-  your episodes, so don't share it."
-- **Three one-tap links**, built server-side from the feed URL (`u`, `https://...`), each a
-  `.button`, with link text naming the app:
-  - Apple Podcasts: `podcast://` + `u` without its `https://`.
-  - Overcast: `overcast://x-callback-url/add?url=` + percent-encoded `u`.
-  - Pocket Casts: `pktc://subscribe/` + `u` without its `https://`.
+- `h1` "What do you want to hear about?", then "Pick at least one. You can change this any time."
+- **Topic cards**: a `fieldset`; each card is a `label` around a real checkbox (`name="topics"`,
+  value = key), with the topic's name, its short text, and when checked its section colour and an ink
+  tick. All by CSS, from `:checked`. Grid `minmax(210px, 1fr)`; one column is fine at 375. The checkbox
+  keeps keyboard use and a visible focus ring on the card.
+- **Region topics** in a second fieldset, "Local to Washington, DC" (`region_name`), never pre-checked.
+- **"Anything more specific?"**: textarea `name="want"`, optional, placeholder "More about batteries.
+  Less celebrity news.". One box: likes and dislikes both go in it.
+- **Time zone**: the `_time_zone_select.html` control, compact, detected by script, Eastern without
+  script. It is here, not on step 2, because the first episode's timing needs it before it is made.
+- **"Your episode so far"** (`aside`, signal yellow, beside the form at 1280 and after the topics at
+  375): `h2` "Your first episode", a summary, a stack with one coloured block per picked topic in
+  catalog order, and the form's submit button "Make my episode".
+  - The blocks are rendered by the server for every offered topic, `hidden`, and script shows the ones
+    whose box is checked, on load and on change. The summary is a `role="status"` line: "Pick a topic
+    to start building it." or "1 topic picked." / "3 topics picked.".
+  - Without script the stack and count are absent and the button works.
+  - Always shown, true words: "Your topics shape it. The day's news decides what makes it in." and,
+    when `config.first_episode_jobs`, "It's usually ready within five minutes.", else "It arrives
+    tomorrow morning.". Never a length or a promise that each topic gets a story.
+- **Pre-checked** as `onboarding.prechecked` says.
 
-  These formats are unverified until a real device tries them (`after-merge.md`). Each link sits
-  inside an escaped `href`, so the token is not reinterpreted.
-- A link to `/account` ("Done").
-- **If the feed is off** (`config.serves_feed` false, i.e. `FEED_TOKEN` or `PUBLIC_BASE_URL`
-  unset): the token is still issued and the listener still started. The page shows "Feeds are
-  switched off right now; your link will appear on your account page." (`role="status"`) and no
-  URL or app links (EI-11). EAR-60 owns the account page's feed link.
+**POST, in this order.** Every refusal re-renders step 1 with the boxes, the text and the zone as
+posted, and a `role="alert"` notice. Nothing is written by a refusal, except the rate limit's count.
+1. Not signed in or no listener: 404. Started: 303 `/account`.
+2. No offered topic among `topics`: 400, "Pick at least one topic."
+3. Zone invalid: 400, "Pick a time zone from the list." A missing field means the default.
+4. Rate limit, key and limits as before: 429, "Too many tries. Wait an hour and try again." No model call.
+5. `save_topics`, then `onboarding.submit_about` (`dont_want=""`, `opml_data=None`), one transaction.
+   A model failure never stops onboarding.
+6. Render step 2 with the raw token, status 200, `Cache-Control: no-store`.
 
-### `GET /onboarding/subscribe` and `POST /onboarding/feed-link`
-- `GET /onboarding/subscribe` for a started user shows the page **without** a URL. It says the link
-  was shown once, and has a form `POST /onboarding/feed-link` with a `.button--danger` "Get a new
-  feed link", and a hint that the old link stops working in podcast apps.
-- `GET /onboarding/subscribe` for an unstarted user: 303 to `/onboarding/topics`.
-- `POST /onboarding/feed-link` (started users only; unstarted: 303 to `/onboarding/topics`): calls
-  `onboarding.finish`, which rotates the token, and renders step 3 with `Cache-Control: no-store`.
-  The old token's expiry follows `feed_tokens.rotate`'s existing behaviour. The report must state
-  what it is.
+### `GET` and `POST /onboarding/about`
+The old second step. Both answer as `/onboarding/topics` does for no session (404), and otherwise 303:
+to `/account` when started, else to `/onboarding/topics`. The POST writes nothing. `onboarding_about.html`
+is deleted. OPML import moves to Your mix (EAR-B46). `POST /api/v1/onboarding/about` is unchanged and
+still takes `want`, `dont_want` and OPML.
+
+### Step 2: choose a podcast app (`onboarding_subscribe.html`)
+Rendered by `POST /onboarding/topics`, `POST /onboarding/feed-link` and `GET /onboarding/subscribe`.
+
+- `h1` "Where do you want to listen?"
+- **First-episode progress**: the `role="status"` line, its polling script and the no-script "Check
+  again" link, as before (`docs/specs/first-episode-jobs.md`).
+- **App rows**, full width, at least 66px high, whole row a link: Apple Podcasts, Overcast, Pocket
+  Casts, with `onboarding.app_links`. A note under a name must be true; none is needed.
+- **"Another app"**: "Other apps use a private link. Anyone who has it can hear your episodes, so don't
+  share it.", the read-only field labelled "Your private link", and Copy (needs script, hidden without).
+- **Done** goes to `/account`.
+- **Time zone**: one line saying which zone is set, with a "Change" link to where it is changed now
+  (`/account/mix`).
+- **The link was already shown** (`GET /onboarding/subscribe`, started): no URL, the sentence that it
+  was shown once, and the `POST /onboarding/feed-link` form, "Get a new link", with the hint that the
+  old one keeps working for seven days. An unstarted user goes to step 1 (303).
+- **Links switched off** (`config.serves_feed` false): the token is issued and the listener started; the
+  page says "Podcast links are switched off right now; yours will appear on your account page." and
+  shows no URL or app rows (EI-11).
+
+`_app_rows.html` is shared with `/account/feed-link`, and `jobs.MESSAGES` with the API and the iOS app:
+both lose the word "feed" ("in your podcast app"). The states and JSON shape do not change.
+
+### Card text and colour
+`config/topics.yaml` gains two optional display fields: `about` (at most 60 characters) and `section` (a
+display key from `config/sections.yaml`). The loader validates both. They are read from the file, not the
+database: no column, no migration, and nothing about them in the API. `description` is untouched because it
+seeds the profile. A topic without them, or a file that cannot be read, falls back to its description and
+the neutral colour; the page never fails for it.
 
 ## What stays as it is
 
@@ -171,8 +170,8 @@ seed text and the show statements, as `/setup` does today.
 ## Tests (TestClient; Playwright is not a dependency: Peter, 2026-12-01)
 
 The whole flow runs end to end with the `Site` fixture and a scripted `FakeLLMClient`: invite →
-`POST /signin/confirm` → redirected to topics → pick two topics, one of them a region topic → about,
-with text and an OPML file → subscribe page with a URL. Then:
+`POST /signin/confirm` → redirected to topics → pick two topics, one of them a region topic, with
+text → podcast-app page with a URL. Then:
 - `GET /feed.xml?t=<that token>` returns 200;
 - the listener is started, and `all_listeners` includes it;
 - `listener_topics` holds the two topics;
@@ -184,9 +183,9 @@ The edge cases each get a test:
 - an unknown, beta, local or disabled key posted;
 - a region topic never pre-checked, including when it was requested on the waitlist;
 - the parse failing and the embed failing (onboarding still finishes);
-- a bad OPML file;
+- a bad OPML file (through the API since EAR-B44);
 - the rate limit;
-- a started user sent to `/account` from steps 1 and 2;
+- a started user sent to `/account` from step 1 and the old address;
 - an unstarted user sent from `/account` to onboarding;
 - the new-feed-link rotation (the old token stops working, the new one works);
 - no session, and a user with no listener: 404;

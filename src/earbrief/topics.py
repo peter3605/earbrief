@@ -24,6 +24,7 @@ from typing import Any
 import yaml
 from sqlalchemy import Connection, text
 
+from earbrief import sections
 from earbrief.cluster import outlet_key
 from earbrief.eligibility import SINGLE_SOURCE_MIN_TRUST
 from earbrief.sources import SourceSpec, load_sources
@@ -37,13 +38,15 @@ MAX_TOPICS = 25
 KEY_PATTERN = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")  # the bandit's arm pattern (migration 0009)
 REGION_PATTERN = re.compile(r"^[a-z]+$")
 MAX_DESCRIPTION = 200
+#: The short text on an onboarding topic card (EAR-B44).
+MAX_ABOUT = 60
 #: The ``local`` topic: choosing it gets a non-primary listener the traffic and weather segment.
 LOCAL_TOPIC = "dc_traffic_weather"
 # Topics that must carry region: dc (spec rule 8).
 DC_KEYS = frozenset({"dc_local", LOCAL_TOPIC})
 
 _REQUIRED = ("key", "name", "description", "sources")
-_OPTIONAL = ("region", "beta", "local", "hidden")
+_OPTIONAL = ("region", "beta", "local", "hidden", "about", "section")
 
 
 class TopicsError(ValueError):
@@ -61,6 +64,9 @@ class Topic:
     local: bool = False
     #: Too few public outlets to offer (EAR-70): kept in the file, stored as not enabled.
     hidden: bool = False
+    #: Onboarding card text and colour (EAR-B44): read from the file, never stored.
+    about: str | None = None
+    section: str | None = None
 
 
 def outlets(topic: Topic, sources: Sequence[SourceSpec]) -> set[str]:
@@ -120,6 +126,23 @@ def _topic(index: int, entry: Any, by_name: dict[str, SourceSpec]) -> Topic:
     beta = _flag(where, entry, "beta")
     local = _flag(where, entry, "local")
     hidden = _flag(where, entry, "hidden")
+    about = entry.get("about")
+    if about is not None and (
+        not isinstance(about, str)
+        or "\n" in about.strip()
+        or not 1 <= len(about.strip()) <= MAX_ABOUT
+    ):
+        raise TopicsError(f"{where}: about must be one line of 1-{MAX_ABOUT} characters")
+    section = entry.get("section")
+    if section is not None:
+        try:
+            display = sections.load().display
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            why = " ".join(str(exc).split())
+            raise TopicsError(f"{where}: config/sections.yaml cannot be read: {why}") from exc
+        keys = sorted({tag.key for tag in display.values()})
+        if section not in keys:
+            raise TopicsError(f"{where}: section must be one of {', '.join(keys)}, got {section!r}")
 
     for source in names:
         spec = by_name.get(source)
@@ -133,7 +156,18 @@ def _topic(index: int, entry: Any, by_name: dict[str, SourceSpec]) -> Topic:
         if spec.primary_only and not hidden:
             raise TopicsError(f"{where}: rule 3: source {source!r} is primary_only")
 
-    topic = Topic(key, name.strip(), description.strip(), tuple(names), region, beta, local, hidden)
+    topic = Topic(
+        key,
+        name.strip(),
+        description.strip(),
+        tuple(names),
+        region,
+        beta,
+        local,
+        hidden,
+        about.strip() if about else None,
+        section,
+    )
     count = len(outlets(topic, list(by_name.values())))
     if hidden:
         if beta or local:

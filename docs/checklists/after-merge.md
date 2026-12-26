@@ -12,7 +12,20 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [x] EAR-51: the trust scores of the sources EAR-51 added (NASA and FDA press releases, primary 0.90, marked `# proposed, EAR-52` in `config/sources.yaml`) were approved by Peter on 2026-12-02. Nothing to do before merging.
 - [ ] Migration 0023 (`listeners.started_at`): when it first deploys, existing listeners, the primary included, get `started_at` = the deploy time. Merge any piece that contains 0023 outside 05:00–07:00 ET, and ideally before that day's morning run. Otherwise that day's missed-episode check skips the primary as a listener who joined after the run. Publishing is unaffected, and from the next day the check is normal. (Found in EAR-B32's CI fix round.)
 
+- [ ] EAR-B37: before merging PR #3, `gh pr checks 3` is green on its last commit (CI, ci-gate, image), and none of the three runs shows a "Node.js 20 is deprecated" annotation. The image build on 963101e was already clean; CI was still running when the twelfth run ended.
+
+- [ ] EAR-B44 and EAR-B46 go out in the same merge: between them the website has no podcast-list (OPML) import (decision 0031).
+
 ## After deploy
+
+- [ ] EAR-B45a: signed in, in a real browser, save something on your topics page. Good: it says saved. Before this fix it was a 403 page.
+- [ ] EAR-B47: sign out, ask for a sign-in link with your real address, and open it on your phone. Good: the new sign-in, "Check your email" and confirm pages, then Today. Then open the feedback link in the newest episode's notes in your podcast app. Good: the page opens without signing in and shows that episode's stories.
+- [ ] EAR-B46: export your podcast list from an app on a real phone and import it on Your mix. Good: "Imported. Your next episode takes them into account."
+- [ ] EAR-B45: open Today on a real iPhone in Safari. Play an episode, jump to a story, change the speed, and press "More like this" and "Less like this". Good: the audio keeps playing and the pressed choice is still marked after a reload.
+
+- [ ] EAR-B38: merge after 07:00 ET. The next morning's `earbrief-run` log looks as it does today and ends `status=published`. If a listener's build ever crashes, the log has one line with their id and the exception's type, the others still publish, and the last line is `status=failed stage=error`.
+
+- [ ] EAR-B37: watch the first `image.yml` run on main after this merge (`gh run list --workflow image.yml --branch main -L 1`, then `gh run view <id>`). Good: the deploy job signs in to AWS (`configure-aws-credentials@v6`), logs in to ECR (`amazon-ecr-login@v2`), pushes the `<sha>` and `latest` tags (`build-push-action@v7`, `setup-buildx-action@v4`) and runs the `earbrief-deploy` SSM document; https://earbrief.peterho.dev serves; and the run's annotations show no "Node.js 20" deprecation warning. The first build may be slow (cold Docker cache). If the AWS sign-in step fails, put that one line back to `@v4` and re-run; the PR could not test this path because the deploy job runs only on push to main (decision 0026).
 
 - [ ] EAR-40: add `/earbrief/MEDIA_SIGNING_KEY` and redeploy (`docs/checklists/apps-infra/EAR-40.md`). Then: the feed's enclosure URLs end in `?s=…`; the newest episode still plays in Apple Podcasts and on `/listen`; `curl -s -o /dev/null -w '%{http_code}\n' https://earbrief.peterho.dev/audio/<id>.mp3` prints 404, and the same with the feed's `?s=…` appended prints 200.
 
@@ -40,11 +53,12 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-56: the first morning after deploy (with two or more listeners), `journalctl -u earbrief-run` shows the primary's lines first and then the other listeners' interleaved, every listener ends published, and `docker stats`/the cgroup's `memory.peak` for the run stayed under the worker's 384m `mem_limit` while two ffmpeg encodes ran at once. `/admin/metrics` has one run row per listener.
 
 - [ ] EAR-57: on production, open `/`, `/feedback?t=…` and `/listen/<name>?t=…` from a phone in light and in dark mode. Nothing scrolls sideways, buttons are easy to tap, and the player still plays and its thumbs still work.
-- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics, your own words with and without an OPML file, subscribe). Check the page reads well and nothing scrolls sideways.
+- [ ] EAR-58: on a real phone, invite a test address, sign in and walk onboarding end to end (topics and your own words, then your podcast app). Check the page reads well and nothing scrolls sideways.
 - [ ] EAR-58: on the subscribe page, tap the Apple Podcasts, Overcast and Pocket Casts buttons on a device with each app. Each should open a subscribe prompt for the private feed; if one does not, note which and the link format changes in a follow-up.
 - [ ] EAR-58: the morning after, confirm the new listener's first episode arrives in their feed.
+- [ ] EAR-B44: on a real phone, sign up with a test invite and add the podcast in Apple Podcasts, Overcast and Pocket Casts from step 2.
 - [ ] EAR-59: apply `docs/checklists/apps-infra/EAR-59.md` (the first-episode timer), then set `FIRST_EPISODE_JOBS: "1"` on `web` in `box/docker-compose.box.yml` and deploy. Until then onboarding queues nothing. The `jobs` service already has the 300-cent global cap (EAR-47d, shared `*settings`), so first-episode jobs respect it.
-- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your feed" and the episode appears in a real podcast app within about five minutes.
+- [ ] EAR-59: onboard a test invite; the subscribe page moves from queued to "in your podcast app" and the episode appears in a real podcast app within about five minutes.
 - [ ] EAR-59: the next morning, `journalctl -u earbrief-job@run` shows no build-lock wait or alert, and `morning_runs` has that date's `finished_at`.
 - [ ] EAR-60: sign in on a phone and use each account page: play and rate today's episode on `/account`, change topics, add a rule in your own words and switch one off, get a new feed link and update the podcast app with it (the old link keeps working for 7 days).
 
@@ -63,6 +77,11 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       the schema, and `curl -si https://earbrief.peterho.dev/api/v1/me` answers 404 with body
       `{"error": "not_found"}` (EI-4). A body of `{"detail": "Not Found"}` instead means sign-in is
       off, so the whole API is off.
+- [ ] EAR-B40: read the two new sentences about voice clips on `/privacy` (clips are deleted within
+      8 days of their last use). They are legal text, so they are yours to approve.
+- [ ] EAR-B40: the first morning after the deploy, find the audio cleanup line in the `earbrief-run`
+      log. It should count voice-cache files removed: that run clears every clip unused for 7 days,
+      so expect a large number once and small ones after. Check the episode still published on time.
 
 ## Later (needs days of data)
 
@@ -72,7 +91,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-56 / EAR-47c / EAR-47d: `GLOBAL_DAILY_SPEND_CENTS` is 300 in the shared `*settings` block of `box/docker-compose.box.yml` (Peter, 2026-12-10), so every service that builds an episode (`worker`, `tick`, `jobs`) has it; nothing to set. After merge 5, check the first morning's run log shows no global-cap warning and no skipped listener.
 - [ ] EAR-56: raise `LISTENER_CONCURRENCY` above 2 only if a morning with `MAX_ACTIVE_LISTENERS` listeners at 2 ends after about 05:50 ET and memory and the TTS rate limits leave room.
 - [ ] **EAR-60b:** apply `docs/checklists/apps-infra/EAR-60b.md` (`--delete` on the audio sync). Then sign up a test account, let it get an episode, delete it at `/account/delete`, and check that its files leave `/opt/earbrief/audio` (within a minute with the jobs timer, else after the next morning run) and S3 (within the next hourly sync), and that the day's spend on `/admin` did not drop.
-- [ ] **EAR-61:** record a new sample episode from a real morning run after EAR-43, picked by hand (varied topics, no listicles, no two stories from one source), and install it with `python -m earbrief.web.sample` (see README). Then run Lighthouse (mobile) on https://earbrief.peterho.dev/ and `/how-it-works`: performance and accessibility should be 90 or more. Paste the site link into a messaging app and check the preview shows the title, description and image.
+- [ ] **EAR-61:** record a new sample episode from a real morning run after EAR-43, picked by hand (varied topics, no listicles, no two stories from one source). It must come from a non-primary listener's episode, because the primary's can include `primary_only` sources. Install it with `python -m earbrief.web.sample`, then add `section` and `short_title` to each story by hand (see README). Then run Lighthouse (mobile) on https://earbrief.peterho.dev/ and `/how-it-works`: performance and accessibility should be 90 or more. Paste the site link into a messaging app and check the preview shows the title, description and image.
 
 ## EAR-66: admin listeners view
 - [ ] Open `/admin/listeners` in production and check the primary listener's 30-day cost against `/admin/metrics`, and that the totals include deleted accounts.
@@ -127,3 +146,12 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-47: the story stays blocked until real listeners have had three mornings after launch.
       Then take a new snapshot (as for the ninth run) and the loop measures again; revisit the
       300-cent cap from those numbers.
+- [ ] EAR-B41: open the home page, the player and `/account` on a phone and a laptop, in light and
+      dark mode. The type should be Schibsted Grotesk (not the system font), and the browser's network
+      list should show no request to any other site.
+- [ ] EAR-B43: on a real phone, open the home page and tap a story in the running order. It should play
+      from that story, and the dark row should follow the audio. Try the play button and the waitlist form.
+- [ ] EAR-B43: run Lighthouse on https://earbrief.peterho.dev/ (mobile). Performance and
+      accessibility should be 95 or more.
+- [ ] EAR-B43: paste the home page's address into Messages or Slack. The preview should show the new
+      yellow picture with the running order (old previews can be cached for days).

@@ -27,9 +27,9 @@ page. `candidate_outcomes` keeps only the total score. The weighted terms are su
   do not change; that is tested. Episodes made before this change have no terms; their view shows
   sources and the exploration flag and says the reasons were not recorded.
 - **Plain words, no numbers but counts.** The reasons are the two largest positive weighted terms,
-  each turned into one fixed sentence. A rule that raised the score adds "It matches a rule you
-  set." An exploration pick says so first, in its own sentence. Raw scores and weights are never
-  shown.
+  each turned into one fixed sentence. A rule that raised the score adds "It matches
+  something you asked for." (reworded in EAR-B47). An exploration pick says so first, in its own
+  sentence. Raw scores and weights are never shown.
 - **Outlets are the members this listener can see.** Private newsletter items belong only to their
   owner (EAR-50), so the list uses the same visibility as ranking (EI-4). Each outlet shows once,
   by publisher, linking to its article.

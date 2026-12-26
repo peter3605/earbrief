@@ -44,13 +44,40 @@ order: the primary listener's run alone, then the other listeners one at a time
 until the day's stories (ingest, normalize, cluster) are built, then the rest
 at most `LISTENER_CONCURRENCY` at once. A run counts as having built the stories
 when it ran `cluster` or started past it. Ingest, normalize and cluster write
-tables every listener shares, so nothing runs beside them. Each concurrent run
+tables every listener shares, so nothing runs beside them.
+
+**Who builds first** (EAR-B39, `listeners.build_order`): after the primary,
+whoever has waited longest, by the date of their last published episode before
+the date being built (a skipped or failed one does not count), or the UTC date
+they started if there is none. Ties go by a hash of the date and the listener id,
+so they rotate daily. The global cap can stop a morning part-way, and in id order
+the newest listeners would lose every day; this way whoever was left out is ahead
+tomorrow. Episodes from the date itself are ignored, so a rerun keeps the order.
+If the ordering query fails the run logs one line and uses id order; only an
+unreachable database ends the run. Tests: `tests/test_build_order.py`,
+`tests/test_build_order_run.py`.
+
+Each concurrent run
 has its own database connection and commits its own checkpoints, and its own
 token, character and spend budgets. With `LISTENER_CONCURRENCY` unset (1) every
-listener runs one after another in id order, as before. The box sets 2
+listener runs one after another. The box sets 2
 (design 18.8), so at most two ffmpeg encodes run at once inside the worker's
 384m. One listener's failure never stops another's; the outcome line names the
 first failure in id order.
+
+**A crash costs only that listener** (EAR-B38), in the morning run and the tick,
+the primary included. An unexpected exception (ffmpeg, a full disk, a bug, a
+dropped connection) gets a `pipeline_runs` row whose outcome is `error`, holding
+the tokens, characters and cost the run really used, and `daily_spend` records
+them on top of what earlier runs spent that day. The log line holds the listener
+id and the exception's type, never its message (EI-8). The other listeners still
+run, the last line is `status=failed stage=error listener=<name>` (exit 1), and a
+rerun resumes the crashed listener from its last checkpoint. The day's stories
+count as built only once `cluster` has committed. A lost connection costs only
+its listener, and a refused connection for a concurrent run is tried once more; if
+the database does not answer at all the run ends with `status=failed
+stage=database`, after any runs in flight finish. Recording the crash is best
+effort: a row or spend write that fails is logged by type and the run goes on.
 
 `GLOBAL_DAILY_SPEND_CENTS` caps what one episode date may spend across all
 listeners, priced like the per-listener cap. It is checked before each listener
@@ -183,13 +210,13 @@ The suite no longer fits one 10-minute call, so `scripts/test.sh` can run it in 
 test files, balanced by the seconds recorded in `tests/durations.json`:
 
 ```sh
-scripts/test.sh --shard 1/9     # lint, format, migrations, its files, the email Worker's tests
-scripts/test.sh --shard 2/9     # ... through 9/9: pytest on their files only
-scripts/test.sh --shard 3/9 -x  # extra arguments go to pytest
+scripts/test.sh --shard 1/12    # lint, format, migrations, its files, the email Worker's tests
+scripts/test.sh --shard 2/12    # ... through 12/12: pytest on their files only
+scripts/test.sh --shard 3/12 -x # extra arguments go to pytest
 ```
 
 Run shard 1 first: shards 2 and up stop if the loop database is not at the migration head. The
-default M is `DEFAULT_SHARDS` in `scripts/shards.py` (9): the smallest M for which every shard's
+default M is `DEFAULT_SHARDS` in `scripts/shards.py` (12): the smallest M for which every shard's
 recorded total is at most 240 s, 2.5x headroom under the 10-minute cap when the machine is loaded.
 Shard 1's total includes `SHARD1_EXTRA_S` (10 s) for its extra steps, so it gets fewer files. No
 recorded file may exceed 240 s: a bigger one is split by moving whole tests into a `_more` file
@@ -403,9 +430,15 @@ sender ─▶ Cloudflare Email Routing ─▶ Worker (email-worker/) ─▶ POST
   recency and vector come from those items too, so a newsletter cannot keep an old story
   in another listener's 48-hour window or bring back a follow-up they already heard.
   The primary's episodes are unchanged (docs/specs/private-items.md).
+  A segment with no `item_id` is read from its story's canonical item only if the
+  episode's listener may see it, under that same rule (which also covers `primary_only`
+  sources): otherwise chapters, show notes, the player, the feedback and admin pages and
+  the API call it "Story N", N being its place among the episode's stories, with no source
+  title or link; it keeps its thumb, and the profile counts it with no topic.
 
 ```sh
 uv run pytest tests/test_private_items.py     # who can hear a forwarded item
+uv run pytest tests/test_hidden_items.py      # no private headline for a segment with no item
 uv run pytest tests/test_email_in.py          # parsing and the webhook, on saved messages
 (cd email-worker && node --test)              # the Worker
 ```
@@ -587,8 +620,20 @@ uv run pytest tests/test_script.py
     the open. `_write` adds it after the check and the judge, so no model or check
     sees it, and it is never added twice. Tested in `tests/test_legal_pages.py`.
 
+  - **Sections on pages and in the app (EAR-B42).** The spoken label is not
+    stored, so the section is worked out again for display from the item the
+    listener heard (`segments.item_id`, else the story's canonical item) and its
+    source's first topic, under the same visibility rule as ranking: an item this
+    listener may not see gives no section. `display` in `config/sections.yaml`
+    gives each section a key and a label (`world`, `politics`, `local`,
+    `science`, `sports`, `tech`, `business`). The keys are a public contract and
+    are never renamed, and a client treats one it does not know as neutral. The
+    default section has no entry, so an unlisted topic shows nothing. If the file
+    cannot be read, pages and replies go out without sections and one line is
+    logged. Spec: `docs/specs/story-sections.md`.
+
   ```sh
-  uv run pytest tests/test_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
+  uv run pytest tests/test_sections.py tests/test_story_sections.py tests/test_opening.py tests/test_rank.py tests/test_script.py
   ```
 
 - **Grounding** (`earbrief/grounding.py`) then checks each segment against its
@@ -843,7 +888,7 @@ uv run pytest tests/test_tts.py
 - **Cached by text hash.** The key is `sha256` of the text, voice, settings
   (bitrate included) and model. Audio is cached as files in `$AUDIO_DIR/cache/`,
   so a re-run makes no TTS calls, and a run that dies halfway keeps what it
-  already paid for.
+  already paid for. A hit sets the file's modified time, which Cleanup goes by.
 - **CBR only.** v1 listening data maps byte offsets to time, so audio that is
   not constant-bitrate is re-encoded. Files carry no Xing frame or ID3 tag.
 - **Failures.** A story segment or the traffic and weather the provider fails
@@ -864,13 +909,21 @@ uv run pytest tests/test_tts.py
   `segments/<id>/` directory of any episode dated more than 7 days before the
   run's date, except a `rendered` one (a resume from `scripted` rebuilds them
   from `cache/` with no TTS call, but `rendered` resumes at publish, which needs
-  the files). A path that cannot be removed is skipped and counted as failed. It never
-  touches `cache/`, temp files, or a name that is not an episode id with a row.
-  It is best effort: a failure is one log line and the run's exit code is
-  unchanged. It logs one summary line (files, directories, bytes). The S3 copy
+  the files). In `episodes/` and `segments/` it never touches temp files or a
+  name that is not an episode id with a row.
+  It also prunes the voice cache (EAR-B40, decision 0029): `cache/<key>.mp3`,
+  and the `.partial` a killed write leaves, not written or reused for more than
+  7 days by the clock, unless a `scripted` or `rendered` episode needs the key,
+  which would otherwise mean paying for it again. The age is read again just
+  before the unlink. Other names and symlinks are left, and if the keys cannot
+  be worked out (bad voice settings) no cache file goes.
+  A path that cannot be removed is skipped and counted as failed. It is best
+  effort: a failure is one log line and the run's exit code is unchanged, and
+  the cache step and the rest cannot stop each other. It logs one summary line
+  (files, directories, bytes). The S3 copy
   is not deleted by it; an S3 lifecycle rule expires `episodes/` instead (see
   `docs/checklists/apps-infra/EAR-65.md`). `/listen/<id>` of a removed episode
-  still renders, with its audio a 404. `cache/` is not pruned.
+  still renders, with its audio a 404.
   Files of deleted accounts are removed separately, whatever `AUDIO_CLEANUP` says (see Account
   deletion).
   `uv run pytest tests/test_audio_cleanup.py`
@@ -933,17 +986,36 @@ uv run pytest tests/test_web.py
   grace period links with itself. The feed is built per request, so past
   episodes get the links too.
   `uv run pytest tests/test_web.py tests/test_multi_listener.py -k "links or notes or token_needing or round_trips"`
-- **Pages and the stylesheet.** Every page extends `templates/base.html` (the
+- **Pages and the stylesheets.** Every page extends `templates/base.html` (the
   header with the Earbrief wordmark, a skip link, `<main>`, the footer, `lang="en"`,
-  the viewport meta and `no-referrer`) and links the one stylesheet,
-  `/static/earbrief.css` (tokens for light and dark, buttons, forms, notices,
-  tables in `.table-wrap`, each focusable with a region role and label). Pages are `noindex` unless they override the `robots`
+  the viewport meta and `no-referrer`) and links the shared stylesheet,
+  `/static/earbrief.css` (tokens for light and dark, buttons, forms, switches, section
+  colours, notices, tables in `.table-wrap`, each focusable with a region role and label;
+  `docs/specs/web-layout.md`). A large area has its own file, linked after it from the
+  `styles` block by its own pages only: `home.css` (`/`), `player.css` (`/account`,
+  `/listen`), `onboarding.css` (the two sign-up steps, and the pages that reuse their parts),
+  `mix.css` (`/account/mix`, and `/feedback` for its switches), `entry.css` (the short-task pages)
+  and `metrics.css` (`/admin/metrics`).
+  **Short-task pages** (EAR-B47; spec `docs/specs/remaining-pages.md`): the waitlist and its
+  result, sign-in, "check your email", confirm, the sign-in notices and "account deleted" extend
+  `_entry.html`, section-coloured strips beside (above, on a phone) a signal-coloured block with
+  one heading, one line and the form. `/how-it-works`, `/privacy` and `/terms` are one reading
+  column. No listener page says "feed", "RSS" or "rule" (`/how-it-works` may);
+  `uv run pytest tests/test_remaining_pages.py`.
+  An area file has no `:root`, `@import` or `url()`, and no colour outside the metrics chart
+  tokens; a rule that two areas need goes in `earbrief.css`. The sheets one page links total
+  under 32 KB (decision 0033). There is one self-hosted font, Schibsted Grotesk, in
+  `/static/fonts/` with its licence: nothing is requested from another site, because a font
+  request from a private page would tell a third party it was opened. The system font stands
+  in until it loads. Pages are `noindex` unless they override the `robots`
   block (`/`, `/how-it-works`, `/privacy`, `/terms`). No template has a `<style>` element or a
   `style=` attribute. `tests/test_web_layout.py` renders every page and checks
   the structure (one h1, labels, button and link text, `alt`, wrapped tables),
   escaping, the `/setup` plain words and the stylesheet's WCAG contrast.
   `uv run python scripts/render-pages.py <out-dir>` writes every page with fake
-  data (rolled back, loop database only) plus `static/earbrief.css`, for
+  data (rolled back, loop database only; `index_off.html` is `/` with sign-in off) plus the
+  stylesheets, fonts and sample files in `static/`, and
+  `components.html`, a sheet of every shared part in every state that no route serves, for
   screenshots and axe.
   `uv run pytest tests/test_web_layout.py tests/test_web_layout_probes.py`
 - **The token is the only access control.** A missing or wrong token gets 404,
@@ -1041,9 +1113,9 @@ uv run pytest tests/test_web.py
     listener's usage, design 18.9); "All listeners" is the listed rows plus that line.
   `uv run pytest tests/test_listener_report.py`
 - **`GET /feedback?e=<episode id>&t=<token>`** is the feedback page for one
-  published episode. It has a text box for preferences in plain English, a
-  thumbs up/down for each story segment, and every rule parsed so far, each
-  with an on/off switch. It is guarded by **`FEED_TOKEN`**, not
+  published episode. It has a text box for changes in plain English, "More
+  like this" / "Less like this" for each story, and what the listener has typed so
+  far, each setting in the same words and with the same switch as on Your mix. It is guarded by **`FEED_TOKEN`**, not
   `ADMIN_TOKEN`: the link belongs in the episode notes, which only someone who
   holds the feed token can see.
   - **Saving.** The typed text goes into `preferences.text_raw` exactly as
@@ -1062,23 +1134,29 @@ uv run pytest tests/test_web.py
 
   `uv run pytest tests/test_preferences.py`
 - **`GET /listen/<episode id>?t=<token>`** is the web player for one published
-  episode. It plays `/audio/<id>.mp3` and lists the episode's chapters, the
-  same ones the feed's `podcast:chapters` has, each one seeking the player.
-  Each story chapter has a thumbs up and a thumbs down. A tap posts to
+  episode, and the same player `/account` shows (spec `docs/specs/today-page.md`).
+  It plays `/audio/<id>.mp3`. The heading names the day ("Thursday's episode" for
+  the last seven days in the listener's zone, else "Episode for December 3").
+  "In this episode" lists the stories (not the open or the sign-off), each a
+  `<details>` row with its length; pressing one plays it and opens it. With script
+  there is a large Play button, a scrubber with one part per story, "Next story",
+  a speed button (1, 1.25, 1.5, 2) and one "More like this" / "Less like this"
+  pair for the story playing. A press posts with `fetch` to
   `POST /listen/<id>/rate`, which writes `segment_ratings` through the same
-  function as `POST /feedback/rate`. A small script sends it with `fetch` so
-  playback is not interrupted; without script the form posts and redirects
-  back to the player. Like the feedback page, it is guarded by the feed token
-  and opens only that listener's episodes, and the two pages link to each
-  other. Audio played here is logged like any other `/audio` request; the
+  function as `POST /feedback/rate`, without stopping playback. Without script the
+  browser's own audio controls show and each row has its own rating buttons, which
+  post and redirect back to the player. Like the feedback page, it is guarded by
+  the feed token and opens only that listener's episodes, and the two pages link to
+  each other. Audio played here is logged like any other `/audio` request; the
   player sends no play or skip events of its own.
-  Each story chapter also has a "Sources and why" `<details>` (no script), shared with
-  `/account`: the main reasons it was chosen in plain words, "Backed by N independent
-  sources" ("Backed by 1 source" for one, no line for none), and the outlets that reported it, as links (`rel="noopener noreferrer"`; a
-  URL that is not http or https is plain text). Outlets are the story's items this
-  listener can see, so another listener's private newsletter never shows (EI-4); an
-  episode made before the reasons were recorded says so. No raw scores are shown, and
-  no URL or reason is logged. `uv run pytest tests/test_why.py tests/test_player.py`
+  An open row gives the main reasons the story was chosen in plain words, "Backed
+  by N independent sources" ("Backed by 1 source" for one, no line for none), and
+  the outlets that reported it, as links (`rel="noopener noreferrer"`; a URL that
+  is not http or https is plain text). Outlets are the story's items this listener
+  can see, so another listener's private newsletter never shows (EI-4); an episode
+  made before the reasons were recorded says so. No raw scores are shown, and no
+  URL or reason is logged.
+  `uv run pytest tests/test_today_page.py tests/test_why.py tests/test_player.py`
 - **`python -m earbrief.profile update`** is the nightly profile update. It
   learns from thumbs and, for listeners who use the app, the app player's
   events (never from podcast-app downloads, which fetch the whole episode up
@@ -1126,19 +1204,23 @@ uv run pytest tests/test_web.py
   read no listener data. Each opens with a fixed "Last updated" date. Every HTML page includes `_footer.html`, which
   links both. Specs: `docs/specs/legal-pages.md`.
   `uv run pytest tests/test_legal_pages.py`
-- **`GET /`** is the public product page (EAR-61; spec `docs/specs/public-site.md`, decision
-  `docs/decisions/0014-public-site.md`). It opens with what earbrief is and, with sign-in on, an inline
-  waitlist form (one email field posting to `/waitlist`, no topics boxes) and an "Already invited?
-  Sign in" line; with sign-in off there is no form and no link, and a line says earbrief is not open
-  to new listeners yet. Then the sample episode with an inline player (`preload="none"`) and its
-  chapters, "Why you can trust it" (each point maps to code or DESIGN), and a link to
-  `/how-it-works`. No token is needed and it is indexable.
+- **`GET /`** is the public product page (EAR-B43; spec `docs/specs/home-page.md`, decision
+  `docs/decisions/0014-public-site.md`), in five blocks: what Earbrief is, with the waitlist form
+  (one email field posting to `/waitlist`) and "Already invited? Sign in" when sign-in is on, or a
+  line saying it is not open to new listeners yet when it is off; the sample episode's running
+  order; how news stories are checked; example switches (they send and save nothing); and the
+  podcast apps. The running order is one button per story, coloured by section and taller the longer
+  it runs, driving the one `<audio>` (`preload="none"`). Without JavaScript the browser's own
+  controls show and the rows are a list. A chapter whose `section` or `short_title` is missing or
+  unknown is a neutral row under its full title; an unreadable sample is no sample. No token is
+  needed and it is indexable.
+  `uv run pytest tests/test_home_page.py tests/test_public_site_claims.py`
 - **`GET /how-it-works`** is the engineering write-up that used to be on `/`: the architecture
   diagram, how listeners join, and the stages. Public and indexable. Both pages read only the sample's
   files, the sign-in switch, `PUBLIC_BASE_URL` and (`/how-it-works`'s first-episode sentence)
   `FIRST_EPISODE_JOBS`, all config: never the database or listener data (EI-5). The
   public header has a short nav (How it works; Sign in only with sign-in on) and the footer links
-  How it works, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
+  How it’s built, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
   listen.
   - **Sharing.** Both pages carry Open Graph and Twitter tags. `og:url` and the `og:image` tags are
     absolute, so they need `PUBLIC_BASE_URL`; unset, they are left out and the pages still render.
@@ -1147,7 +1229,7 @@ uv run pytest tests/test_web.py
 
     ```sh
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu \
-        --hide-scrollbars --window-size=1200,630 \
+        --allow-file-access-from-files --hide-scrollbars --window-size=1200,630 \
         --screenshot=src/earbrief/web/static/og/earbrief-og.png \
         file://$PWD/src/earbrief/web/static/og/earbrief-og.svg
     ```
@@ -1155,7 +1237,9 @@ uv run pytest tests/test_web.py
     Lighthouse is not in the repo: tests hold page weight (under 40 KB), `preload="none"`, no
     external request and labelled controls; the mobile score is checked on production after merge.
   `uv run pytest tests/test_public_site.py tests/test_web.py -k "public or demo or home or how_it_works"`
-  - **Installing the sample.** Listen to the episode first, because what is
+  - **Installing the sample.** Use an episode made for a non-primary listener,
+    never the primary's: the primary's can include `primary_only` sources, which
+    nobody else may hear. Listen to the episode first, because what is
     spoken cannot be removed, though a whole segment can be. Then run:
 
     ```sh
@@ -1165,6 +1249,8 @@ uv run pytest tests/test_web.py
 
     This copies the audio byte for byte with every tag but the chapters
     dropped, and writes `episode.json` with the chapter list the page shows.
+    Then add each story chapter's `"section"` (a key in `config/sections.yaml`)
+    and `"short_title"` to that file by hand; the command does not write them.
     `--drop-chapter TITLE` (repeatable, exact title) cuts that segment's audio
     out first and moves the later chapters up; drop the traffic and weather
     segment, which says where the listener lives. The cut is a stream copy, so
@@ -1225,19 +1311,24 @@ uv run pytest tests/test_web.py
 
   - **Onboarding** (EAR-58; spec `docs/specs/onboarding.md`, decision
     `docs/decisions/0010-onboarding.md`), for a signed-in user whose listener is unstarted.
-    Three pages: `/onboarding/topics` (catalog topics, beta and `local` ones left out, region
-    topics in their own fieldset and never pre-checked), `/onboarding/about` (optional typed
-    words and an optional OPML file; 5 submits an hour per user, then 429 and no model call; a
-    bad OPML is a 400 with the text kept; the step is `onboarding.submit_about`, shared with the
-    JSON API) and the subscribe page. The typed text is seeded through
-    the same parse and embed path as `/setup`, for the user's own listener; a model failure never
-    blocks. Finishing starts the listener and issues its feed token. The feed link is shown
-    once, in the response that creates it (`no-store`), with copy and one-tap links for Apple
-    Podcasts, Overcast and Pocket Casts; `GET /onboarding/subscribe` later shows no URL, and
-    `POST /onboarding/feed-link` issues a new one (the old link keeps working for seven days,
-    `feed_tokens.GRACE`). Chosen topics are stored in `listener_topics`; the ranking does not
+    Two pages. `/onboarding/topics` is one form: topic cards (catalog topics, beta and `local`
+    ones left out, region topics in their own fieldset and never pre-checked), optional typed
+    words, a time zone and a preview that a script fills as boxes change. "Make my episode" saves
+    the topics, seeds the profile, sets the zone, starts the listener, issues the feed token,
+    queues the first episode (below) and shows step 2; 5 submits an hour per user, then 429 and
+    no model call. Each card's short text and colour are `about` and `section` in
+    `config/topics.yaml`, read from the file; a missing or unreadable file gives plain cards.
+    The typed text is seeded through the same parse and embed path as `/setup`, for the user's
+    own listener, by `onboarding.submit_about`, which the JSON API also calls (OPML is accepted
+    there and at `/setup`, not on this page); a model failure never blocks. Step 2,
+    `/onboarding/subscribe`, has one-tap links for Apple Podcasts, Overcast and Pocket Casts and
+    the private link with a copy button, shown once, in the response that creates it
+    (`no-store`); a later visit shows no URL, and `POST /onboarding/feed-link` issues a new one
+    (the old link keeps working for seven days, `feed_tokens.GRACE`). With podcast links
+    switched off, step 2 says so and offers no new link. `/onboarding/about`, the
+    old middle step, only redirects. Chosen topics are stored in `listener_topics`; the ranking does not
     read them yet. Every route is a 404 without a session or without a listener, and a started
-    user is sent to `/account` from steps 1 and 2.
+    user is sent to `/account` from step 1.
     Finishing is safe to submit twice (the listener row is locked, one setup row, one job) and
     the button disables on submit. With `FIRST_EPISODE_JOBS=1` it queues the first-episode job
     (above); the subscribe page shows its state in a `role="status"` notice and polls
@@ -1245,28 +1336,39 @@ uv run pytest tests/test_web.py
     own job only) every 10 seconds for up to 15 minutes, or offers "Check again" without
     JavaScript. `uv run pytest tests/test_jobs.py` covers it.
     **Time zone** (EAR-B32a; spec `docs/specs/time-zone-delivery.md`, decision
-    `docs/decisions/0015-time-zone-delivery.md`): the `/onboarding/about` step asks for one
+    `docs/decisions/0015-time-zone-delivery.md`): onboarding step 1 asks for one
     (`listeners.time_zone`, an IANA name, default `America/New_York`; a script preselects the
     browser's zone; a missing field means ET, an unknown name is a 400 and saves nothing). It is
-    changed on `/account/topics` (`POST /account/time-zone`; a missing field is a 400 and changes
+    changed on `/account/mix` (`POST /account/time-zone`; a missing field is a 400 and changes
     nothing). With `DELIVERY_BY_TIME_ZONE` on, the hourly tick and check schedule by it (see
     "Delivery by time zone" under "Alarms"); with it unset nothing does and the run, the check and
     the feed are unchanged.
 
   - **Account pages** (EAR-60; spec `docs/specs/account-pages.md`, decision
     `docs/decisions/0012-account-pages.md`; logic in `src/earbrief/account.py`), for a signed-in,
-    started user, with a header nav. `/account` is "Your episode": the latest published episode's
-    player with thumbs, or the first-episode state message. `/account/topics` changes the saved
-    topics (beta ones left out, none gives 400). `/account/rules` lists the rules, lets you add
-    some in your own words (a model call, 5 an hour, then 429; empty text makes no call) and
-    turn each on or off. `/account/feed` explains that the private feed link cannot be shown
-    again; `POST /account/feed-link` issues a new one, shown once with `no-store`, and the old
+    started user, with a header nav (Today, Your mix, Account). `/account` is "Today": the latest
+    published episode in the player (see `/listen`) with a link to add it to a podcast app, or
+    the first-episode state. `/account/settings` says who is signed in and links to the podcast
+    app page, sign out and account deletion. `/account/mix` is "Your mix" (EAR-B46; spec
+    `docs/specs/your-mix.md`): the saved topics (beta ones left out, none gives 400); changes in
+    your own words (a model call, 5 an hour, then 429; empty text makes no call), newest first,
+    each with a plain sentence and an on/off switch per setting; importing the OPML file a podcast
+    app exports (`POST /account/mix/shows`, 5 an hour: one embeddings call that adds the shows to
+    the listener's interests, at most 300 in all, and touches no rules, topics or ratings; a
+    failure stores nothing); and the time zone. No script is needed. The old `/account/topics`
+    and `/account/rules` pages redirect to it. `/account/feed` ("Your podcast app") explains that the private
+    link cannot be shown
+    again; `POST /account/feed-link` issues a new one, shown once with `no-store` beside the same podcast
+    app buttons as sign-up step 2, and the old
     link keeps working for seven days. With the feed off there is no form. Every page is a 404
     without a session or with sign-in off, and a redirect to onboarding for an unstarted user.
     A session POST whose `Origin` header is present and not the site's gets 403 and changes
-    nothing.
+    nothing. One exception: `Origin: null`, which browsers send for our own forms because of
+    `no-referrer`, is accepted only with `Sec-Fetch-Site: same-origin` (decision
+    `docs/decisions/0032-null-origin-on-our-own-forms.md`).
+    `uv run pytest tests/test_same_origin.py`
   - **Account deletion** (EAR-60b; spec `docs/specs/account-deletion.md`, decision
-    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete` asks
+    `docs/decisions/0013-account-deletion.md`; `account.delete_account`). `/account/delete`, linked from `/account/settings`, asks
     the user to type "delete", then removes in one transaction every row keyed by their listener
     or user (episodes, segments, ratings, listen events, rules, topics, profile, feed tokens,
     sign-ins, sessions, jobs). The `users` row stays as `deleted` with a placeholder email, so the
@@ -1277,7 +1379,12 @@ uv run pytest tests/test_web.py
     The web mount of audio is read-only, so deleted episode ids go in the `audio_deletions`
     queue. The worker removes `episodes/<id>.mp3` and `segments/<id>/` at the start of each
     `jobs run-next` tick and at the end of every morning run, whether or not `AUDIO_CLEANUP` is
-    set (best effort, never fails the run). S3 copies go only after Peter applies
+    set (best effort, never fails the run). The cache holds the voiced texts under a hash of
+    each, so the same transaction queues those hashes, never the text, in `cache_deletions`
+    (migration 0033) before the segments go. The same drain removes `cache/<key>.mp3` unless
+    another remaining segment has that key. If web's voice settings are unreadable the account is
+    still deleted, one line is logged, and the 7-day cleanup (see Cleanup) removes the clips, as
+    it does clips no segment holds any more. S3 copies go only after Peter applies
     `docs/checklists/apps-infra/EAR-60b.md` (adds `--delete` to the sync); until then the EAR-65
     lifecycle rule expires them.
     `uv run pytest tests/test_account_deletion.py`
@@ -1414,6 +1521,11 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 - **Limits and logs.** Session and Apple sign-ins: 20 an hour per client address (keyed hash).
   No identity token, bearer token, link token or email is logged, and the access log writes no
   headers (EI-8).
+- **Sections and story lengths (EAR-B42).** Each segment of `GET /api/v1/episodes/{id}` has
+  `section` (`{"key", "label"}`, null for the open, sign-off, local segment and unlisted topics).
+  Each episode in `GET /api/v1/episodes` has `stories` (`[{"section", "duration_s"}]`, the story
+  chapters in order with the detail's lengths), null when no story is timed. Both are optional, so
+  installed apps ignore them. `uv run pytest tests/test_story_sections.py`
 - **The schema** is served at `GET /api/v1/openapi.json` (only `/api/v1` routes; the framework's
   `/openapi.json`, `/docs` and `/redoc` are off) and committed at `docs/api/openapi.json`. A test
   fails when they differ. After changing a route, regenerate the copy:
@@ -1570,8 +1682,10 @@ Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-ti
 
 A **tick** builds each started listener whose local time is in [05:00, 06:00) and who has no
 published episode for their local date. Two listeners due in one tick can carry different dates
-(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, and a failure choosing or
-building any other listener is logged by id and skipped, so it never costs the primary's episode.
+(Pacific/Kiritimati and Pacific/Honolulu). The primary is built first, then whoever has waited
+longest, each judged by their own local date (see "Who builds first"). A failure choosing a listener
+is logged by id and skipped, and a crash while building one costs only that listener (see "With more
+than one listener"), so neither costs another's episode.
 A `time_zone` outside the list counts as `America/New_York`, logged once per tick. A rerun is
 idempotent per (listener, date): a published episode is left alone and a failed one resumes (EI-6).
 Ticks run on the hour in UTC, so a zone on the :30 or :45 (Asia/Kolkata, Asia/Kathmandu) is built

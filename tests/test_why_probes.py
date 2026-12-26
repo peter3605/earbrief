@@ -111,7 +111,7 @@ async def test_the_recorded_sources_and_outlets_are_what_each_listener_can_see(
         page = http.get(f"/listen/{theirs}", params={"t": token}).text
         primary_page = http.get(f"/listen/{mine}", params={"t": token})
 
-    assert "<summary>Sources and why</summary>" in page
+    assert '<summary class="queue__row">' in page
     assert LETTER_SOURCE not in page and letter_url not in page
     assert "Backed by 1 source<" in page
     assert primary_page.status_code == 404
@@ -129,7 +129,7 @@ async def test_a_url_with_quotes_and_brackets_cannot_break_out_of_the_link(
     with client(conn, config) as http:
         page = http.get(f"/listen/{episode}", params={"t": TOKEN}).text
 
-    assert page.count("<summary>Sources and why</summary>") == 2
+    assert page.count('<summary class="queue__row">') == 2
     assert 'onmouseover="alert(1)"' not in page
     assert "<b>" not in page and "<i>It" not in page
     assert 'href="https://x.example/a&#34;onmouseover=&#34;alert(1)&#34;&lt;b&gt;"' in page
