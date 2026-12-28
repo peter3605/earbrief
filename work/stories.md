@@ -468,13 +468,37 @@ Board: https://app.notion.com/p/440074d920fe81b5a0b0c91971abc2cd · Estimate S �
 
 **Notes and traps:** Phase J, run 14 (plan J5): ready, Peter said go on 2026-12-25. Approvals and rules: `docs/design/redesign/loop-plan.md`, Part 2.
 
+## EAR-B55: Make topic changes count
+
+Board: https://app.notion.com/p/444074d920fe8142869af7874e1610e8 · Estimate L · Seq 106.1 (added 2026-12-28)
+
+**Done when:** (1) A spec in docs/specs/ and a decision record that updates 0010 are committed before any code. (2) After a listener saves topics, on the web or through PUT /api/v1/topics, the next episode built for them reflects both the added and the removed topics. A test on the frozen stories (tests/fixtures/frozen) shows that adding a topic changes the selection, and that removing one does too. (3) Tests show that what they typed, their typed rules, their imported podcasts, what ratings have taught and the exploration start date are all kept. (4) Tests show that a listener who changes nothing gets the same selection and scores as before, and so does the primary (listener 1), whatever topics are saved. (5) Credibility rules, thresholds and trust scores do not change. (6) Any model call has a token budget and counts towards the spend caps. A test saves topics ten times in a row and shows there is not one call per save. (7) If the call fails or the budget is spent, the episode is built with the old mix, the saved topics are kept, and the change is tried again later; tested. (8) Your mix, sign-up step 1 and docs/specs/your-mix.md say what topic changes now do.
+
+**Notes and traps:** Phase K, run 15. Asked for by Peter on 2026-12-28 (work/BLOCKED.md). Today onboarding.save_topics only replaces the listener_topics rows. Topics shape the mix once, at sign-up, through the seed text, the seed embedding and the bandit priors; ranking never reads the saved list (decision 0010). Only the DC traffic segment does. For the spec to settle: how a removed topic's share is separated from typed words and shows, since stored interests are parsed statements that may mix them; what happens to the priors; when the model call runs, because the iPhone app will save as topics change; and listeners whose saved list already differs from sign-up, who must hear no difference until they next change something. profile.import_shows is the nearest precedent: one embed call, save_seed with keep_seeded_at=True. A cleared or reordered list that ends up the same is not a change. Invariants EI-1, EI-3, EI-4, EI-8, EI-9 and EI-11 apply. No paid calls in tests.
+
+## EAR-B56: Say honestly when the episode arrives
+
+Board: https://app.notion.com/p/444074d920fe81f49391eca3266ea593 · Estimate S · Seq 106.2 (added 2026-12-28)
+
+**Done when:** (1) While DELIVERY_BY_TIME_ZONE is off, no page, email, API message or app screen promises an episode by 6am in the listener's own zone, or at any other time that is not the real one. (2) Where a delivery time is shown, it is the real one: the morning run starts at 05:00 New York time, shown as New York time or correctly converted to the listener's zone. (3) Tests with the flag off cover sign-up and Your mix for listeners in Los Angeles, London and Tokyo, including a date when the UK and US clocks are out of step if times are converted. (4) With the flag on, the pages may say 6am local, and a test shows it. (5) The wording comes from one place that reads the flag, so pages cannot disagree. (6) docs/specs/ios-app.md says the iPhone app must not write a delivery time of its own. (7) The flag stays off and no episode is built at a different time.
+
+**Notes and traps:** Phase K, run 15. Asked for by Peter on 2026-12-28. The false line is web/templates/_time_zone_select.html:2, 'Your episode is ready by 6am here.', shown at sign-up and on Your mix. Also check 'tomorrow morning' in jobs.py (MESSAGES) and onboarding_topics.html: 05:00 in New York is evening in Tokyo, so it is not morning for everyone. A search on 2026-12-28 found no such promise in the Swift code, but the design file AppMissed says 'due tomorrow morning', which run 16 would copy. Do not promise a finish time the code does not guarantee. Read decision 0015 and docs/specs/time-zone-delivery.md. The web process may not be given the flag today; if it needs it in box/docker-compose.box.yml, it must have the same value as the worker.
+
+## EAR-B57: Close two gaps in the podcast import
+
+Board: https://app.notion.com/p/444074d920fe811bb9c6d85a4573b61c · Estimate S · Seq 106.3 · Blocked by EAR-B55 (added 2026-12-28)
+
+**Done when:** (1) A test first shows whether a UTF-16 OPML file with a DOCTYPE gets past the check in opml.py. Afterwards a DOCTYPE is refused in every encoding the parser accepts, with the same message as today, and a normal UTF-16 export without one still imports. (2) A test with two database connections imports two different files for one listener at the same moment, and both files' shows are kept. (3) No database lock is held during the model call. (4) Typed interests, saved topics, ratings and the exploration start date are unchanged by an import, and no import makes more than one budgeted model call.
+
+**Notes and traps:** Phase K, run 15. From the EAR-B46 review; work/BLOCKED.md, 'Two small gaps in the podcast import'. Neither gap has been checked by running it, so prove each with a failing test first; if one turns out not to exist, keep the test and say so. (a) _DOCTYPE in opml.py matches raw bytes, then ElementTree decodes the file itself. (b) import_shows loads the profile, calls the model, then saves, with no lock. lock_listener (SELECT ... FOR UPDATE) already exists: lock and re-read after the call, then merge. The embedding covers all statements, so the spec note must say what is saved when the re-read finds new shows. Runs after EAR-B55, which changes the same profile code. No new dependency.
+
 ## EAR-B49: iPhone: theme, three tabs and a player that keeps playing
 
 Board: https://app.notion.com/p/440074d920fe81fb8a15f021f58b1d1e · Estimate M · Seq 107 (added 2026-12-24)
 
 **Done when:** One theme file holds colours, type that follows Dynamic Type, spacing and section colours; the tabs are Today, Earlier and Your mix; one player lives above the tabs, playback carries on when the player closes or the tab changes, and a mini player sits above the tab bar; listening events stay correct, with the spec and tests updated for when a session now ends.
 
-**Notes and traps:** Phase K, run 15 (plan K1): not started, waits for Peter. Today `HomeView` calls `services.closeCurrent()` when the player is popped. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase L, run 16 (K1 in the source plan): not started, waits for Peter. Topic lists come from the API: MLB, Health and DC traffic in the pictures are only examples. Today `HomeView` calls `services.closeCurrent()` when the player is popped. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B50: iPhone: Today and Earlier
 
@@ -482,7 +506,7 @@ Board: https://app.notion.com/p/440074d920fe8106b531c73df1d44dc3 · Estimate M �
 
 **Done when:** They match `AppToday`, `AppMaking`, `AppOffline`, `AppMissed` and `AppEarlier`; the older-episode panel shows only when one is downloaded; replies without sections still load.
 
-**Notes and traps:** Phase K, run 15 (plan K2): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase L, run 16 (K2 in the source plan): not started, waits for Peter. Topic lists come from the API: MLB, Health and DC traffic in the pictures are only examples. `AppMissed` says "due tomorrow morning": do not copy a delivery time from a picture, follow EAR-B56. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B51: iPhone: Now playing, and sources and why
 
@@ -490,7 +514,7 @@ Board: https://app.notion.com/p/440074d920fe81389ec1d6cff6c34260 · Estimate M �
 
 **Done when:** They match `AppPlaying` and `AppWhy`; the scrubber is divided by story; there is one rating pair; lock-screen controls and downloads still work.
 
-**Notes and traps:** Phase K, run 15 (plan K3): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase L, run 16 (K3 in the source plan): not started, waits for Peter. Topic lists come from the API: MLB, Health and DC traffic in the pictures are only examples. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B52: iPhone: Your mix and Settings
 
@@ -498,7 +522,7 @@ Board: https://app.notion.com/p/440074d920fe817c8a7ae77284822030 · Estimate M �
 
 **Done when:** They match `AppMix` and `AppSettings`; topics save as they change and a failed save says so and restores the choice; sign out, delete account and Apple linking still work.
 
-**Notes and traps:** Phase K, run 15 (plan K4): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase L, run 16 (K4 in the source plan): not started, waits for Peter. Topic lists come from the API (`GET /api/v1/topics`): MLB, Health and DC traffic in the pictures are only examples. What saving topics does is settled in EAR-B55. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
 
 ## EAR-B53: iPhone: sign-in and sign-up
 
@@ -506,4 +530,4 @@ Board: https://app.notion.com/p/440074d920fe8140aba5f08a011c143f · Estimate S �
 
 **Done when:** They match `AppSignIn`, `AppPickTopics` and `AppPickApp`; Apple's own button is used; "I have a link" opens the paste field; an account with no invite gets a clear screen.
 
-**Notes and traps:** Phase K, run 15 (plan K5): not started, waits for Peter. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.
+**Notes and traps:** Phase L, run 16 (K5 in the source plan): not started, waits for Peter. Topic lists come from the API: MLB, Health and DC traffic in the pictures are only examples. Read first: `docs/specs/ios-app.md`, `docs/specs/listen-events.md`, decisions 0017, 0018 and 0020. Keep the API client, auth, download store, listen queue and tracker. iOS 17, no packages. Check VoiceOver labels, the largest accessibility text size, dark mode, and a small and a large iPhone. Approvals and rules, including the screenshot check: `docs/design/redesign/loop-plan.md`, Part 2.

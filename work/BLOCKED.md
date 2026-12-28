@@ -5,6 +5,13 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### Planning session: a guard refused a jq read of a saved Notion result (2026-12-28)
+The same refusal as on 2026-12-09: the board's road view was saved under `~/.claude/projects/` and a `jq` read of
+it was refused. One earlier read of that file, by the ID script, had gone through. After the refusal the saved
+file was left alone, and the board was queried again with three properties, which returns inline. The story
+IDs were checked by reading that list, not by the ID script. Nothing was lost. To allow such reads, change
+the `Read(~/.claude/projects/**)` rule.
+
 ### Should guests share stories? (2026-12-26, from EAR-B48)
 The plan is `docs/specs/shared-segments.md` (decision 0034, proposed). In short: write and voice each story once a day, and keep only the choice,
 the order, the open and the sign-off personal. On estimates, 100 listeners cost about $1.90 a day instead of $10.90, and guests'
@@ -18,10 +25,15 @@ style notes stop working. Your own episode would not change. Nothing is built, a
 7. When a story changes after some people have heard it: rewrite for later time zones, or one version a day?
 8. May a second listener run on the box for three mornings, so the costs can be measured?
 
+Answer (2026-12-28): not now. Decision 0034 stays proposed. Revisit at about 20 listeners. Yes to
+question 8: Peter will add a second listener through the normal invite.
+
 ### One term changed in the privacy page and terms (2026-12-26, from EAR-B47)
 Listeners no longer see the word "feed", so "feed link" now reads "private podcast link" in three places on
 `/privacy` and `/terms`. Nothing else in the legal text changed, and "Last updated" still says 22 December 2026.
 Please read the three places with the rest of the legal text, and decide whether the date should move.
+
+Answer (2026-12-28): Peter reads the legal wording when merging.
 
 ### Changing topics after sign-up does not change the episode (2026-12-26, from EAR-B46)
 Topics shape the mix once, at sign-up. Editing them later is saved, but ranking never reads the saved list
@@ -30,10 +42,14 @@ words", which does work. A listener will still expect the topic buttons to do so
 to make topic edits count, before more people are invited. Sign-up step 1 also says "You can change this
 any time", which is only half true until then. Yours to decide because it changes what everyone hears.
 
+Answer (2026-12-28): make topic changes count. EAR-B55, run 15.
+
 ### Two small gaps in the podcast import (2026-12-26, from the EAR-B46 review)
 Neither was checked by running it. (a) A UTF-16 file can probably get a DOCTYPE past the check in
 `opml.py`, which looks at raw bytes; older than this milestone. (b) Two files imported at the same moment can lose
 one file's shows; importing it again repairs it. Suggested: one small story for both.
+
+Answer (2026-12-28): fix both. EAR-B57, run 15.
 
 ### Signed-in forms are refused on the live site (2026-12-26, from EAR-B45a)
 On `main` today, saving topics, rules, the private link, account deletion and signed-in feedback all
@@ -41,6 +57,8 @@ answer 403 in a real browser. Our pages ask browsers not to send a referrer, so 
 with `Origin: null`, and the check from decision 0012 refused that. No test sent that header. Fixed in
 b784cbe, which stands alone: you can bring it to `main` before the rest if you want. Browsers without
 `Sec-Fetch-Site` (Safari before 16.4) are still refused. Nothing to decide unless you want it early.
+
+Answer (2026-12-28): it goes to `main` with the rest, not on its own.
 
 ### Could an old MP3 still carry a private headline? (2026-12-25, from EAR-B54)
 EAR-B54 fixed every page, the API, show notes and new episodes. Chapter titles are also written into
@@ -59,6 +77,8 @@ WHERE e.status = 'published' AND e.listener_id <> 1
 ```
 
 If it is not 0, say so and a story can be groomed to rewrite those files.
+
+Answer (2026-12-28): the query is Peter's to run.
 
 ### The home page headline says "A few minutes", not "Six minutes" (2026-12-24, from EAR-B43)
 Your design says "Six minutes of news, made for you every morning". Public text has to be true of the
