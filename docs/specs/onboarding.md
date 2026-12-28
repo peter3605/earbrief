@@ -39,7 +39,8 @@ CREATE TABLE listener_topics (
 ```
 
 The table records a listener's chosen topics. EAR-60's topics page and a later ranking story read
-it. The ranking does not read it in this story (decision 0010).
+it. The ranking does not read it directly (decision 0010); later changes count through `topic_changes`
+(decision 0035).
 
 ## The service module
 
@@ -58,6 +59,8 @@ Every function takes the listener id from the caller, which is the session user'
   - keeps only the keys that `onboarding_topics` offers, deduplicated, in position order;
   - raises `OnboardingError("no-topics")` if none remain;
   - replaces the listener's `listener_topics` rows in one transaction and returns the saved keys.
+  - since EAR-B55, for a started listener other than the primary, records what was added and removed, so
+    the next episode takes it into account (`docs/specs/topic-changes.md`). Never calls a model.
 - `seed_text(topics: Sequence[OfferedTopic], want: str, dont_want: str) -> str`: the text that
   seeds the profile, built with `preferences.setup_text`.
   - The "want" part is one line per chosen topic, `- <name>: <description>`, followed by the typed
@@ -85,7 +88,8 @@ References: `docs/design/redesign/Topics.dc.html` and `AppPickApp.dc.html`, with
 
 One multipart-free form holding everything sign-up asks for. In reading order:
 
-- `h1` "What do you want to hear about?", then "Pick at least one. You can change this any time."
+- `h1` "What do you want to hear about?", then "Pick at least one. You can change them any
+  time in Your mix, and changes start with your next episode."
 - **Topic cards**: a `fieldset`; each card is a `label` around a real checkbox (`name="topics"`,
   value = key), with the topic's name, its short text, and when checked its section colour and an ink
   tick. All by CSS, from `:checked`. Grid `minmax(210px, 1fr)`; one column is fine at 375. The checkbox

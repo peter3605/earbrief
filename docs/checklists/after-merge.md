@@ -20,6 +20,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 
 - [ ] EAR-B45a: signed in, in a real browser, save something on your topics page. Good: it says saved. Before this fix it was a 403 page.
 - [ ] EAR-B47: sign out, ask for a sign-in link with your real address, and open it on your phone. Good: the new sign-in, "Check your email" and confirm pages, then Today. Then open the feedback link in the newest episode's notes in your podcast app. Good: the page opens without signing in and shows that episode's stories.
+- [ ] EAR-B55: on a test account that has had a few episodes (not yours: the primary is left alone on purpose), turn one topic off and another on, on Your mix. Listen for the next two or three mornings. Good: more of the added topic, less of the removed one, and the rest still sounds like them. If the change is too weak or too strong, say so: the step sizes in decision 0035 were reasoned, not measured on real episodes.
 - [ ] EAR-B46: export your podcast list from an app on a real phone and import it on Your mix. Good: "Imported. Your next episode takes them into account."
 - [ ] EAR-B45: open Today on a real iPhone in Safari. Play an episode, jump to a story, change the speed, and press "More like this" and "Less like this". Good: the audio keeps playing and the pressed choice is still marked after a reload.
 

@@ -148,7 +148,7 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
 | Method, path | Body | Reply | Errors |
 |---|---|---|---|
 | `GET /api/v1/topics` | none | 200 `{"topics": [{"key", "name", "description", "region": str or null, "region_name": str or null, "chosen": bool}]}` in catalog order (`onboarding.onboarding_topics`, `onboarding.saved_keys`, `region_name`) | 404 |
-| `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
+| `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web. The next episode reflects the change (`topic-changes.md`) | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
 | `GET /api/v1/rules` | none | 200 `{"groups": [{"id", "text", "created_at", "from_signup": bool, "rules": [{"index", "text", "active": bool}]}]}`, newest first (`account.rules`). A rule's `text` is what the web rules page shows for it | 404 |
 | `POST /api/v1/rules` | `{"text"}` | 201 `{"status": "saved" or "no-rules" or "unparsed", "preference_id", "rule_count"}`: `account.add_rules`, with the model from `app.state` as the web route uses | 404, 422 `empty`, 422 `too_long`, 429 (the web's `rules` scope and key, 5 an hour per user, checked before the model call) |
 | `PATCH /api/v1/rules/{preference_id}/{index}` | `{"active": bool}` | 204: `account.set_rule` | 404 (`account.NotFound`, or ids that are not digits) |
