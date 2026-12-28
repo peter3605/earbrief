@@ -16,6 +16,7 @@ import importlib.util
 import logging
 import re
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import ClassVar
 
@@ -29,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from earbrief import accounts, mailer
 from earbrief.mailer import FakeMailer, MailError, SmtpMailer
 from earbrief.web import create_app, media
-from earbrief.web.app import WebConfig, get_conn, get_now, get_tx
+from earbrief.web.app import WebConfig, get_conn, get_now, get_transactions, get_tx
 from test_web import BASE, TOKEN
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +58,7 @@ class Site:
 
         app.dependency_overrides[get_conn] = _conn
         app.dependency_overrides[get_tx] = _conn
+        app.dependency_overrides[get_transactions] = lambda: lambda: nullcontext(conn)
         app.dependency_overrides[get_now] = clock
         self.client = TestClient(app, base_url="https://testserver")
 

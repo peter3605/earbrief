@@ -216,6 +216,7 @@ _LISTENER_TABLES = (
     "feed_tokens",
     "listener_topics",
     "jobs",
+    "topic_changes",
 )
 
 _RETIRE_SPEND = text("""

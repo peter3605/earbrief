@@ -9,7 +9,7 @@ differs.
 
 | Name | Where | Default | Meaning |
 |---|---|---|---|
-| `FIRST_EPISODE_JOBS` | web (box compose, set to `1` since EAR-67) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page keeps today's "first episode arrives tomorrow" line (EI-11). |
+| `FIRST_EPISODE_JOBS` | web (box compose, set to `1` since EAR-67) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page says the first episode is made in the next daily run (`delivery_words.first_episode`, EI-11). |
 
 The job runner itself needs no setting: with no queued jobs it does nothing.
 
@@ -77,7 +77,7 @@ global-cap alert).
 
 - `jobs.enqueue_first_episode(conn, listener_id, *, now) -> None`: `INSERT ... ON CONFLICT
   (listener_id, kind) DO NOTHING`. A second call, or a second account flow, never adds a row.
-- `POST /onboarding/about` calls it inside the same transaction as `onboarding.complete`, when
+- `POST /onboarding/topics` (since EAR-B44) calls it inside the same transaction as `onboarding.complete`, when
   `FIRST_EPISODE_JOBS=1`. `POST /onboarding/feed-link` never queues.
 
 ## The runner
@@ -142,10 +142,10 @@ job's. With no `morning_runs` row for the date, the check is as today.
 
 ## Onboarding and the subscribe page
 
-- **Double submit:** `onboarding.complete` locks the listener row (`SELECT ... FOR UPDATE`) first.
+- **Double submit:** `onboarding.complete` locks the listener row (`SELECT ... FOR NO KEY UPDATE`) first.
   If the listener is already started, it stores no second setup row and does not seed again. It
   still calls `finish`, so it returns a working token and the browser's last response shows a
-  valid link. The "Continue" button is disabled on submit by a few lines of script in the page.
+  valid link. The "Make my episode" button is disabled on submit by a few lines of script in the page.
 - **Progress:** the subscribe page's notice (`role="status"`, `aria-live="polite"`) shows the job's
   state. A small script polls `GET /onboarding/first-episode` every 10 seconds while the state is
   `queued` or `running`, and stops on any other state or after 15 minutes. Without JavaScript the
@@ -156,11 +156,11 @@ job's. With no `morning_runs` row for the date, the check is as today.
 
   | State | When | Message |
   |---|---|---|
-  | `none` | no job (the setting off) | "Your first episode arrives tomorrow morning." |
-  | `queued` | job queued | "Your first episode is queued. It's usually in your feed within five minutes." |
+  | `none` | no job (the setting off) | `delivery_words.first_episode` (`docs/specs/delivery-words.md`) |
+  | `queued` | job queued | "Your first episode is queued. It’s usually in your podcast app within five minutes." |
   | `running` | job running | "Your first episode is being made now." |
-  | `published` | job published | "Your first episode is in your feed." |
-  | `later` | failed, skipped or stale | "Your first episode will arrive tomorrow morning." |
+  | `published` | job published | "Your first episode is in your podcast app." |
+  | `later` | failed, skipped or stale | the same words as `none` |
 
 - `GET /onboarding/subscribe` for a started user shows the same notice (no URL, as today).
 

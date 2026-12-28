@@ -1,0 +1,54 @@
+/* The short public tasks link this, after earbrief.css (decision 0033), which holds the tokens and
+   everything shared: the waitlist, sign-in and the page after deleting an account. */
+
+/* ── Entry (EAR-B47, docs/specs/remaining-pages.md) ─────────────────────── */
+
+/* The block runs the width of the window and down to the footer. */
+.page--entry { display: flex; flex-direction: column; max-width: none; padding: 0; }
+.entry { display: flex; flex: 1 0 auto; flex-direction: column; background: var(--signal); color: var(--on-signal); }
+/* Decoration. Short on a phone, so the form is in view. */
+.entry__strips { display: flex; flex-direction: column; gap: 3px; }
+.entry__strips .section { display: block; min-height: 1.25rem; }
+.entry__strips .section:nth-child(1) { min-height: 1.75rem; }
+.entry__strips .section:nth-child(3) { min-height: 1.5rem; }
+.entry__strips .section:nth-child(4) { min-height: 1rem; }
+.entry__body { padding: 1.75rem 1rem 3rem; }
+.entry__column { max-width: 30rem; }
+/* Room for two topic cards side by side. */
+.entry__column:has(.topic-cards) { max-width: 40rem; }
+.entry h1 { font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.045em; margin: 0 0 1rem; text-wrap: balance; }
+.entry__column > p:not(.notice) { font-size: 1.1875rem; text-wrap: pretty; }
+.entry .field { gap: .5rem; margin: 1.25rem 0 .75rem; }
+.entry input[type=email] { color: var(--on-signal); background: var(--on-closing); border-color: var(--on-signal); }
+.entry__go { width: 100%; }
+.entry .button--primary, .entry .button--primary:hover { color: var(--on-closing); background: var(--closing); border-color: var(--closing); }
+.entry a { color: var(--on-signal); }
+/* Centred only under a form's full-width button. */
+.entry form ~ .entry__note { text-align: center; }
+.entry__note a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.entry :focus-visible { outline-color: var(--on-signal); }
+/* A message and a topic card have their own ground, so their own text colour. */
+.entry .notice { color: var(--text); }
+.entry .notice a { color: var(--text); }
+.entry .topic-group { margin: 1rem 0 1.25rem; }
+.entry .topic-card { color: var(--text); }
+.entry .topic-card:has(> input:checked) { color: var(--on-section); }
+.entry .topic-card:has(> input:focus-visible) { outline-color: var(--on-signal); }
+.entry .topic-card input:focus-visible { outline-color: var(--accent); }
+
+@media (min-width: 48rem) {
+  .entry__body { padding-left: 2rem; padding-right: 2rem; }
+}
+/* The strips stand beside the column, which lines up with the header. */
+@media (min-width: 64rem) {
+  .entry { flex-direction: row-reverse; }
+  .entry__strips { flex: 0 0 38%; gap: 4px; }
+  .entry__strips .section:nth-child(1) { flex: 5; }
+  .entry__strips .section:nth-child(2) { flex: 3; }
+  .entry__strips .section:nth-child(3) { flex: 4; }
+  .entry__strips .section:nth-child(4) { flex: 2; }
+  .entry__body {
+    display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0;
+    padding: 4rem 3rem 4rem max(2rem, calc((100vw - 76rem) / 2 + 2rem));
+  }
+}

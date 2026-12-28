@@ -2,6 +2,10 @@
 
 Date: 2026-12-02. Story: EAR-57. Spec: `docs/specs/web-layout.md`.
 
+**Replaced by decision 0030 (2026-12-24)** for colours, type and the web font. The other choices here
+(one base template, one stylesheet, no framework, no HTMX, `no-referrer`, how accessibility is
+checked, developer detail on admin pages) still hold.
+
 ## Decision
 
 - **One base template and one hand-written stylesheet; no CSS framework, no build step, no web

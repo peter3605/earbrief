@@ -11,8 +11,10 @@
   <title>{% block title %}earbrief{% endblock %}</title>
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="/static/earbrief.css">
+  {#- A large area's own file, after the shared one (decision 0033). #}
+  {% block styles %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="site-header__inner">

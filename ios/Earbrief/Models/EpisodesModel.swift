@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class EpisodesModel {
-    static let emptySentence = "No episodes yet. Your first one arrives in the morning."
+    static let emptySentence = "No episodes yet. Your first one will appear here when it’s ready."
 
     private(set) var episodes: [Episode] = []
     private(set) var loaded = false

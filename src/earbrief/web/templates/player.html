@@ -1,12 +1,12 @@
 {#- The web player for one published episode (EAR-B12). Behind the feed token.
-    Thumbs post to /listen/<id>/rate, which writes segment_ratings through the
-    same function as POST /feedback/rate. The script only keeps playback going
-    while a thumb is saved; without it every control still works as a form. -#}
+    Ratings post to /listen/<id>/rate, which writes segment_ratings through the
+    same function as POST /feedback/rate. Without script the native audio controls
+    show and each story's rating pair is a form. -#}
 {% extends "base.html" %}
 {% block title %}earbrief player{% endblock %}
-{% block page_class %}page--player{% endblock %}
+{% block page_class %}page--player page--wide{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/player.css">{% endblock %}
 {% block content %}
-  <h1>{{ title }}</h1>
   {% include "_player.html" %}
 {% endblock %}
 {% block scripts %}

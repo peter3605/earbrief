@@ -5,6 +5,95 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Fifteenth run, finished 2026-12-28.** Phase K: EAR-B55, EAR-B56 and EAR-B57 are done and In Review. Nothing is
+blocked, nothing is stashed, no paid calls, no new secret or infra change. One migration, 0034. The run stops here as
+asked; Phase L (run 16, the iPhone app) was not started. The loop merged nothing, and origin/main has nothing `loop/public`
+lacks. PR: **#3**, still not a draft; the loop left it so.
+
+- **EAR-B55 (49aa348, 311041a, eccfaba):** turning a topic on or off after sign-up now changes the episode, for everyone but
+  the primary listener (decision 0035, migration 0034). The step sizes were reasoned, not measured on real episodes.
+- **EAR-B56 (d45c226):** pages say "We start making your episode at 5am New York time every day." instead of promising 6am
+  (decision 0036). Pictures in `docs/screens/EAR-B56/`.
+- **EAR-B57 (988e522):** two podcast imports at the same moment both keep their shows, and a file with a DOCTYPE is refused in
+  every encoding before it is parsed (decision 0037). Two fix rounds, both on the DOCTYPE; tester and reviewer PASS.
+- **CI:** green on eccfaba (EAR-B55). Not finished on d45c226 (EAR-B56) when the run ended; this summary's push starts a
+  run that covers everything. The full suite was not run locally, so check `gh pr checks 3` before merging. If it is red,
+  restart the loop: it fixes that first.
+- **Needs Peter** (`work/BLOCKED.md`): one new question, whether the home page may keep "made for you each morning". Shared
+  stories (EAR-B48's questions) are still open.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-B55 and EAR-B56 items. EAR-B57 needs nothing.
+- **Merge in four pieces**, in order, each with a merge commit, not a squash. The first three are run 14's, below; the third
+  now **ends at a9ad71d**:
+  1. The morning run, up to bf1b91d.
+  2. The new look, up to 380f49c.
+  3. The new pages, up to a9ad71d. To cut it: `git push origin a9ad71d:refs/heads/new-pages`, then a PR.
+  4. **Topic changes and imports, everything after a9ad71d** (this run): merge PR #3 itself. After 07:00 ET, because it has
+     migration 0034 and changes how guests' episodes are chosen. The next morning's log should end `status=published`.
+- **For a later story:** the worker's profile update does not take the listener's lock, so an import saved at the same moment can
+  use the old blended interests until the next update (it predates this run). Two stale lines: README near 1651 (only the primary
+  runs `local`), and the `_NoDoctype` docstring in `opml.py`, which says it stops the parse.
+
+**Fourteenth run, finished 2026-12-26.** Phase J: EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and
+EAR-B48 are done and pushed. Nothing is blocked, nothing is stashed, no paid calls, no migration, secret or
+infra change. The run stops here; Phase K was not started. The loop merged nothing, and origin/main has nothing
+`loop/public` lacks. PR: **#3**.
+
+- **EAR-B54 (ee29eb5):** a private headline is never shown for a segment with no item.
+- **EAR-B44 (1c641b9, CI fix in 8bb32ac):** sign-up in two steps.
+- **EAR-B45a (b784cbe):** signed-in forms work in a real browser. They answer 403 on the live site today.
+- **EAR-B45 (8bb32ac):** `/account` is Today: the player, the stories, More/Less like this.
+- **EAR-B46 (c7fd0d9):** `/account/mix`, Your mix, replaces the topics and rules pages.
+- **EAR-B47 (7fb4f9b):** every other page has the new look; listeners no longer see "feed", "RSS" or "rule".
+- **EAR-B48 (69dac5a):** a proposed plan for shared stories. Document only.
+- **CI:** green on c7fd0d9 (EAR-B46). Not finished on EAR-B47 when the run ended; the summary commit starts a new run that
+  covers everything. Check `gh pr checks 3` before merging. If it is red, restart the loop: it fixes that first.
+- **Needs Peter** (`work/BLOCKED.md`): shared stories, eight questions; the one changed legal term; topic edits after sign-up
+  that do not change the episode; two small podcast-import gaps; an optional early merge of EAR-B45a; and, from EAR-B54, a
+  read-only query about old MP3s.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-B45a, B45, B46 and B47 items.
+- **PR #3 is not a draft.** It was marked ready from Peter's account on 2026-12-16. The loop left it so.
+- **Merge in three pieces**, in order, each with a merge commit, not a squash:
+  1. **The morning run, up to bf1b91d.** After 07:00 ET. Has migration 0033 and two `/privacy` sentences to approve first.
+  2. **The new look, up to 380f49c.** Any time after that morning looks right.
+  3. **The new pages, everything after 380f49c** (this run). EAR-B44 and EAR-B46 must go together, so do not cut inside it.
+  Commands and what to look for in the log are under the thirteenth run, below. To fix the 403s sooner, b784cbe can be
+  cherry-picked to a branch from main on its own; that has not been tried.
+
+**Thirteenth run, finished 2026-12-25.** Phase I: EAR-B38 to EAR-B43 are all done and In Review.
+Nothing is blocked, nothing is stashed, no paid calls. The run stops here so Peter can look at the home
+page before the look spreads; Phases J and K were not started. The loop merged nothing, and
+origin/main has nothing `loop/public` lacks. Draft PR: **#3**.
+
+- **EAR-B38 (58e4efb, 69e7cbd):** an unexpected crash in one listener's build no longer stops the others
+  (decision 0027).
+- **EAR-B39 (fa52ee6):** after the primary, the listener who has waited longest builds first, so the
+  spend cap does not always stop the same people (decision 0028).
+- **EAR-B40 (bf1b91d):** voice clips are deleted 7 days after last use, and when an account is deleted
+  (decision 0029, migration 0033).
+- **EAR-B41 (08de3da):** new colours, Schibsted Grotesk and shared page parts (decision 0030).
+- **EAR-B42 (41193d0):** each story carries a section and length, on the web and in the API.
+- **EAR-B43 (71dabc2):** the new home page. Pictures in `docs/screens/EAR-B43/`; spec
+  `docs/specs/home-page.md`. Two fix rounds; tester and reviewer PASS.
+- **CI:** green on 380f49c, which covers the whole run.
+- **Needs Peter:** the run's five entries in `work/BLOCKED.md` are answered (2026-12-25). Still his to
+  do: a new sample episode, from a non-primary listener's episode.
+- **Merge in two pieces:**
+  1. **The morning run, up to bf1b91d** (EAR-B37 to EAR-B40; B37 is not on main yet). Merge it after
+     07:00 ET. It has migration 0033, and two new sentences on `/privacy` to approve first. To cut it:
+     `git push origin bf1b91d:refs/heads/safe-mornings`, then open a PR from that branch and merge it
+     with a merge commit, not a squash, so `loop/public` still lines up with main.
+     The next morning's `earbrief-run` log should:
+     - look as it does today and end `status=published`;
+     - have one audio cleanup line counting voice-cache files, a large number the first time;
+     - have no "build order not used", "voice cache cleanup skipped" or "database check failed".
+       "connection refused, trying once more" is harmless if the listener still publishes.
+  2. **The new look** (EAR-B41 to EAR-B43): **ends at 380f49c**, so later commits, run 14's included,
+     stay out of it. To cut it: `git push origin 380f49c:refs/heads/new-look`, then a PR and a merge
+     commit, as above. Any time after that morning looks right.
+     No migration, secret or infra change. Pages other than the home page have the new colours and
+     type but keep their old layouts until Phase J.
+- **After merge:** the EAR-B37, B38, B40, B41 and B43 items in `docs/checklists/after-merge.md`.
+
 **Twelfth run, finished 2026-12-15.** Phase H: EAR-B37 done. The draft PR is now **#3**
 (`gh pr checks 3`); PR #1 is merged. origin/main has nothing loop/public lacks; the loop merged
 nothing.
@@ -336,11 +425,25 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-24, thirteenth run (Phase I only, then stop). EAR-B38, EAR-B39 and EAR-B40 done. In progress: **EAR-B41** (orchestrator writing decision 0030, `docs/specs/web-layout.md` and the brief), then B42, B43, then stop. CI on 69e7cbd (B38 plus its test fix) was green. origin/main has nothing `loop/public` lacks. Next free decision number: 0030. The machine sleeps: agents prefix test runs with `caffeinate -i`, one or two files at a time; `FRESH_DB=1` clears rows a killed run left. A full local run is now 12 shards.
+2026-12-28: fifteenth run finished. Nothing in progress. Next: Phase L (run 16), when Peter starts it; check CI first.
+Next free decision number: 0038; next migration 0035.
+Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
+left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
+- 2026-12-28 fifteenth run started: Phase K.
+- EAR-B55 done after two fix rounds (undoing a flip lost an older change; a save waited for a script being written). Narrowed suites
+  green, CI stands in for the full run. One comment line (`onboarding.py:8`) moved to EAR-B57.
+- EAR-B56 done, no fix rounds (three small wording corrections after review). Decision 0036. Narrowed suites green, CI stands in for
+  the full run. Screenshots in `docs/screens/EAR-B56/`. The home page headline question is under "Needs Peter".
+- EAR-B57 done (988e522), two fix rounds. The reviewer saw that raising at the DOCTYPE does not stop the parser, so entities were still
+  expanded. Slicing the input (round 1) did not close it; putting back the byte search that my brief had removed (round 2) did.
+- 2026-12-25 fourteenth run started: Phase J.
+- 2026-12-25 EAR-B43 done (71dabc2). Fix round 1: non-finite numbers and null titles in `episode.json`, a gap above the footer in tall windows, the outlets claim test. Fix round 2: a stronger rating claim test, the marked row clears on an audio error. The tester once ran alongside the implementer by the orchestrator's mistake; that FAIL was void and it was rerun. Tester PASS, reviewer PASS. Known and left: while Chrome retries a cut download the row stays marked. No paid calls.
 - 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
+- 2026-12-24 EAR-B42 done. Section per story from `config/sections.yaml` (`docs/specs/story-sections.md`), in the player context, the episode detail and the list. Tester PASS (621, iOS checks passed), reviewer PASS, no fix round. An older EI-4 gap found by reading: logged under Needs Peter. No paid calls.
+- 2026-12-24 EAR-B41 done. New tokens, Schibsted Grotesk self-hosted, shared parts (decision 0030). Two fix rounds: section colour hidden by `.card`, one-letter-wide headlines on the 375 player, then /admin overflow and two alignment items. Tester PASS after round 1, reviewer PASS; round 2 made after the review, 207 passed and checked in screenshots. Finals in `docs/screens/EAR-B41/`. No paid calls.
 - 2026-12-24 EAR-B40 done. Voice clips are pruned 7 days after last use in the morning cleanup, and queued for removal on account deletion (`cache_deletions`, migration 0033, decision 0029). Tester 374 passed; reviewer PASS; its one should-fix (stream the segment read) made after review, 47 passed. No paid calls.
 - 2026-12-24 CI on 58e4efb (EAR-B38) hung: `test_fallback.py` held a lock the new spend read waits on. Fixed in 69e7cbd (test setup only), CI green. Lesson: `test_fallback.py` belongs in the narrowed list of any `run.py` change.
 - 2026-12-24 thirteenth run: EAR-B38 done. Crashes are contained for every listener in the morning run and the tick; real spend recorded; decision 0027. Tester PASS (287 passed, narrowed), reviewer PASS; no fix rounds. No paid calls.
@@ -497,3 +600,13 @@ one narrowed test assertion (see BLOCKED.md). Carry into EAR-60: delete `jobs` r
 - 2026-12-09 EAR-69c done: `clear_other_listeners` (tests/conftest.py) also clears leftover users' sessions and sign-in links, bounded so it never walks through raw_items, items or stories: round 1's recursive version deleted listener 1's rows on a shared story, and the tester caught it. The `committed` wipe uses it. The B34 Covers docstrings are updated, and `_blocked_signin` terminates its backend on timeout. Fix round 1 (brief Changes: the cycle test, written this task, expects a refusal). Tester: all 9 shards `== all checks passed` (109-181 s). Review PASS; a note says the test_schema.py:394 comment still says "recursive". No board story (Needs Peter).
 - 2026-12-09 EAR-44 done (split into 44a tooling and sample, 44b threshold, one commit). 198 cross-outlet pairs from the snapshot, 18 per 0.02 bin. Two blind agent labellers agreed on 193; I settled 5 (analysis or follow-up beside a report counts as `different`). Weighted precision is 0.95 or more first at 0.90, and the pick is close (0.930 at 0.88), so `DEFAULT_THRESHOLD` is 0.92 under Peter's rule. Re-clustering in memory: multi-source stories 154 → 47 (110/85/68 at 0.86/0.88/0.90). Needs Peter: confirm 0.92 or choose 0.90. No paid calls; script replay unaffected. Tester PASS (added a random-fixture fidelity test and a committed-files guard); review PASS after a docs-only fix round. after-merge item added.
 - 2026-12-09 EAR-47 measured, then blocked. `eval/run_costs.py` (read-only, reusing the EAR-44 guard) and a README section with what 10 one-listener days support. Median run cost is 19.86 cents (max 23.01); cost cannot be split into shared and per-listener. Per-listener stages take median 79 s (max 117 s); the whole run takes at most 1,038 s. No code default changed. `GLOBAL_DAILY_SPEND_CENTS` 300 is proposed under Needs Peter. Blocked: no second listener on any day. Fix rounds: 1 (tester: a false "no run reused" sentence, plus empty-stage and unfinished runs) and 2 (review: the primary is outside `MAX_ACTIVE_LISTENERS`, so the figures are for eleven runs).
+- 2026-12-25 Peter answered run 13's five entries (`work/BLOCKED.md`). Added EAR-B54 (board and plan) as the first Phase J task, added the 1280 wrap note to EAR-B47, set Phase J to `todo`, and fixed the second merge piece's end at 380f49c. Docs only; nothing built or merged.
+- 2026-12-25 EAR-B54 done. Every place that falls back to a story's canonical item applies the one visibility rule and shows "Story N" when it fails. No fix round; tester PASS (722 narrowed), reviewer PASS. One Needs Peter entry: a read-only count of old MP3s that might carry a private headline.
+- 2026-12-25 EAR-B44 done. Sign-up is two steps (decision 0031): topics and free text with an episode preview, then the podcast app and the private link. Fix round 1 took nine differences from the design and four review points; retest PASS (520 narrowed), review PASS. Seen at 375 and 1280, light and dark (`docs/screens/EAR-B44/`). The polling script has no automated test and was not run in a browser. Must go out in the same merge as EAR-B46.
+- 2026-12-26 CI on 1c641b9 (EAR-B44) failed: the one stylesheet was 34,808 bytes against the 32 KB test. Fixed by splitting it into a shared file and one per area (decision 0033); the limit is unchanged and now checked per page and per file. Tester and reviewer PASS. Committed with EAR-B45.
+- 2026-12-26 EAR-B45a done (b784cbe). Split from B45: every signed-in form was refused with 403 in a real browser, on `main` too, because our pages send `no-referrer` and browsers then post `Origin: null` (decision 0032). Seen working in Chrome; a foreign origin is still refused. Tester and reviewer PASS.
+- 2026-12-26 EAR-B45 done. `/account` is Today (player, story rows, More/Less like this), settings moved to `/account/settings` (`docs/specs/today-page.md`). Two fix rounds: a focus ring too faint in dark mode, then a stronger row test and README text. Tester PASS, reviewer PASS; the round-2 changes were tests and docs only and were not re-reviewed. Seen at 375 and 1280, light and dark (`docs/screens/EAR-B45/`). No paid calls.
+- 2026-12-26 EAR-B46 done. `/account/mix` replaces the topics and rules pages (old addresses redirect) and takes the podcast import. Fix round 1 (tester): an export in an unreadable encoding was a 500, in sign-up and `/setup` too. Fix round 2 (review): an import restarted the exploration schedule by moving `profile.seeded_at`; the spec had missed it. Tester PASS (340 in the last round), review PASS. Seen at 375 and 1280, light and dark (`docs/screens/EAR-B46/`). No paid calls.
+- 2026-12-26 EAR-B47 done. Sign-in, waitlist, podcast app, deletion, feedback, privacy, terms and admin take the new look (`docs/specs/remaining-pages.md`). Fix round 1 (tester): "It matches a rule you set." was still shown to listeners; now "It matches something you asked for." Fix round 2 (review): `/privacy` and `/terms` had not taken the reading layout, which my look check missed. Tester PASS (370 in the last round), review PASS, axe 0 problems. Screenshots in `docs/screens/EAR-B47/`. No paid calls. Optional tidy: the "a block per story" comment in `earbrief.css` sits above the wrong rule.
+- 2026-12-26 EAR-B48 done. Document only, both parts marked proposed: `docs/specs/shared-segments.md` and `docs/decisions/0034-shared-stories.md`. Review round 1 found three errors in my draft (who gets the local segment, a cap rule that broke EI-11, a key that missed attribution flags); all fixed, round 2 PASS. No code, no paid calls. For a later story: README near line 1651 says only the primary runs `local`, stale since EAR-68.
+- 2026-12-28 planning (plain session, not a run): Peter's answers recorded in `BLOCKED.md`; stories EAR-B55 to EAR-B57 created on the board as Phase K, run 15; the iPhone phase is now Phase L, run 16, and its stories say topic lists come from the API. Nothing built. CI was not checked.

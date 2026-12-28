@@ -1,0 +1,20 @@
+{#- The short public tasks (EAR-B47, docs/specs/remaining-pages.md): section-coloured strips, then
+    one signal block holding the heading and the form. The strips are decoration and say nothing. -#}
+{% extends "_public.html" %}
+{% block styles %}<link rel="stylesheet" href="/static/entry.css">{% endblock %}
+{% block page_class %}page--entry{% endblock %}
+{% block content %}
+  <div class="entry">
+    <div class="entry__strips" aria-hidden="true">
+      <span class="section section--world"></span>
+      <span class="section section--tech"></span>
+      <span class="section section--business"></span>
+      <span class="section section--sports"></span>
+    </div>
+    <div class="entry__body">
+      <div class="entry__column">
+        {% block entry %}{% endblock %}
+      </div>
+    </div>
+  </div>
+{% endblock %}

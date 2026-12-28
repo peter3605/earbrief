@@ -304,12 +304,12 @@ def test_every_reader_uses_the_one_signals_definition() -> None:
 
     from earbrief import script
 
-    assert profiles._RATINGS.text.startswith(SIGNALS_CTE)
+    assert profiles._ratings_query().text.startswith(SIGNALS_CTE)
     assert script._CANDIDATE_COLUMNS.startswith(SIGNALS_CTE)
     assert "SIGNALS_CTE" in inspect.getsource(profiles.rated_segments)
     # Past the shared fragment, neither reader goes to the raw tables for a signal.
     for rest in (
-        profiles._RATINGS.text[len(SIGNALS_CTE) :],
+        profiles._ratings_query().text[len(SIGNALS_CTE) :],
         script._CANDIDATE_COLUMNS[len(SIGNALS_CTE) :],
     ):
         assert "segment_ratings" not in rest

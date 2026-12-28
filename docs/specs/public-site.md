@@ -23,6 +23,9 @@ records the choices. The design wins where this file differs.
   a claim that is not true is left out and reported.
 
 ## `GET /`: the product page
+**Replaced by `docs/specs/home-page.md` (EAR-B43, 2026-12-24), including the `/` wording under "Trust
+and sources wording". Kept for the reasons behind it.**
+
 `Cache-Control: public, max-age=3600` as today. Sections, in order:
 
 1. **Hero.** h1 "earbrief" (the wordmark stays), then one sentence saying what it is: a short

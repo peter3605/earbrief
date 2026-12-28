@@ -22,6 +22,7 @@ Date: 2026-12-03. Story: EAR-60. Spec: `docs/specs/account-pages.md`.
 - **A same-origin check on session POSTs.** `SameSite=Lax` already blocks cross-site POSTs in
   current browsers; an `Origin` check is a cheap second guard now that session forms can change
   rules and (in EAR-60b) delete an account. A missing `Origin` is allowed, so older clients work.
+  Amended by 0032 (`Origin: null` on our own forms).
 - **Adding rules is rate-limited** like onboarding (5 an hour), because each add is a model call.
 - **Topics are stored but do not change ranking yet** (decision 0010). The page says "Topics saved."
   and promises nothing about tomorrow's episode.

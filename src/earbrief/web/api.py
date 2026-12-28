@@ -34,6 +34,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from earbrief import (
     account,
     accounts,
+    delivery_words,
     episodes,
     jobs,
     listen_events,
@@ -50,6 +51,7 @@ from earbrief.apple import (
     verify_identity_token,
 )
 from earbrief.publish import episode_title
+from earbrief.sections import SectionTag
 from earbrief.web.app import (
     ONBOARDING_LIMIT,
     RULES_LIMIT,
@@ -117,6 +119,8 @@ class ListenerOut(BaseModel):
     name: str
     started: bool
     time_zone: str
+    #: When episodes are made, as a sentence to show as it is (EAR-B56).
+    delivery: str
 
 
 class MeOut(BaseModel):
@@ -182,8 +186,28 @@ class EpisodeOut(BaseModel):
     duration_s: int | None
 
 
+class SectionOut(BaseModel):
+    key: str
+    label: str
+
+
+def _section_out(tag: SectionTag | None) -> SectionOut | None:
+    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
+
+
+class StoryOut(BaseModel):
+    section: SectionOut | None
+    duration_s: float
+
+
+class EpisodeListItemOut(EpisodeOut):
+    """Its own class, so ``stories`` stays out of the detail reply."""
+
+    stories: list[StoryOut] | None = None
+
+
 class EpisodesOut(BaseModel):
-    episodes: list[EpisodeOut]
+    episodes: list[EpisodeListItemOut]
 
 
 class SourceOut(BaseModel):
@@ -224,6 +248,7 @@ class SegmentOut(BaseModel):
     rating: int | None
     source: SourceOut | None
     why: WhyOut | None = None
+    section: SectionOut | None = None
 
 
 class EpisodeDetailOut(EpisodeOut):
@@ -472,13 +497,19 @@ def end_session(auth: Auth, conn: Tx) -> Response:
 @router.get(
     "/me", response_model=MeOut, summary="Who the token belongs to", responses=_responses(401, 404)
 )
-def me(auth: Auth, conn: Tx) -> MeOut:
+def me(request: Request, auth: Auth, conn: Tx) -> MeOut:
     summary = accounts.account_summary(conn, auth.user.user_id)
     assert summary is not None  # the session's join found this user a moment ago
     listener = None
     if summary.listener is not None:
         name, started, time_zone = summary.listener
-        listener = ListenerOut(name=name, started=started, time_zone=time_zone)
+        config: WebConfig = request.app.state.config
+        listener = ListenerOut(
+            name=name,
+            started=started,
+            time_zone=time_zone,
+            delivery=delivery_words.schedule(config.delivery_by_time_zone),
+        )
     return MeOut(
         email=summary.email,
         status=summary.status,
@@ -645,8 +676,17 @@ def _seconds(duration_ms: int | None) -> int | None:
 def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
     return EpisodesOut(
         episodes=[
-            EpisodeOut(
-                id=e.id, date=e.episode_date, title=e.title, duration_s=_seconds(e.duration_ms)
+            EpisodeListItemOut(
+                id=e.id,
+                date=e.episode_date,
+                title=e.title,
+                duration_s=_seconds(e.duration_ms),
+                stories=None
+                if e.stories is None
+                else [
+                    StoryOut(section=_section_out(s.section), duration_s=s.duration_s)
+                    for s in e.stories
+                ],
             )
             for e in episodes.list_episodes(conn, listener)
         ]
@@ -694,6 +734,7 @@ def get_episode(
                 rating=s.rating,
                 source=SourceOut(title=s.source.title, url=s.source.url) if s.source else None,
                 why=_why_out(whys.get(s.segment_id)) if s.segment_id is not None else None,
+                section=_section_out(s.section),
             )
             for s in segments
         ],
@@ -828,10 +869,12 @@ def post_about(
     summary="Where the first episode stands",
     responses=_responses(401, 404),
 )
-def get_first_episode(listener: Listener, conn: Tx) -> Response:
+def get_first_episode(request: Request, listener: Listener, conn: Tx) -> Response:
+    config: WebConfig = request.app.state.config
     state = jobs.first_episode_state(conn, listener)
+    message = jobs.message(state, config.delivery_by_time_zone)
     return JSONResponse(
-        FirstEpisodeOut(state=state, message=jobs.MESSAGES[state]).model_dump(),
+        FirstEpisodeOut(state=state, message=message).model_dump(),
         headers={"Cache-Control": "no-store"},
     )
 

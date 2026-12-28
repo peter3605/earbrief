@@ -286,9 +286,9 @@ def test_the_list_holds_this_listeners_published_episodes_newest_first(world: Wo
     assert r.json() == {
         "episodes": [
             {"id": newer, "date": "2026-11-06", "title": "Friday, 6 November 2026",
-             "duration_s": 129},
+             "duration_s": 129, "stories": None},
             {"id": older, "date": "2026-11-05", "title": "Thursday, 5 November 2026",
-             "duration_s": 61},
+             "duration_s": 61, "stories": None},
         ]
     }  # fmt: skip
     mine = {e["id"] for e in world.get("/episodes", "bea").json()["episodes"]}

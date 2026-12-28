@@ -70,6 +70,7 @@ from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url, display_database_url
 from earbrief.listeners import PRIMARY
+from earbrief.script import visible_raw_item
 from earbrief.tts import (
     DEFAULT_AUDIO_DIR,
     DEFAULT_BITRATE_KBPS,
@@ -183,13 +184,19 @@ _EPISODE = text("""
     SELECT id, status FROM episodes WHERE listener_id = :listener AND episode_date = :date
 """)
 
-_SEGMENTS = text("""
-    SELECT s.id, s.position, s.kind, s.audio_url, s.start_ms, s.end_ms, i.title
-    FROM segments s
-    LEFT JOIN stories st ON st.id = s.story_id
-    LEFT JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
-    WHERE s.episode_id = :episode_id
-    ORDER BY s.position
+# The headline is NULL for an item the episode's listener may not see (EI-4, EAR-B54): a segment
+# from before ``item_id`` falls back to the canonical item. The row itself is always kept.
+_SEGMENTS = text(f"""
+    SELECT g.episode_id, g.id, g.position, g.kind, g.audio_url, g.start_ms, g.end_ms,
+           CASE WHEN {visible_raw_item("e.listener_id")} THEN i.title END AS title
+    FROM segments g
+    JOIN episodes e ON e.id = g.episode_id
+    LEFT JOIN stories st ON st.id = g.story_id
+    LEFT JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
+    LEFT JOIN raw_items r ON r.id = i.raw_item_id
+    LEFT JOIN sources s ON s.id = r.source_id
+    WHERE g.episode_id = ANY(:ids)
+    ORDER BY g.episode_id, g.position
 """)
 
 
@@ -305,7 +312,16 @@ async def measure_lufs(path: Path) -> float:
 
 def load_segments(conn: Connection, episode_id: int) -> list[_Segment]:
     """An episode's segments in order, each with its story's headline."""
-    return [_Segment(**r) for r in conn.execute(_SEGMENTS, {"episode_id": episode_id}).mappings()]
+    return load_segments_many(conn, [episode_id]).get(episode_id, [])
+
+
+def load_segments_many(conn: Connection, episode_ids: Sequence[int]) -> dict[int, list[_Segment]]:
+    """:func:`load_segments` for several episodes in one query, keyed by episode id."""
+    found: dict[int, list[_Segment]] = {}
+    for row in conn.execute(_SEGMENTS, {"ids": list(episode_ids)}).mappings():
+        fields = dict(row)
+        found.setdefault(fields.pop("episode_id"), []).append(_Segment(**fields))
+    return found
 
 
 def _chapter_title(segment: _Segment, story_number: int) -> str:
@@ -315,7 +331,15 @@ def _chapter_title(segment: _Segment, story_number: int) -> str:
         return "Sign-off"
     if segment.kind == "local":
         return "Traffic and weather"
-    return segment.title or f"Story {story_number}"
+    return segment.title or story_words(story_number)
+
+
+def story_words(number: int) -> str:
+    """What stands for a story whose headline cannot be shown: its place among the stories.
+
+    One helper, so chapters, show notes and the feedback and admin pages give one number.
+    """
+    return f"Story {number}"
 
 
 def episode_title(episode_date: dt.date) -> str:

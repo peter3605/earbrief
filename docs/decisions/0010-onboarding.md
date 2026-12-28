@@ -1,6 +1,6 @@
 # 0010: Onboarding
 
-Date: 2026-12-03. Story: EAR-58. Spec: `docs/specs/onboarding.md`.
+Date: 2026-12-03. Story: EAR-58. Spec: `docs/specs/onboarding.md`. Topic changes after sign-up: decision 0035.
 
 ## Decision
 

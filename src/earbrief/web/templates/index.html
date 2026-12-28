@@ -1,94 +1,193 @@
-{#- The public product page (EAR-61, docs/specs/public-site.md). Static: it is rendered from the
-    checked-in sample, the sign-in switch and the Open Graph URLs, and nothing else - no database, no
-    listener data, no request state - so no token and no listening data can reach it (EI-5). -#}
+{#- The home page (EAR-B43, docs/specs/home-page.md). Static: it is rendered from the checked-in
+    sample, the sign-in switch and the Open Graph URLs, and nothing else - no database, no listener
+    data, no request state - so no token and no listening data can reach it (EI-5). -#}
 {% extends "_public.html" %}
 {% from "_og.html" import og %}
-{% set description = "earbrief is a short private news podcast, made for you each morning from outlets you can trust." %}
+{% set description = "Earbrief is a short private news podcast, made for you each morning from outlets you can trust." %}
+{% set title = "Earbrief: a few minutes of news, made for you each morning" %}
 {% block robots %}{% endblock %}
-{% block title %}earbrief: a private daily news podcast{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block head %}
   <meta name="description" content="{{ description }}">
-  {{ og("earbrief: a private daily news podcast", description, og_url, og_image) }}
+  {{ og(title, description, og_url, og_image) }}
   {% include "_favicon.html" %}
 {% endblock %}
-{% block page_class %}page--index{% endblock %}
+{% block body_class %}home{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/home.css">{% endblock %}
+{% block page_class %}page--home{% endblock %}
 {% block content %}
-  <header class="hero">
-    <h1>earbrief</h1>
-    <p class="lede">A short private news podcast, made for you each morning, from outlets you can trust.</p>
-    {% if waitlist_on %}
-      <form class="hero__form" method="post" action="/waitlist">
-        <div class="field">
-          <label for="email">Email address</label>
-          <input id="email" name="email" type="email" autocomplete="email" required>
+  <div class="home__hero">
+    <div class="home__wrap home__split">
+      <div class="home__col">
+        <h1>A few minutes of news, made for you each morning</h1>
+        <p class="home__lede">Pick your topics. Earbrief reads outlets you can trust overnight and sends one short episode to your podcast app.</p>
+        {% if waitlist_on %}
+          <form id="waitlist" class="home__form" method="post" action="/waitlist">
+            <div class="field field--large">
+              <label for="email">Email address</label>
+              <input id="email" name="email" type="email" autocomplete="email" required>
+            </div>
+            <button type="submit" class="button button--primary button--large">Join the waitlist</button>
+          </form>
+          <p>Free, with limited places. Written and read by AI.</p>
+          <p>Already invited? <a href="/signin">Sign in</a></p>
+        {% else %}
+          <p>Earbrief is not open to new listeners yet.</p>
+          <p>Written and read by AI.</p>
+        {% endif %}
+      </div>
+
+      <section class="home__col" aria-labelledby="sample-heading">
+        <div class="home__player">
+          {% if sample %}
+            <button type="button" id="play" class="play" aria-label="Play the sample" hidden>
+              <svg class="play__go" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>
+              <svg class="play__pause" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>
+            </button>
+          {% endif %}
+          <div>
+            <h2 id="sample-heading">Hear a real episode</h2>
+            {% if sample %}
+              <p>{{ sample.duration_words }}{% if sample.stories %}<span id="tap" hidden>. Tap a story to skip to it.</span>{% endif %}</p>
+            {% endif %}
+          </div>
         </div>
-        <button type="submit" class="button--primary">Join the waitlist</button>
-      </form>
-      <p class="muted">Places are limited. Already invited? <a href="/signin">Sign in</a></p>
-    {% else %}
-      <p class="muted">earbrief is not open to new listeners yet.</p>
-    {% endif %}
-  </header>
-
-    <section class="player" aria-labelledby="sample-heading">
-      <h2 id="sample-heading">Hear a sample episode</h2>
-      {% if sample %}
-        {% if sample.placeholder %}
-          <p class="notice notice--warn" role="status">This is placeholder audio. A real sample episode replaces it once the live voice provider is connected.</p>
+        {% if sample %}
+          {% if sample.placeholder %}
+            <p class="notice notice--warn" role="status">This is placeholder audio. A real sample episode replaces it once the live voice provider is connected.</p>
+          {% endif %}
+          <audio id="sample" controls preload="none" src="{{ sample.audio_path }}">
+            Your browser cannot play this audio. <a href="{{ sample.audio_path }}">Download the MP3</a> instead.
+          </audio>
+          {% if sample.stories %}
+            <ol class="run" aria-label="Stories in this episode">
+              {% for story in sample.stories %}
+                <li><button type="button" class="section{% if story.section %} section--{{ story.section.key }}{% endif %} run--{{ story.height_step }}" data-start="{{ story.start_s }}" data-end="{{ story.end_s }}" aria-pressed="false" disabled>
+                  <span class="run__section">{% if story.section %}{{ story.section.label }}{% endif %}</span>
+                  <span class="run__title">{{ story.short_title or story.title }}</span>
+                  <time class="run__length">{{ story.length }}</time>
+                </button></li>
+              {% endfor %}
+            </ol>
+          {% endif %}
+        {% else %}
+          <p>No sample episode is installed yet.</p>
         {% endif %}
-        <audio id="sample" controls preload="none" src="{{ sample.audio_path }}">
-          Your browser cannot play this audio. <a href="{{ sample.audio_path }}">Download the MP3</a> instead.
-        </audio>
-        <p class="muted">{{ sample.duration }} · {{ sample.chapters | length }} chapters, one per segment</p>
-        {% if sample.chapters %}
-          <ol class="chapters" aria-label="Chapters">
-            {% for chapter in sample.chapters %}
-              <li><button type="button" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button></li>
-            {% endfor %}
-          </ol>
-        {% endif %}
-      {% else %}
-        <p class="muted">No sample episode is installed yet.</p>
-      {% endif %}
-    </section>
+      </section>
+    </div>
+  </div>
 
-    <section aria-labelledby="trust-heading">
-      <h2 id="trust-heading">Why you can trust it</h2>
-      <ul class="points">
-        <li><strong>Only outlets on a hand-picked list.</strong> Every source is added by hand. Nothing
-          is found at runtime, and there are no aggregators and no social media.</li>
-        <li><strong>Repeats count once.</strong> Two outlets repeating one report count as one source,
-          not two.</li>
-        <li><strong>Checked against its sources.</strong> Every name and number in each news story is
-          checked by code against the headlines, summaries and names gathered from that story's sources
-          before it is voiced. A story that fails the
-          check is dropped, never guessed.</li>
-        <li><strong>Links to what it used.</strong> Each episode's show notes link to the articles it
-          drew on.</li>
-        <li><strong>It says it is AI.</strong> Every new episode opens by saying it is written and read by
-          AI.</li>
-      </ul>
-    </section>
+  <section class="home__wrap home__checks" aria-labelledby="trust-heading">
+    <h2 id="trust-heading">Every news story is checked before you hear it</h2>
+    <div class="home__points">
+      <div class="home__point">
+        <h3>Only outlets we chose by hand</h3>
+        <p>No aggregators and no social media. Nothing gets added while the show is being made.</p>
+      </div>
+      <div class="home__point">
+        <h3>Names and numbers must match the source</h3>
+        <p>Code compares each news story with the headlines and summaries it came from. A story that fails is dropped.</p>
+      </div>
+      <div class="home__point">
+        <h3>Two copies of one report count once</h3>
+        <p>If one outlet repeats another, that is one source. You can open the original articles from any episode.</p>
+      </div>
+    </div>
+  </section>
 
-    <section aria-labelledby="made-heading">
-      <h2 id="made-heading">How it is made for you</h2>
-      <p>Pick the topics you care about, and say in your own words what you want more or less of.
-        Each story has a thumbs up and a thumbs down, and what you rate teaches your next episode.</p>
-      <p><a class="button" href="/how-it-works">How it's built</a></p>
-    </section>
+  <section class="home__band" aria-labelledby="words-heading">
+    <div class="home__wrap home__split">
+      <div class="home__col">
+        <h2 id="words-heading">Tell it what to change, in your own words</h2>
+        <p class="home__lede">Say it once and it becomes a setting you can see and switch off. Rate a story and tomorrow’s episode learns from it.</p>
+      </div>
+      <div class="home__col card home__examples">
+        <p class="muted">Examples. Flipping one here changes nothing.</p>
+        {% for text, on in [("Less transfer gossip", true), ("Explain why it matters, skip the score", true), ("More about batteries", false)] %}
+          <label><span>{{ text }}</span><input type="checkbox" role="switch" class="switch"{% if on %} checked{% endif %} autocomplete="off"></label>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="home__closing" aria-labelledby="apps-heading">
+    <div class="home__wrap">
+      <div class="home__closing-row">
+        <h2 id="apps-heading">Plays in Apple Podcasts, Overcast and Pocket Casts</h2>
+        {% if waitlist_on %}<a class="button button--signal button--large" href="#waitlist">Join the waitlist</a>{% endif %}
+      </div>
+    </div>
+  </section>
 {% endblock %}
 {% block scripts %}
+  {% if sample %}
   <script>
-    // Chapter buttons seek the player. Without script the list still reads as a table of contents.
+    // The play button and the story rows drive the one audio element. Without script the native
+    // controls stay and the rows are a list. They come back if the audio cannot be played.
     (function () {
       var audio = document.getElementById("sample");
-      if (!audio) return;
-      document.querySelectorAll(".chapters button").forEach(function (button) {
-        button.addEventListener("click", function () {
-          audio.currentTime = parseFloat(button.dataset.start);
-          audio.play();
+      var play = document.getElementById("play");
+      var tap = document.getElementById("tap");
+      var rows = Array.prototype.slice.call(document.querySelectorAll(".run button"));
+      var wanted = null; // a seek asked for before the metadata had loaded
+
+      // The mark follows what the audio is doing, never the click.
+      function mark() {
+        // A network error part way leaves paused false, so ask for the error too.
+        var heard = !audio.paused && !audio.ended && !audio.error;
+        var now = audio.currentTime + 0.05; // a seek can land a fraction short of the start
+        rows.forEach(function (row) {
+          var on = heard && now >= Number(row.dataset.start) && now < Number(row.dataset.end);
+          row.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        play.classList.toggle("is-playing", heard);
+        play.setAttribute("aria-label", heard ? "Pause the sample" : "Play the sample");
+      }
+
+      function nativeControls() {
+        audio.controls = true;
+        play.hidden = true;
+      }
+
+      function start() {
+        var started = audio.play();
+        if (started) started.catch(function (error) {
+          // AbortError is a pause pressed before playback began, not a refusal.
+          if (error.name !== "AbortError") nativeControls();
+        });
+      }
+
+      play.addEventListener("click", function () {
+        if (audio.paused) start();
+        else audio.pause();
+      });
+      rows.forEach(function (row) {
+        row.disabled = false;
+        row.addEventListener("click", function () {
+          var at = Number(row.dataset.start);
+          wanted = audio.readyState ? null : at;
+          audio.currentTime = at;
+          start();
         });
       });
+      audio.addEventListener("loadedmetadata", function () {
+        if (wanted !== null) audio.currentTime = wanted;
+        wanted = null;
+      });
+      ["timeupdate", "play", "pause", "ended"].forEach(function (name) {
+        audio.addEventListener(name, mark);
+      });
+      audio.addEventListener("error", function () {
+        nativeControls();
+        mark();
+        rows.forEach(function (row) { row.disabled = true; });
+        if (tap) tap.hidden = true;
+      });
+
+      audio.controls = false;
+      play.hidden = false;
+      if (tap) tap.hidden = false;
     })();
   </script>
+  {% endif %}
 {% endblock %}

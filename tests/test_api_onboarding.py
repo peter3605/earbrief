@@ -195,7 +195,7 @@ def test_first_episode_answers_the_state_and_message_for_the_bearers_own_listene
 ) -> None:
     r = world.get("/onboarding/first-episode")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {"state": "none", "message": jobs.MESSAGES["none"]}
+    assert r.json() == {"state": "none", "message": jobs.message("none", False)}
     for listener, status in ((world.ada, "running"), (world.bea, "published")):
         world.conn.execute(
             text(
@@ -206,8 +206,8 @@ def test_first_episode_answers_the_state_and_message_for_the_bearers_own_listene
         )
     ada = world.get("/onboarding/first-episode").json()
     bea = world.get("/onboarding/first-episode", "bea").json()
-    assert ada == {"state": "running", "message": jobs.MESSAGES["running"]}
-    assert bea == {"state": "published", "message": jobs.MESSAGES["published"]}
+    assert ada == {"state": "running", "message": jobs.message("running", False)}
+    assert bea == {"state": "published", "message": jobs.message("published", False)}
 
 
 ROUTES = [

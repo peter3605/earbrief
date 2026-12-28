@@ -1,24 +1,29 @@
-{#- /account for a started listener: their latest published episode in the player, with thumbs
-    (EAR-60). The player is the /listen partial; on this page it posts to the session routes. -#}
+{#- Today (/account, EAR-B45, docs/specs/today-page.md): the latest published episode in the
+    player, or the first-episode state. The player is the /listen partial; on this page it posts to
+    the session routes. -#}
 {% extends "base.html" %}
 {% from "_account_nav.html" import account_nav %}
-{% block title %}Your episode{% endblock %}
-{% block nav %}{{ account_nav("episode") }}{% endblock %}
-{% block page_class %}page--player{% endblock %}
+{% block title %}Today{% endblock %}
+{% block nav %}{{ account_nav("today") }}{% endblock %}
+{% block page_class %}page--player page--wide{% endblock %}
+{% block styles %}<link rel="stylesheet" href="/static/player.css">{% endblock %}
 {% block content %}
-  <h1>Your episode</h1>
   {% if episode %}
-    <h2>{{ title }}</h2>
-    <p class="muted"><time datetime="{{ episode.episode_date.isoformat() }}">{{ episode.episode_date.isoformat() }}</time></p>
     {% include "_player.html" %}
   {% else %}
-    <p class="notice" role="status">{{ first_message }}</p>
+    <div class="today">
+      <section class="player player--first">
+        <div>
+          <h1>Your first episode</h1>
+          <p class="player__message" role="status">{{ first_message }}</p>
+          {% if check_again %}<p class="player__again"><a class="button" href="/account">Check again</a></p>{% endif %}
+        </div>
+      </section>
+      <div class="today__side">
+        {% include "_podcast_app.html" %}
+      </div>
+    </div>
   {% endif %}
-  <p class="muted">Signed in as {{ email }}</p>
-  <form method="post" action="/signout">
-    <button type="submit">Sign out</button>
-  </form>
-  {% if can_delete %}<p><a href="/account/delete">Delete account</a></p>{% endif %}
 {% endblock %}
 {% block scripts %}
   {% if episode %}

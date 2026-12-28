@@ -104,7 +104,7 @@ episodes, ratings, feed link), B26c (onboarding).
 | `POST /api/v1/session` | `{"link_token"}` | 201 `{"token", "expires_at"}`: `consume_link`, then `create_session(kind="api")` | 401 `invalid_link`, 429 (20/hour per client address, scope `api-session`) |
 | `POST /api/v1/session/apple` | `{"identity_token", "nonce"}` | 201 `{"token", "expires_at"}` | 404 when `APPLE_BUNDLE_ID` unset, 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 (same limit as above) |
 | `DELETE /api/v1/session` | none | 204: `end_session` on the bearer token | 404 |
-| `GET /api/v1/me` | none | 200 `{"email", "status", "apple_linked": bool, "listener": {"name", "started": bool, "time_zone"} or null}` | 404 |
+| `GET /api/v1/me` | none | 200 `{"email", "status", "apple_linked": bool, "listener": {"name", "started": bool, "time_zone", "delivery"} or null}` | 404 |
 | `POST /api/v1/me/apple` | `{"identity_token", "nonce"}` | 204: `link_apple` | 404 when unset, 401 `unauthenticated` for a bad bearer, 401 `invalid_token` for a bad identity token, 409 `apple_conflict` |
 | `DELETE /api/v1/me` | none | 204: `account.delete_account`, which also ends every session | 404, 403 `admin` (`CannotDelete("admin")`), 409 `busy` |
 
@@ -148,12 +148,12 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
 | Method, path | Body | Reply | Errors |
 |---|---|---|---|
 | `GET /api/v1/topics` | none | 200 `{"topics": [{"key", "name", "description", "region": str or null, "region_name": str or null, "chosen": bool}]}` in catalog order (`onboarding.onboarding_topics`, `onboarding.saved_keys`, `region_name`) | 404 |
-| `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
+| `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web. The next episode reflects the change (`topic-changes.md`) | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
 | `GET /api/v1/rules` | none | 200 `{"groups": [{"id", "text", "created_at", "from_signup": bool, "rules": [{"index", "text", "active": bool}]}]}`, newest first (`account.rules`). A rule's `text` is what the web rules page shows for it | 404 |
 | `POST /api/v1/rules` | `{"text"}` | 201 `{"status": "saved" or "no-rules" or "unparsed", "preference_id", "rule_count"}`: `account.add_rules`, with the model from `app.state` as the web route uses | 404, 422 `empty`, 422 `too_long`, 429 (the web's `rules` scope and key, 5 an hour per user, checked before the model call) |
 | `PATCH /api/v1/rules/{preference_id}/{index}` | `{"active": bool}` | 204: `account.set_rule` | 404 (`account.NotFound`, or ids that are not digits) |
-| `GET /api/v1/episodes` | none | 200 `{"episodes": [{"id", "date": "YYYY-MM-DD", "title", "duration_s": int or null}]}`: `episodes.list_episodes`, at most 50 | 404 |
-| `GET /api/v1/episodes/{id}` | none | 200 `{"id", "date", "title", "duration_s", "audio_url", "chapters_url", "segments": [{"segment_id", "title", "start_s", "end_s", "rating", "source": {"title", "url"} or null}]}` | 404 (missing, unpublished, another listener's, or a non-digit id) |
+| `GET /api/v1/episodes` | none | 200 `{"episodes": [{"id", "date": "YYYY-MM-DD", "title", "duration_s": int or null, "stories": [{"section", "duration_s"}] or null}]}`: `episodes.list_episodes`, at most 50; `stories` and `section`: `story-sections.md` | 404 |
+| `GET /api/v1/episodes/{id}` | none | 200 `{"id", "date", "title", "duration_s", "audio_url", "chapters_url", "segments": [{"segment_id", "title", "start_s", "end_s", "rating", "source": {"title", "url"} or null, "why", "section": {"key", "label"} or null}]}` | 404 (missing, unpublished, another listener's, or a non-digit id) |
 | `PUT /api/v1/episodes/{id}/segments/{segment_id}/rating` | `{"rating": 1 or -1}` | 200 `{"segment_id", "rating"}`: `episodes.rate_segment` | 404, 422 for any other rating |
 | `POST /api/v1/me/feed-link` | none | 201 `{"feed_url"}`: `account.new_feed_link`, the URL built as the web builds it. Shown once; the old link keeps its grace period | 404 when the feed is off (`config.serves_feed` false, EI-11) or no listener |
 
@@ -172,7 +172,7 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
 
 ### Service: `src/earbrief/onboarding.py`
 
-The about step's logic leaves `app.py`. `POST /onboarding/about` and the API route both call the same
+The about step's logic leaves `app.py`. `POST /onboarding/topics` (since EAR-B44) and the API route both call the same
 function, and the web page's behaviour, status codes and order of checks do not change.
 
 - `async interpret_setup(client, text_raw, known_topics, arm_topics, *, parse_model, embed_model,
@@ -200,9 +200,9 @@ Same auth and listener dependency as B26b.
 | Method, path | Body | Reply | Errors |
 |---|---|---|---|
 | `POST /api/v1/onboarding/about` | `{"want": str = "", "dont_want": str = "", "opml": str or null, "time_zone": str or null}`. `want` and `dont_want` are at most 2000 characters each; `opml` is the file's text, at most `opml.MAX_OPML_BYTES` UTF-8 bytes; a null `time_zone` means `DEFAULT_TIME_ZONE` | 201 `{"feed_url": str or null}`: `submit_about`. `feed_url` is built as the web builds it, and is null when `config.serves_feed` is false (the token is still issued, as on the web). The reply is `no-store` | 404, 409 `already_started` (the listener has started), 409 `topics_needed` (none chosen), 422 `time_zone`, 422 `opml`, 422 for a field over its limit, 429 (the web's `onboarding` scope and key, 5 an hour per user, checked after the zone and before any model call) |
-| `GET /api/v1/onboarding/first-episode` | none | 200 `{"state", "message"}` from `jobs.first_episode_state` and `jobs.MESSAGES`, `no-store` | 404 |
+| `GET /api/v1/onboarding/first-episode` | none | 200 `{"state", "message"}` from `jobs.first_episode_state` and `jobs.message`, `no-store` | 404 |
 
-- A second submit racing the first is serialized by `complete`'s `FOR UPDATE`. The loser gets a
+- A second submit racing the first is serialized by `complete`'s `FOR NO KEY UPDATE`. The loser gets a
   fresh token, as on the web; both replies are 201. Only one setup row and one job are written.
 - After onboarding, the app uses `GET /me` (`listener.started`), `POST /me/feed-link` for a new link,
   and `PUT /topics` for changes, all from B26b.

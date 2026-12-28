@@ -21,6 +21,7 @@ import json
 import logging
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,13 @@ from earbrief import accounts, jobs, listeners
 from earbrief.apple import AppleIdentity, AppleKeys
 from earbrief.mailer import FakeMailer
 from earbrief.web import api, create_app, media
-from earbrief.web.app import SESSION_COOKIE, get_conn, get_now, get_tx
+from earbrief.web.app import (
+    SESSION_COOKIE,
+    get_conn,
+    get_now,
+    get_transactions,
+    get_tx,
+)
 from test_accounts import LINK, Clock, count, make_config
 from test_apple import AUD, NONCE, NOW, OTHER_KEY, Fetch, claims, sign
 
@@ -57,6 +64,7 @@ class Api:
 
         app.dependency_overrides[get_conn] = _conn
         app.dependency_overrides[get_tx] = _conn
+        app.dependency_overrides[get_transactions] = lambda: lambda: nullcontext(conn)
         app.dependency_overrides[get_now] = self.clock
         self.fetch = Fetch()
         app.state.apple_keys = AppleKeys(self.fetch)
@@ -533,7 +541,7 @@ def test_an_api_token_sent_as_the_web_cookie_is_no_session(site: Api) -> None:
     uid, _ = listener_user(site.conn)
     token = site.token_for(uid)
     site.client.cookies.set(SESSION_COOKIE, token)
-    for path in ("/account", "/account/topics", "/account/rules"):
+    for path in ("/account", "/account/mix", "/account/topics", "/account/rules"):
         assert site.client.get(path, follow_redirects=False).status_code == 404
 
 
@@ -556,7 +564,12 @@ def test_me_shows_the_account_and_its_listener(site: Api) -> None:
         "email": EMAIL,
         "status": "active",
         "apple_linked": False,
-        "listener": {"name": "ada", "started": False, "time_zone": "America/New_York"},
+        "listener": {
+            "name": "ada",
+            "started": False,
+            "time_zone": "America/New_York",
+            "delivery": "We start making your episode at 5am New York time every day.",
+        },
     }
     site.conn.execute(
         text("UPDATE listeners SET started_at = :t, time_zone = 'Europe/Paris' WHERE id = :l"),
@@ -566,6 +579,7 @@ def test_me_shows_the_account_and_its_listener(site: Api) -> None:
         "name": "ada",
         "started": True,
         "time_zone": "Europe/Paris",
+        "delivery": "We start making your episode at 5am New York time every day.",
     }
 
 

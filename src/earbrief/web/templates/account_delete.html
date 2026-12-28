@@ -2,11 +2,21 @@
 {% extends "base.html" %}
 {% from "_account_nav.html" import account_nav %}
 {% block title %}Delete your account{% endblock %}
-{% block nav %}{{ account_nav("") }}{% endblock %}
+{% block nav %}{{ account_nav("account") }}{% endblock %}
 {% block content %}
   <h1>Delete your account</h1>
   {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
-  <p>Deleting your account removes your episodes and their audio, your ratings, your rules, your topics, your profile, your feed link and your sign-ins. It cannot be undone.</p>
+  <p>Deleting your account removes:</p>
+  <ul>
+    <li>your episodes and their audio</li>
+    <li>your ratings</li>
+    <li>your mix</li>
+    <li>your topics</li>
+    <li>your profile</li>
+    <li>your private podcast link</li>
+    <li>your sign-ins</li>
+  </ul>
+  <p>It cannot be undone.</p>
   <p>Backups that hold this data expire on their own schedule. See the <a href="/privacy">privacy page</a>.</p>
   <form method="post" action="/account/delete">
     <div class="field">

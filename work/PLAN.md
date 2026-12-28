@@ -189,12 +189,12 @@ rebase, merge or reset.
 **Thirteenth run (Peter, 2026-12-24).** Phase I only: EAR-B38 to EAR-B43, in table order, then stop.
 Source: `docs/design/redesign/loop-plan.md`; the board wins if they differ. Peter merged origin/main
 into `loop/public` before the run (c137afe). The draft-PR number stays #3.
-- **Approved by Peter; do not reopen** (runs 13 to 15):
+- **Approved by Peter; do not reopen** (runs 13 to 16):
   - Self-host Schibsted Grotesk (SIL Open Font License) as woff2 in `web/static`, and bundle it in the iOS app, with its licence file. If downloading it is refused, log it under Needs Peter and carry on with the system font behind the same token, so the font can drop in later.
   - Replace decision 0009 with a new decision for the redesign. Still no CSS framework, no JavaScript build step and no third-party requests at run time.
   - Change tests that pin old page wording, layout or colours to pin the new ones. Tests of isolation, credentials, claims, contrast, page weight and structure keep their strength.
   - Rename pages and redirect the old addresses, as the stories say.
-- **Rules for every page and screen** (runs 13 to 15):
+- **Rules for every page and screen** (runs 13 to 16):
   - The `.dc.html` files and `screens/*.png` are references. Match their layout, colour, type and wording. Do not copy their code.
   - They show light mode at one size. Derive dark mode from the same tokens. Web pages must work at 375 and 1280 pixels wide.
   - Keyboard use, visible focus, reduced motion, 44-pixel targets and no sideways scroll.
@@ -207,20 +207,34 @@ into `loop/public` before the run (c137afe). The draft-PR number stays #3.
 - **The summary** says where to cut the merge. EAR-B38 to EAR-B40 change the morning run, so suggest
   merging them as a piece of their own, after 07:00 ET, and list what the next morning's log should show.
 
-**Fourteenth run (planned 2026-12-24; waits for Peter).** Phase J only: EAR-B44 to EAR-B48, then stop.
-Do not start it until Peter has seen run 13's home page and said to go; Peter's go turns the
-phase's statuses to `todo`.
+**Fourteenth run (planned 2026-12-24; ready to start, Peter 2026-12-25).** Phase J only: EAR-B54, then
+EAR-B44 to EAR-B48, then stop. Peter has seen run 13's home page and said to go.
+- **The second merge piece ends at 380f49c** (run 13's summary). Every commit after it, starting with
+  the one that records these answers, stays out of that piece and belongs to the next one.
 - The approvals and rules in the thirteenth run's paragraph apply unchanged.
 - EAR-B48 is a document only: no code, no paid calls, and `docs/DESIGN.md` is not edited.
 - The summary says where to cut the merge.
 
-**Fifteenth run (planned 2026-12-24; waits for Peter).** Phase K only: EAR-B49 to EAR-B53, then stop.
-It can follow run 14 without waiting for a merge, because it all lives on `loop/public`, but it still
+**Fifteenth run (planned 2026-12-28; begins when Peter starts it).** Phase K only: EAR-B55, EAR-B56,
+EAR-B57, in table order, then stop.
+- The approvals and rules in the thirteenth run's paragraph apply unchanged.
+- EAR-B55 starts with its spec and decision record, committed before any code. Topic changes, both
+  added and removed, reach the listener's next episode. What they typed, their podcasts and what ratings have
+  taught are kept. A listener who changes nothing hears no difference, and the primary's episode is
+  unchanged. Any model call is budgeted and never fires once per tap; if it fails, the old mix is used.
+- No credibility rule, threshold or trust score changes. `DELIVERY_BY_TIME_ZONE` stays off.
+- Shared stories (decision 0034) stay proposed and are not built.
+- The summary says where to cut the merge.
+
+**Sixteenth run (planned 2026-12-24 as run 15, moved 2026-12-28; waits for Peter).** Phase L only: EAR-B49 to EAR-B53, then stop.
+It can follow run 15 without waiting for a merge, because it all lives on `loop/public`, but it still
 needs Peter's go, which turns the phase's statuses to `todo`.
 - The approvals and rules in the thirteenth run's paragraph apply unchanged. Screenshots come from
   `xcrun simctl io booted screenshot`.
 - Read `docs/specs/ios-app.md`, `docs/specs/listen-events.md` and decisions 0017, 0018 and 0020. Keep
   the API client, auth, download store, listen queue and tracker. iOS 17, no packages.
+- Topic lists come from the API: MLB, Health and DC traffic in the pictures are only examples. The same goes
+  for delivery times in the pictures; follow EAR-B56.
 - Every story checks VoiceOver labels, the largest accessibility text size, dark mode, and a small and
   a large iPhone.
 - The summary says where to cut the merge.
@@ -351,23 +365,37 @@ Start Phase C only when every Phase B task is `done` or `blocked`.
 | EAR-B38 | One listener's crash never costs another their episode |  | done |
 | EAR-B39 | Share the spend cap fairly | EAR-B38 | done |
 | EAR-B40 | Prune the voice cache, and clear it on account deletion |  | done |
-| EAR-B41 | New look: tokens, type and shared parts |  | in progress |
-| EAR-B42 | Give each story a section |  | todo |
-| EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | todo |
+| EAR-B41 | New look: tokens, type and shared parts |  | done |
+| EAR-B42 | Give each story a section |  | done |
+| EAR-B43 | Rebuild the home page | EAR-B41, EAR-B42 | done |
 
 ## Phase J: fourteenth run, the rest of the web and the plan for shared stories
 
-not started: waits for Peter.
+Ready to start (Peter, 2026-12-25).
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B44 | Sign-up in two steps |  | not started: waits for Peter |
-| EAR-B45 | Rebuild Today | EAR-B44 | not started: waits for Peter |
-| EAR-B46 | Build Your mix | EAR-B45 | not started: waits for Peter |
-| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | not started: waits for Peter |
-| EAR-B48 | Plan shared stories (document only) |  | not started: waits for Peter |
+| EAR-B54 | Never show a private headline for a segment with no item |  | done |
+| EAR-B44 | Sign-up in two steps |  | done |
+| EAR-B45a | Let signed-in forms work in a real browser (split from B45; also broken on `main`) |  | done |
+| EAR-B45 | Rebuild Today | EAR-B44 | done |
+| EAR-B46 | Build Your mix | EAR-B45 | done |
+| EAR-B47 | Move the remaining pages to the new look | EAR-B46 | done |
+| EAR-B48 | Plan shared stories (document only) |  | done |
 
-## Phase K: fifteenth run, the iPhone app
+## Phase K: fifteenth run, topic changes, honest times and the podcast import
+
+Planned 2026-12-28. Nothing here is built until Peter starts the run.
+
+| ID | Task | Depends on | Status |
+|---|---|---|---|
+| EAR-B55 | Make topic changes count |  | done |
+| EAR-B56 | Say honestly when the episode arrives |  | done |
+| EAR-B57 | Close two gaps in the podcast import | EAR-B55 | done |
+
+## Phase L: sixteenth run, the iPhone app
+
+Was Phase K, run 15, until 2026-12-28; `docs/design/redesign/loop-plan.md` still uses the old names.
 
 not started: waits for Peter.
 

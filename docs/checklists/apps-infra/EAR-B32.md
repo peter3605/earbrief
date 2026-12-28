@@ -28,7 +28,8 @@ ET.**
      `box/docker-compose.box.yml` (a one-line commit to `main`), then deploy; or
    - `aws ssm put-parameter --profile apps-admin --name /earbrief/DELIVERY_BY_TIME_ZONE --type String --value 1`, then redeploy.
 
-   It must reach `worker`, `check`, `jobs`, `tick` and `check-tick`.
+   It must reach `worker`, `check`, `jobs`, `tick`, `check-tick` and `web` (both ways do). `web` only uses it to say
+   "usually ready by 6am in your time zone" instead of "5am New York time" (EAR-B56).
 4. Right after step 3 is deployed, apply part B: remove the ET timers and point the silent-run
    alarm at the tick.
 

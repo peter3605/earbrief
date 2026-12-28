@@ -1,48 +1,229 @@
-{#- The player's script, with _player.html. Keeps playback going while a thumb is saved. -#}
+{#- The player's script, with _player.html. All state comes from the audio element's events.
+    Ratings go through fetch so playback is never stopped. -#}
   <script>
     (function () {
       var audio = document.getElementById("player");
+      var panel = document.querySelector(".player");
       var status = document.getElementById("status");
-      var items = Array.prototype.slice.call(document.querySelectorAll(".chapters li"));
+      var play = document.getElementById("play");
+      var next = document.getElementById("next");
+      var speed = document.getElementById("speed");
+      var scrub = document.getElementById("scrub");
+      var rate = document.getElementById("rate");
+      var elapsed = document.getElementById("elapsed");
+      var total = document.getElementById("total");
+      var rows = Array.prototype.slice.call(document.querySelectorAll(".chapters > li"));
+      var parts = scrub ? Array.prototype.slice.call(scrub.querySelectorAll("button")) : [];
+      var starts = rows.map(function (row) { return parseFloat(row.dataset.start); });
+      var rates = [1, 1.25, 1.5, 2];
+      var shown = -1;       // the row the panel names
+      var wanted = null;    // where a seek is going, until it arrives
+      var started = false;  // something has played or been sought
+      var opened = null;    // the details this script opened
 
-      // Chapter buttons seek the player.
-      document.querySelectorAll(".seek").forEach(function (button) {
-        button.addEventListener("click", function () {
-          audio.currentTime = parseFloat(button.dataset.start);
-          audio.play();
+      function time() { return wanted !== null ? wanted : audio.currentTime; }
+
+      function clock(seconds) {
+        var whole = Math.floor(seconds);
+        return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+      }
+
+      // The last story that has started; before the first one, the first.
+      function current() {
+        var found = 0;
+        starts.forEach(function (start, i) { if (start <= time() + 0.05) found = i; });
+        return found;
+      }
+
+      function mine(row, value) { return row.querySelector('button[data-rating="' + value + '"]'); }
+
+      function showPair() {
+        if (!rate || !rows[shown]) return;
+        var row = rows[shown];
+        rate.querySelectorAll("button").forEach(function (button) {
+          var saved = mine(row, button.dataset.panel);
+          button.disabled = !row.dataset.segment;
+          button.setAttribute("aria-pressed", saved ? saved.getAttribute("aria-pressed") : "false");
         });
+      }
+
+      function showStory(i) {
+        shown = i;
+        var row = rows[i];
+        var tag = document.getElementById("now-tag");
+        tag.className = "tag section" + (row.dataset.section ? " section--" + row.dataset.section : "");
+        tag.textContent = row.dataset.label || "";
+        tag.hidden = !row.dataset.section;
+        document.getElementById("now-title").textContent = row.dataset.title;
+        rows.forEach(function (other, k) {
+          var head = other.querySelector(".queue__row");
+          if (k === i) head.setAttribute("aria-current", "true");
+          else head.removeAttribute("aria-current");
+        });
+        parts.forEach(function (part, k) {
+          if (k === i) part.setAttribute("aria-current", "true");
+          else part.removeAttribute("aria-current");
+        });
+        showPair();
+      }
+
+      function mark() {
+        var playing = !audio.paused && !audio.ended && !audio.error;
+        play.classList.toggle("is-playing", playing);
+        play.setAttribute("aria-label", playing ? "Pause" : "Play");
+        elapsed.textContent = clock(time());
+        if (!total.textContent && audio.duration) total.textContent = clock(audio.duration);
+        if (!rows.length) return;
+        var i = current();
+        if (i !== shown) showStory(i);
+        next.disabled = !starts.some(function (start) { return start > time() + 0.05; });
+      }
+
+      // The browser's own controls, when this page's cannot play.
+      function nativeControls() {
+        audio.controls = true;
+        play.hidden = true;
+      }
+
+      function start() {
+        var playing = audio.play();
+        if (playing && playing.catch) {
+          playing.catch(function (error) {
+            if (error.name !== "AbortError") nativeControls();
+          });
+        }
+      }
+
+      // Before the metadata is in, the seek is kept and applied again when it arrives.
+      function seek(seconds) {
+        wanted = seconds;
+        started = true;
+        audio.currentTime = seconds;
+        mark();
+      }
+
+      audio.addEventListener("loadedmetadata", function () {
+        if (wanted !== null) audio.currentTime = wanted;
+        mark();
+      });
+      audio.addEventListener("seeked", function () { wanted = null; mark(); });
+      audio.addEventListener("play", function () { started = true; mark(); });
+      ["timeupdate", "pause", "ended"].forEach(function (name) { audio.addEventListener(name, mark); });
+      audio.addEventListener("error", function () { nativeControls(); mark(); });
+
+      play.addEventListener("click", function () {
+        if (audio.paused || audio.ended) start();
+        else audio.pause();
+      });
+      speed.addEventListener("click", function () {
+        var value = rates[(rates.indexOf(audio.playbackRate) + 1) % rates.length];
+        audio.defaultPlaybackRate = value;
+        audio.playbackRate = value;
+      });
+      audio.addEventListener("ratechange", function () {
+        speed.querySelector("span").textContent = audio.playbackRate + "×";
+      });
+      if (next) {
+        next.addEventListener("click", function () {
+          var later = starts.filter(function (begin) { return begin > time() + 0.05; });
+          if (later.length) { seek(later[0]); start(); }
+        });
+      }
+      parts.forEach(function (part, i) {
+        part.style.flexGrow = rows[i].dataset.seconds;
+        part.addEventListener("click", function () { seek(starts[i]); start(); });
       });
 
-      // Mark the chapter that is playing.
-      audio.addEventListener("timeupdate", function () {
-        var t = audio.currentTime;
-        items.forEach(function (li) {
-          var on = t >= parseFloat(li.dataset.start) && t < parseFloat(li.dataset.end);
-          li.classList.toggle("current", on);
-        });
-      });
-
-      // Save a thumb without leaving the page, so playback goes on.
-      document.querySelectorAll(".thumbs form").forEach(function (form) {
-        form.addEventListener("submit", function (event) {
+      // A row plays its story and opens it; the current one, once started, only opens and shuts.
+      rows.forEach(function (row, i) {
+        var details = row.querySelector("details");
+        var head = row.querySelector(".queue__row");
+        if (!details) {
+          var button = document.createElement("button");
+          button.type = "button";
+          button.className = head.className;
+          while (head.firstChild) button.appendChild(head.firstChild);
+          head.replaceWith(button);
+          head = button;
+        }
+        head.addEventListener("click", function (event) {
           event.preventDefault();
-          fetch(form.action, {
-            method: "POST",
-            body: new FormData(form),
-            headers: { "Accept": "application/json" },
-            credentials: "same-origin"
-          }).then(function (response) {
-            if (!response.ok) throw new Error(response.status);
-            return response.json();
-          }).then(function (saved) {
-            form.closest(".thumbs").querySelectorAll("button").forEach(function (button) {
+          if (i === shown && started) {
+            if (details) details.open = !details.open;
+            return;
+          }
+          if (opened && opened !== details) opened.open = false;
+          if (details) details.open = true;
+          opened = details;
+          seek(starts[i]);
+          start();
+        });
+      });
+
+      // The panel holds room for the longest headline, so the controls never move.
+      var now = document.querySelector(".player__now");
+      rows.forEach(function (row) {
+        var sizer = document.createElement("div");
+        sizer.className = "player__story is-sizer";
+        sizer.setAttribute("aria-hidden", "true");
+        var tagline = document.createElement("p");
+        tagline.className = "player__tagline";
+        var title = document.createElement("p");
+        title.className = "player__title";
+        title.textContent = row.dataset.title;
+        sizer.appendChild(tagline);
+        sizer.appendChild(title);
+        now.appendChild(sizer);
+      });
+
+      // Save a rating for the story it was pressed on, wherever playback has got to since.
+      function save(row, value) {
+        var body = new FormData();
+        body.append("segment_id", row.dataset.segment);
+        body.append("rating", value);
+        fetch(panel.dataset.rateUrl, {
+          method: "POST",
+          body: body,
+          headers: { "Accept": "application/json" },
+          credentials: "same-origin"
+        }).then(function (response) {
+          if (!response.ok) throw new Error(response.status);
+          return response.json();
+        }).then(function (saved) {
+          rows.forEach(function (other) {
+            if (other.dataset.segment !== String(saved.segment_id)) return;
+            other.querySelectorAll("button[data-rating]").forEach(function (button) {
               button.setAttribute("aria-pressed", String(Number(button.dataset.rating) === saved.rating));
             });
-            status.textContent = "Thanks.";
-          }).catch(function () {
-            status.textContent = "Could not save that. Try again.";
+          });
+          showPair();
+          status.textContent = "Saved for " + row.dataset.title + ".";
+        }).catch(function () {
+          status.textContent = "Could not save that. Try again.";
+        });
+      }
+      if (rate) {
+        rate.querySelectorAll("button").forEach(function (button) {
+          button.addEventListener("click", function () {
+            if (rows[shown].dataset.segment) save(rows[shown], button.dataset.panel);
           });
         });
+      }
+
+      // This script's controls take over from the ones for a page without it.
+      rows.forEach(function (row) {
+        var pair = row.querySelector(".thumbs");
+        if (pair) pair.hidden = true;
       });
+      [scrub, next, speed, rate, document.getElementById("seek"), document.getElementById("times")].forEach(function (element) {
+        if (element) element.hidden = false;
+      });
+      if (audio.error) {
+        nativeControls();
+      } else {
+        audio.controls = false;
+        play.hidden = false;
+      }
+      mark();
     })();
   </script>

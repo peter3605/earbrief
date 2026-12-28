@@ -134,6 +134,13 @@ def populate(env: Env, new_source, listener: int, owner: int, day: dt.date = DAY
     )
     conn.execute(
         text("""
+            INSERT INTO topic_changes (listener_id, topic_key, change, changed_at, rated_at_change)
+            VALUES (:l, 'world', 'added', now(), 0)
+        """),
+        {"l": listener},
+    )
+    conn.execute(
+        text("""
             INSERT INTO signin_links (token_hash, user_id, purpose, expires_at)
             VALUES (decode(md5(CAST(:u AS text)), 'hex'), :u, 'signin', now() + interval '1 hour')
         """),
@@ -207,7 +214,7 @@ def test_every_row_keyed_by_the_listener_or_user_is_deleted(two, conn: Connectio
     assert set(tables) == {
         "app_listen_events", "bandit_arms", "candidate_outcomes", "daily_spend", "episodes",
         "feed_tokens", "jobs", "listener_topics", "pipeline_runs", "preferences", "profile",
-        "raw_items", "sessions", "signin_links",
+        "raw_items", "sessions", "signin_links", "topic_changes",
     }  # fmt: skip
     keys = {"listener_id": env.me, "user_id": env.me_user}
     other = {"listener_id": env.them, "user_id": env.them_user}
@@ -412,7 +419,7 @@ def test_the_delete_page_says_what_goes_and_has_the_form(env: Env) -> None:
 
 
 def test_the_account_page_links_to_it_for_a_listener(env: Env) -> None:
-    assert 'href="/account/delete"' in env.client.get("/account").text
+    assert 'href="/account/delete"' in env.client.get("/account/settings").text
 
 
 def test_a_missing_or_wrong_confirmation_is_400_and_deletes_nothing(env: Env) -> None:
@@ -476,6 +483,8 @@ def test_the_page_is_404_without_a_session_and_303_for_an_unstarted_listener(env
 def test_the_admin_gets_404_and_no_link(env: Env) -> None:
     env.conn.execute(text("UPDATE users SET is_admin = true WHERE id = :u"), {"u": env.me_user})
     assert 'href="/account/delete"' not in env.client.get("/account").text
+    settings = env.client.get("/account/settings")
+    assert settings.status_code == 200 and 'href="/account/delete"' not in settings.text
     assert env.client.get("/account/delete").status_code == 404
     assert post_delete(env).status_code == 404
     assert rows_for(env.conn, "listeners", "id", env.me) == 1
@@ -487,6 +496,8 @@ def test_the_primary_listeners_user_gets_404_too(env: Env) -> None:
     env.conn.execute(text("UPDATE listeners SET started_at = now() WHERE id = 1"))
     env.client.cookies.set(SESSION_COOKIE, accounts.create_session(env.conn, owner, now=T0))
     assert 'href="/account/delete"' not in env.client.get("/account").text
+    settings = env.client.get("/account/settings")
+    assert settings.status_code == 200 and 'href="/account/delete"' not in settings.text
     assert env.client.get("/account/delete").status_code == 404
     assert post_delete(env).status_code == 404
 

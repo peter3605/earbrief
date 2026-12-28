@@ -72,7 +72,7 @@
       {% if stories %}
         <ol>
           {% for story in stories %}
-            <li>{{ story.title }} — <a href="{{ story.url }}" rel="noreferrer noopener">source</a></li>
+            <li>{{ story.title }}{% if story.url is not none %} — <a href="{{ story.url }}" rel="noreferrer noopener">source</a>{% endif %}</li>
           {% endfor %}
         </ol>
       {% else %}

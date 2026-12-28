@@ -61,7 +61,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, TextClause, text
 
 from earbrief import preferences
 from earbrief.bandit import Arm, graduates
@@ -203,6 +203,9 @@ class Seed:
     vector: list[float]
     #: Each candidate topic's best cosine to an interest statement.
     similarity: dict[str, float]
+    #: Each interest's own embedding, in ``interests`` order. Not stored: an import that finds
+    #: another one got in first estimates its vector from these (EAR-B57).
+    statement_vectors: list[list[float]] = field(default_factory=list)
 
 
 def _label(topic: str) -> str:
@@ -237,7 +240,7 @@ async def build_seed(
         topic: max(cosine(vector, s) for s in statement_vectors)
         for topic, vector in zip(labels, result.vectors[len(interests) :], strict=True)
     }
-    return Seed(list(interests), seed_vector(statement_vectors), similarity)
+    return Seed(list(interests), seed_vector(statement_vectors), similarity, statement_vectors)
 
 
 # ── Database ───────────────────────────────────────────────────────────────
@@ -305,7 +308,9 @@ _SAVE_SEED = text("""
       embedding = EXCLUDED.embedding,
       seed_embedding = EXCLUDED.seed_embedding,
       interests = EXCLUDED.interests,
-      seeded_at = EXCLUDED.seeded_at,
+      seeded_at = CASE WHEN CAST(:keep_seeded_at AS boolean)
+                       THEN COALESCE(profile.seeded_at, EXCLUDED.seeded_at)
+                       ELSE EXCLUDED.seeded_at END,
       updated_at = EXCLUDED.updated_at
 """)
 
@@ -333,8 +338,19 @@ def arm_topics(conn: Connection, *, listener_id: int = PRIMARY) -> list[str]:
     )
 
 
-def save_seed(conn: Connection, seed: Seed, *, listener_id: int = PRIMARY) -> list[float] | None:
-    """Store the seed and the blended profile. Returns the blend."""
+def save_seed(
+    conn: Connection,
+    seed: Seed,
+    *,
+    listener_id: int = PRIMARY,
+    keep_seeded_at: bool = False,
+) -> list[float] | None:
+    """Store the seed and the blended profile. Returns the blend.
+
+    `seeded_at` is when the listener set up: exploration counts its days from it.
+    Adding to the interests is not setting up again, so with `keep_seeded_at`
+    an existing date stays and only a missing one is set.
+    """
     current = load(conn, listener_id=listener_id)
     learned = current.learned_embedding if current else None
     blended = blend(seed.vector, learned, rated_segments(conn, listener_id=listener_id))
@@ -345,6 +361,7 @@ def save_seed(conn: Connection, seed: Seed, *, listener_id: int = PRIMARY) -> li
             "embedding": _vector_literal(blended),
             "seed": _vector_literal(seed.vector),
             "interests": seed.interests,
+            "keep_seeded_at": keep_seeded_at,
         },
     )
     return blended
@@ -513,19 +530,28 @@ def arm_counts(ratings: Iterable[Rating]) -> dict[str, tuple[int, int]]:
     return counts
 
 
-_RATINGS = text(
-    SIGNALS_CTE
-    + """
+def _ratings_query() -> TextClause:
+    """Every signalled story segment of ``:listener``, with its item's topics if they may see it.
+
+    A hidden item (EI-4, EAR-B54) keeps the signal and the story's vector and gives no topic.
+    """
+    from earbrief.script import VISIBLE_RAW_ITEM  # script imports this module
+
+    return text(
+        SIGNALS_CTE
+        + f"""
     SELECT sg.value AS rating, sg.at AS updated_at, sg.source, st.embedding::real[] AS embedding,
-           i.topics, s.was_exploration
+           CASE WHEN {VISIBLE_RAW_ITEM} THEN i.topics END AS topics, g.was_exploration
     FROM signals sg
-    JOIN segments s ON s.id = sg.segment_id AND s.kind = 'story'
-    JOIN episodes e ON e.id = s.episode_id AND e.listener_id = :listener
-    JOIN stories st ON st.id = s.story_id
-    JOIN items i ON i.id = COALESCE(s.item_id, st.canonical_item_id)
+    JOIN segments g ON g.id = sg.segment_id AND g.kind = 'story'
+    JOIN episodes e ON e.id = g.episode_id AND e.listener_id = :listener
+    JOIN stories st ON st.id = g.story_id
+    JOIN items i ON i.id = COALESCE(g.item_id, st.canonical_item_id)
+    JOIN raw_items r ON r.id = i.raw_item_id
+    JOIN sources s ON s.id = r.source_id
     ORDER BY sg.segment_id
 """
-)
+    )
 
 
 def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
@@ -540,7 +566,7 @@ def ratings(conn: Connection, *, listener_id: int = PRIMARY) -> list[Rating]:
             from_app=row["source"] == "app",
         )
         for row in conn.execute(
-            _RATINGS, {"listener": listener_id, "rated_before": None}
+            _ratings_query(), {"listener": listener_id, "rated_before": None}
         ).mappings()
     ]
 

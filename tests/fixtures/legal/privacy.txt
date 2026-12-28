@@ -1,0 +1,43 @@
+Privacy
+Last updated: 22 December 2026
+earbrief is a private daily news podcast. This is what it keeps about you and who it goes to.
+What we keep
+If you join the waitlist: your email address and the topics you tick.
+When you sign up: your email address, to sign you in and to send you sign-in links, and
+your time zone. If you use Sign in with Apple, the account ID Apple gives us.
+The topics and interests you choose, and the preferences you type, stored as you typed them.
+If you upload your podcast subscriptions, we use the shows' titles and descriptions to work
+out your interests.
+Your thumbs up or down on stories, and which stories each episode had. We use these to
+choose your later stories.
+Listening: which part of the audio was fetched, and keyed hashes of your IP address and
+user agent. We never store the raw values. The iPhone app also tells us when you start,
+finish, skip or stop a story, and where in it you were.
+Your private feed link: we store only a hash of its token.
+To stop abuse of our forms: keyed hashes of the email address and IP address used.
+Cookies
+One cookie, which keeps you signed in. It lasts 30 days and is renewed while you use the site.
+There are no tracking cookies.
+Who it goes to
+OpenAI receives your typed preferences, interests and style notes, and the shows in any
+subscriptions you upload (to understand them and write your episode), and the episode script
+(to check and voice it). We do not send it your email address or your ratings.
+AWS hosts the app, the database and the audio (us-east-1), and sends our email.
+No ads, no analytics services, and we do not sell or share your data with anyone else.
+How long we keep it
+Your data is kept while your account exists. We keep the audio of your latest 50 episodes.
+The recorded clips we make them from are deleted within 8 days of their last use, unless an
+unfinished episode still needs them.
+Database backups are deleted within 100 days.
+Deleting your data
+You can delete your account from your account page. That removes
+your episodes and their audio, ratings, preferences, topics and sign-ins, and your email address.
+A recorded clip that also appears in someone else's episode stays, and any other leftover clips
+are deleted within 8 days of their last use.
+What is left does not identify you: a record that an account existed, and daily totals of the
+processing used. Copies in backups go when the backups do.
+To leave the waitlist, or if you cannot sign in, write to the contact address. A contact address will be added here before launch.
+AI
+Episodes are written and read by AI. Every new episode says so at the start.
+Questions
+A contact address will be added here before launch.

@@ -1,25 +1,27 @@
-"""Onboarding: pick topics, say what you want in your own words, subscribe (design 18.5, EAR-58).
+"""Onboarding: pick topics and say anything more, then subscribe (design 18.5, EAR-58, EAR-B44).
 
 The service functions behind ``/onboarding/*`` (docs/specs/onboarding.md, decision 0010). Routes
 stay thin and the iOS API reuses these. Every function takes the listener id from the caller,
 which is always the session user's own (EI-4).
 
 The chosen topics are stored in ``listener_topics`` and their names and descriptions open the
-text that seeds the profile through the same path ``/setup`` uses. The ranking does not read the
-table yet. Beta and ``local`` topics are never offered.
+text that seeds the profile through the same path ``/setup`` uses. Changes made after sign-up
+reach the ranking through :mod:`earbrief.topic_mix`. Beta and ``local`` topics are never offered.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Sequence
+import math
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from urllib.parse import quote
 
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, jobs, listeners, opml, preferences
+from earbrief import feed_tokens, jobs, listeners, opml, preferences, topic_mix, topics
 from earbrief import profile as profiles
 from earbrief.account import _run
 from earbrief.llm import LLMClient, TokenBudget
@@ -28,14 +30,19 @@ log = logging.getLogger(__name__)
 
 #: Tokens one setup answer may spend: one parse and one embeddings call.
 SETUP_TOKEN_CAP = 40_000
+#: The most interest statements an import may leave a profile with.
+MAX_INTERESTS = 300
+
+#: Opens a connection in a transaction that commits on exit: ``engine.begin``.
+Transactions = Callable[[], AbstractContextManager[Connection]]
 
 #: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
 REGION_NAMES = {"dc": "Washington, DC"}
 
 
 class OnboardingError(ValueError):
-    """``args[0]`` is a short code: ``no-topics``, and from ``submit_about`` ``time-zone`` or
-    ``opml`` too."""
+    """``args[0]`` is a short code: ``no-topics``; from ``submit_about`` ``time-zone`` or
+    ``opml`` too; from ``import_shows`` ``opml``, ``no-shows``, ``unavailable`` or ``gone``."""
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,24 @@ class OfferedTopic:
     name: str
     description: str
     region: str | None
+
+
+@dataclass(frozen=True)
+class TopicCard:
+    """A topic as step 1 shows it: the catalog file's short text and section colour."""
+
+    about: str | None
+    section: str | None
+
+
+def topic_cards() -> dict[str, TopicCard]:
+    """Card text and colour by topic key, from ``config/topics.yaml`` (EAR-B44).
+
+    Empty when the file cannot be read or is invalid, so the page shows descriptions on neutral
+    cards and never fails for it (EI-11).
+    """
+    catalog = topics.load_best_effort() or []
+    return {t.key: TopicCard(t.about, t.section) for t in catalog}
 
 
 def region_name(region: str) -> str:
@@ -116,6 +141,23 @@ def saved_keys(conn: Connection, listener_id: int) -> list[str]:
     )
 
 
+def lock_listener(conn: Connection, listener_id: int) -> bool:
+    """Lock the listener's row until commit and say whether onboarding already started it.
+
+    A double submit waits here for the first request, then finds the listener started. Two saves
+    and account deletion wait here too. ``NO KEY UPDATE`` and not ``UPDATE``: the worker's
+    uncommitted ``episodes`` row holds a foreign-key lock on this row for as long as a script
+    takes, and a save must not wait for that (EAR-B55).
+    """
+    return (
+        conn.execute(
+            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR NO KEY UPDATE"),
+            {"l": listener_id},
+        ).scalar()
+        is True
+    )
+
+
 def chosen_topics(conn: Connection, listener_id: int) -> list[OfferedTopic]:
     """The listener's saved topics with their names and descriptions, in catalog order."""
     rows = conn.execute(
@@ -134,12 +176,18 @@ def save_topics(
 ) -> list[str]:
     """Replace the listener's chosen topics with the offered ones among ``keys``.
 
-    Raises ``OnboardingError("no-topics")`` when none is offered; nothing changes then.
+    Raises ``OnboardingError("no-topics")`` when none is offered; nothing changes then. For a
+    started listener other than the primary, what the save turns on or off is recorded for the
+    next episode (:mod:`earbrief.topic_mix`); no model is called.
     """
+    # Locked before reading the old list, so two saves cannot both diff against it.
+    started = lock_listener(conn, listener_id)
+    offered = [t.key for t in onboarding_topics(conn)]
     wanted = set(keys)
-    valid = [t.key for t in onboarding_topics(conn) if t.key in wanted]
+    valid = [k for k in offered if k in wanted]
     if not valid:
         raise OnboardingError("no-topics")
+    before = set(saved_keys(conn, listener_id)).intersection(offered)
     conn.execute(text("DELETE FROM listener_topics WHERE listener_id = :l"), {"l": listener_id})
     for key in valid:
         conn.execute(
@@ -149,6 +197,8 @@ def save_topics(
             """),
             {"l": listener_id, "k": key, "now": now},
         )
+    if started and listener_id != listeners.PRIMARY:
+        topic_mix.record(conn, listener_id, before, valid, now=now)
     return valid
 
 
@@ -198,11 +248,7 @@ def complete(
     then finds the listener started, stores no second setup row and does not seed again. It still
     returns a working token (EAR-59).
     """
-    already = conn.execute(
-        text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
-        {"l": listener_id},
-    ).scalar()
-    if already:
+    if lock_listener(conn, listener_id):
         return finish(conn, listener_id, now=now)
     if result is None:
         preferences.store(conn, text_raw, [], episode_id=None, setup=True, listener_id=listener_id)
@@ -258,8 +304,8 @@ def submit_about(
     first_episode_jobs: bool,
     now: dt.datetime,
 ) -> str:
-    """Step 2: what the listener wants, an optional OPML export and a zone. Returns the raw feed
-    token, shown once.
+    """What the listener wants, an optional OPML export (the API only) and a zone. Returns the raw
+    feed token, shown once.
 
     Raises ``OnboardingError`` (``time-zone``, ``opml``, ``no-topics``) before anything is
     written. The started check and the rate limit belong to the caller, before this runs
@@ -293,6 +339,117 @@ def submit_about(
     if first_episode_jobs:
         jobs.enqueue_first_episode(conn, listener_id, now=now)
     return token
+
+
+def _missing(stored: Sequence[str], statements: Sequence[str]) -> list[str]:
+    """The statements not already in ``stored`` (casefold), each once, as far as the cap allows."""
+    seen = {statement.casefold() for statement in stored}
+    new: list[str] = []
+    for statement in statements:
+        if statement.casefold() not in seen:
+            seen.add(statement.casefold())
+            new.append(statement)
+    return new[: max(MAX_INTERESTS - len(stored), 0)]
+
+
+def _interests(current: profiles.Profile | None) -> list[str]:
+    return list(current.interests) if current else []
+
+
+def _merged_seed(
+    current: profiles.Profile | None, shows: Sequence[str], seed: profiles.Seed
+) -> tuple[profiles.Seed | None, int]:
+    """The seed to save when another file was imported during this one's model call.
+
+    ``seed`` covers what was stored before the call plus this file's additions; ``shows`` are all
+    the file's statements, and the stored list is now ``current``'s. Returns the seed (None when
+    nothing is left to add) and how many statements it adds. The vector is an estimate, not a
+    second model call (decision 0037):
+    ``normalize(n * r * s + sum(v))``, where ``r``, the length of the plain mean of this call's
+    vectors, stands in for the length ``s`` had before it was stored at length 1.
+    """
+    vectors = {
+        statement.casefold(): vector
+        for statement, vector in zip(seed.interests, seed.statement_vectors, strict=True)
+    }
+    stored = _interests(current)
+    # A show the cap kept out of the call has no vector and stays out.
+    adding = _missing(stored, [s for s in shows if s.casefold() in vectors])
+    if not adding:
+        return None, 0
+    final = [*stored, *adding]
+    if current is None or current.seed_embedding is None:
+        vector = profiles.seed_vector(
+            [vectors[s.casefold()] for s in final if s.casefold() in vectors]
+        )
+    else:
+        columns = list(zip(*seed.statement_vectors, strict=True))
+        r = math.hypot(*(sum(column) / len(column) for column in columns))
+        added = zip(*(vectors[s.casefold()] for s in adding), strict=True)
+        vector = profiles.normalize(
+            [
+                len(stored) * r * old + sum(column)
+                for old, column in zip(current.seed_embedding, added, strict=True)
+            ]
+        )
+    return profiles.Seed(final, vector, {}), len(adding)
+
+
+def import_shows(
+    transactions: Transactions,
+    listener_id: int,
+    data: bytes,
+    *,
+    llm: LLMClient | None,
+    embed_model: str,
+) -> int:
+    """Add the shows of an OPML export to a started listener's interests; return how many.
+
+    One embeddings call and nothing else: rules, bandit arms, ratings, the learned vector and
+    topics are not touched (docs/specs/your-mix.md). Read, embed and merge are separate
+    transactions, so no lock is held during the model call and a file imported meanwhile is kept
+    (EAR-B57, decision 0037). Raises ``OnboardingError`` (``opml``, ``no-shows``,
+    ``unavailable``, ``gone``) with nothing stored. Titles are never logged (EI-8).
+    """
+    try:
+        shows = opml.parse(data[: opml.MAX_OPML_BYTES + 1])
+    except opml.OPMLError:
+        log.info("import: OPML upload refused")
+        raise OnboardingError("opml") from None
+    if not shows:
+        raise OnboardingError("no-shows")
+    with transactions() as conn:
+        stored = _interests(profiles.load(conn, listener_id=listener_id))
+    new = _missing(stored, opml.statements(shows))
+    if not new:
+        return 0
+    if llm is None:
+        raise OnboardingError("unavailable")
+    try:
+        seed = _run(
+            profiles.build_seed,
+            llm,
+            [*stored, *new],
+            (),
+            model=embed_model,
+            budget=TokenBudget(limit=SETUP_TOKEN_CAP),
+        )
+    except Exception as exc:
+        # The type only: a provider's message can repeat what it was sent (EI-8).
+        log.warning("import: embedding failed (%s)", type(exc).__name__)
+        raise OnboardingError("unavailable") from None
+    added = len(new)
+    with transactions() as conn:
+        if not lock_listener(conn, listener_id):
+            raise OnboardingError("gone")
+        current = profiles.load(conn, listener_id=listener_id)
+        merged: profiles.Seed | None = seed
+        if _interests(current) != stored:
+            merged, added = _merged_seed(current, opml.statements(shows), seed)
+        if merged is not None:
+            profiles.save_seed(conn, merged, listener_id=listener_id, keep_seeded_at=True)
+    log.info("import: added %d of %d shows", added, len(shows))
+    return added
 
 
 def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:

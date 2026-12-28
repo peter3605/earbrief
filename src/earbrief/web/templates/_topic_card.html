@@ -1,0 +1,8 @@
+{#- One topic as a tickable card, on sign-up step 1 and the waitlist. -#}
+{% macro topic_card(key, name, section, about, checked=false) -%}
+  <label class="topic-card{% if section %} section--{{ section }}{% endif %}">
+    <input type="checkbox" name="topics" value="{{ key }}"{% if checked %} checked{% endif %}>
+    <span class="topic-card__name">{{ name }}</span>
+    {% if about %}<span class="topic-card__about">{{ about }}</span>{% endif %}
+  </label>
+{%- endmacro %}

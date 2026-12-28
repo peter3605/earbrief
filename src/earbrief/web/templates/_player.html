@@ -1,57 +1,109 @@
-{#- The player body shared by /listen/<id> and /account (EAR-60): audio, chapters and thumbs. The
-    thumbs post to ``rate_url``, which carries no token on a page reached by the session. -#}
-<p class="muted">{% if duration %}{{ duration }} · {% endif %}{{ chapters | length }} chapters · <a href="{{ feedback_url }}">Feedback and rules</a></p>
+{#- The player shared by /listen/<id> and /account (EAR-60, EAR-B45, docs/specs/today-page.md):
+    the panel and the running order. Ratings post to ``rate_url``, which carries no token on a page
+    reached by the session. What only works with script is ``hidden`` here and shown by it. -#}
+{% set listed = chapters | selectattr("listed") | list %}
+{% set first = listed[0] if listed else none %}
+<div class="today">
+  <section class="player" data-rate-url="{{ rate_url }}">
+    <h1>{{ heading }}</h1>
+    {% if first %}
+      <div class="player__now">
+        <div class="player__story">
+          <p class="player__tagline"><span id="now-tag" class="tag section{% if first.section %} section--{{ first.section.key }}{% endif %}"{% if not first.section %} hidden{% endif %}>{{ first.section.label if first.section else "" }}</span></p>
+          <h2 id="now-title" class="player__title">{{ first.title }}</h2>
+        </div>
+      </div>
+    {% endif %}
 
-  <audio id="player" controls preload="metadata" src="{{ audio_src }}">
-    Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
-  </audio>
-  <p class="player-status muted" id="status" role="status"></p>
+    <audio id="player" controls preload="metadata" src="{{ audio_src }}">
+      Your browser cannot play this audio. <a href="{{ audio_src }}">Download the MP3</a> instead.
+    </audio>
 
-  {% if chapters %}
-    <ol class="chapters" aria-label="Chapters">
-      {% for chapter in chapters %}
-        <li data-start="{{ chapter.start_s }}" data-end="{{ chapter.end_s }}"
-            {% if chapter.segment_id %}id="chapter-{{ chapter.segment_id }}"{% endif %}>
-          <button type="button" class="seek" data-start="{{ chapter.start_s }}"><time>{{ chapter.timestamp }}</time><span>{{ chapter.title }}</span></button>
-          {% if chapter.segment_id %}
-            <div class="thumbs">
-              {% for value, label in [(1, "👍"), (-1, "👎")] %}
-                <form method="post" action="{{ rate_url }}">
-                  <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
-                  <input type="hidden" name="rating" value="{{ value }}">
-                  <button type="submit" data-rating="{{ value }}"
-                          aria-label="{{ 'thumbs up' if value == 1 else 'thumbs down' }}: {{ chapter.title }}"
-                          aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
-                </form>
-              {% endfor %}
-            </div>
-            {% if chapter.why %}
+    <div class="player__seek" id="seek" hidden>
+    {% if listed %}
+      <div class="scrub" id="scrub" role="group" aria-label="Skip to a story" hidden>
+        {% for chapter in listed %}
+          <button type="button"{% if chapter.section %} class="section--{{ chapter.section.key }}"{% endif %}
+                  aria-label="Skip to: {{ chapter.title }}"></button>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <p class="player__times" id="times" hidden><time id="elapsed">0:00</time> <time id="total">{{ duration or "" }}</time></p>
+    </div>
+
+    <div class="player__controls">
+      <button type="button" class="play play-round" id="play" aria-label="Play" hidden>
+        <svg class="play__go" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg>
+        <svg class="play__pause" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+      </button>
+      {% if listed %}<button type="button" class="player__button" id="next" hidden>Next story</button>{% endif %}
+      <button type="button" class="player__button" id="speed" hidden><span class="num">1×</span> speed</button>
+    </div>
+
+    {% if first %}
+      <div class="player__rate" id="rate" hidden>
+        {% for value, label in [(1, "More like this"), (-1, "Less like this")] %}
+          <button type="button" data-panel="{{ value }}" aria-pressed="{{ 'true' if first.rating == value else 'false' }}"
+                  {% if not first.segment_id %}disabled{% endif %}>{{ label }}</button>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% if first %}<p class="player__status" id="status" role="status"></p>{% endif %}
+    {% if not listed %}<p>This episode has no story list.</p>{% endif %}
+  </section>
+
+  <div class="today__side">
+    {% if listed %}
+      <h2>In this episode</h2>
+      <ol class="chapters">
+        {% for chapter in listed %}
+          <li class="section{% if chapter.section %} section--{{ chapter.section.key }}{% endif %}"
+              data-start="{{ chapter.start_s }}" data-seconds="{{ chapter.end_s - chapter.start_s }}"
+              data-title="{{ chapter.title }}"
+              {% if chapter.section %}data-section="{{ chapter.section.key }}" data-label="{{ chapter.section.label }}"{% endif %}
+              {% if chapter.segment_id %}data-segment="{{ chapter.segment_id }}"{% endif %}>
+            {% if chapter.segment_id %}
+              {% set why = chapter.why %}
               <details class="why">
-                <summary>Sources and why</summary>
-                {% if chapter.why.reasons %}
-                  <ul>{% for reason in chapter.why.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
-                {% endif %}
-                {% if not chapter.why.recorded %}
-                  <p class="muted">The reasons weren't recorded for this episode.</p>
-                {% endif %}
-                {% if chapter.why.independent_sources == 1 %}
-                  <p>Backed by 1 source</p>
-                {% elif chapter.why.independent_sources > 1 %}
-                  <p>Backed by {{ chapter.why.independent_sources }} independent sources</p>
-                {% endif %}
-                {% if chapter.why.outlets %}
-                  <ul>
-                    {% for outlet in chapter.why.outlets %}
-                      <li>{% if outlet.url %}<a href="{{ outlet.url }}" rel="noopener noreferrer">{{ outlet.name }}</a>{% else %}{{ outlet.name }}{% endif %}</li>
+                <summary class="queue__row"><span class="queue__title">{{ chapter.title }}</span> <time class="queue__length">{{ chapter.length }}</time></summary>
+                <div class="queue__more">
+                  {% if why and why.reasons %}<p>{{ why.reasons | join(" ") }}</p>{% endif %}
+                  {% if not why or not why.recorded %}
+                    <p>The reasons weren't recorded for this episode.</p>
+                  {% endif %}
+                  {% if why and why.independent_sources == 1 %}
+                    <p>Backed by 1 source</p>
+                  {% elif why and why.independent_sources > 1 %}
+                    <p>Backed by {{ why.independent_sources }} independent sources</p>
+                  {% endif %}
+                  {% if why and why.outlets %}
+                    <p class="queue__read">Read the reporting:</p>
+                    <ul class="outlets">
+                      {% for outlet in why.outlets %}
+                        <li>{% if outlet.url %}<a href="{{ outlet.url }}" rel="noopener noreferrer">{{ outlet.name }}</a>{% else %}{{ outlet.name }}{% endif %}</li>
+                      {% endfor %}
+                    </ul>
+                  {% endif %}
+                  <div class="thumbs" id="chapter-{{ chapter.segment_id }}">
+                    {% for value, label in [(1, "More like this"), (-1, "Less like this")] %}
+                      <form method="post" action="{{ rate_url }}">
+                        <input type="hidden" name="segment_id" value="{{ chapter.segment_id }}">
+                        <input type="hidden" name="rating" value="{{ value }}">
+                        <button type="submit" data-rating="{{ value }}" aria-label="{{ label }}: {{ chapter.title }}"
+                                aria-pressed="{{ 'true' if chapter.rating == value else 'false' }}">{{ label }}</button>
+                      </form>
                     {% endfor %}
-                  </ul>
-                {% endif %}
+                  </div>
+                </div>
               </details>
+            {% else %}
+              <div class="queue__row"><span class="queue__title">{{ chapter.title }}</span> <time class="queue__length">{{ chapter.length }}</time></div>
             {% endif %}
-          {% endif %}
-        </li>
-      {% endfor %}
-    </ol>
-  {% else %}
-    <p class="muted">This episode has no chapters.</p>
-  {% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+    <p class="say-more"><a href="{{ feedback_url }}">Say more about this episode</a></p>
+    {% if podcast_app %}{% include "_podcast_app.html" %}{% endif %}
+  </div>
+</div>
