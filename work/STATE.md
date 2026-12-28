@@ -5,6 +5,34 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Fifteenth run, finished 2026-12-28.** Phase K: EAR-B55, EAR-B56 and EAR-B57 are done and In Review. Nothing is
+blocked, nothing is stashed, no paid calls, no new secret or infra change. One migration, 0034. The run stops here as
+asked; Phase L (run 16, the iPhone app) was not started. The loop merged nothing, and origin/main has nothing `loop/public`
+lacks. PR: **#3**, still not a draft; the loop left it so.
+
+- **EAR-B55 (49aa348, 311041a, eccfaba):** turning a topic on or off after sign-up now changes the episode, for everyone but
+  the primary listener (decision 0035, migration 0034). The step sizes were reasoned, not measured on real episodes.
+- **EAR-B56 (d45c226):** pages say "We start making your episode at 5am New York time every day." instead of promising 6am
+  (decision 0036). Pictures in `docs/screens/EAR-B56/`.
+- **EAR-B57 (988e522):** two podcast imports at the same moment both keep their shows, and a file with a DOCTYPE is refused in
+  every encoding before it is parsed (decision 0037). Two fix rounds, both on the DOCTYPE; tester and reviewer PASS.
+- **CI:** green on eccfaba (EAR-B55). Not finished on d45c226 (EAR-B56) when the run ended; this summary's push starts a
+  run that covers everything. The full suite was not run locally, so check `gh pr checks 3` before merging. If it is red,
+  restart the loop: it fixes that first.
+- **Needs Peter** (`work/BLOCKED.md`): one new question, whether the home page may keep "made for you each morning". Shared
+  stories (EAR-B48's questions) are still open.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-B55 and EAR-B56 items. EAR-B57 needs nothing.
+- **Merge in four pieces**, in order, each with a merge commit, not a squash. The first three are run 14's, below; the third
+  now **ends at a9ad71d**:
+  1. The morning run, up to bf1b91d.
+  2. The new look, up to 380f49c.
+  3. The new pages, up to a9ad71d. To cut it: `git push origin a9ad71d:refs/heads/new-pages`, then a PR.
+  4. **Topic changes and imports, everything after a9ad71d** (this run): merge PR #3 itself. After 07:00 ET, because it has
+     migration 0034 and changes how guests' episodes are chosen. The next morning's log should end `status=published`.
+- **For a later story:** the worker's profile update does not take the listener's lock, so an import saved at the same moment can
+  use the old blended interests until the next update (it predates this run). Two stale lines: README near 1651 (only the primary
+  runs `local`), and the `_NoDoctype` docstring in `opml.py`, which says it stops the parse.
+
 **Fourteenth run, finished 2026-12-26.** Phase J: EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and
 EAR-B48 are done and pushed. Nothing is blocked, nothing is stashed, no paid calls, no migration, secret or
 infra change. The run stops here; Phase K was not started. The loop merged nothing, and origin/main has nothing
@@ -397,8 +425,8 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-28: fifteenth run started (Phase K: EAR-B55, EAR-B56, EAR-B57, then stop). EAR-B55 and EAR-B56 are done. In progress: **EAR-B57**, fix round 2, the last (put the DOCTYPE byte search back, with UTF-16).
-CI on 28fe400 is green and origin/main has nothing `loop/public` lacks. Next free decision number: 0038; next migration 0035.
+2026-12-28: fifteenth run finished. Nothing in progress. Next: Phase L (run 16), when Peter starts it; check CI first.
+Next free decision number: 0038; next migration 0035.
 Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
 left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
@@ -409,6 +437,8 @@ left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot w
   green, CI stands in for the full run. One comment line (`onboarding.py:8`) moved to EAR-B57.
 - EAR-B56 done, no fix rounds (three small wording corrections after review). Decision 0036. Narrowed suites green, CI stands in for
   the full run. Screenshots in `docs/screens/EAR-B56/`. The home page headline question is under "Needs Peter".
+- EAR-B57 done (988e522), two fix rounds. The reviewer saw that raising at the DOCTYPE does not stop the parser, so entities were still
+  expanded. Slicing the input (round 1) did not close it; putting back the byte search that my brief had removed (round 2) did.
 - 2026-12-25 fourteenth run started: Phase J.
 - 2026-12-25 EAR-B43 done (71dabc2). Fix round 1: non-finite numbers and null titles in `episode.json`, a gap above the footer in tall windows, the outlets claim test. Fix round 2: a stronger rating claim test, the marked row clears on an audio error. The tester once ran alongside the implementer by the orchestrator's mistake; that FAIL was void and it was rerun. Tester PASS, reviewer PASS. Known and left: while Chrome retries a cut download the row stays marked. No paid calls.
 - 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
