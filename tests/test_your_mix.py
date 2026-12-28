@@ -6,6 +6,7 @@ import datetime as dt
 import html
 import logging
 import re
+from contextlib import nullcontext
 
 import pytest
 from sqlalchemy import Connection, text
@@ -91,7 +92,9 @@ def give_history(env: Env, listener: int) -> None:
 
 
 def run(env: Env, data: bytes, llm) -> int:
-    return onboarding.import_shows(env.conn, env.me, data, llm=llm, embed_model=MODEL)
+    return onboarding.import_shows(
+        lambda: nullcontext(env.conn), env.me, data, llm=llm, embed_model=MODEL
+    )
 
 
 # ── import_shows ───────────────────────────────────────────────────────────

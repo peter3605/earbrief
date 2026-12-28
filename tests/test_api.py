@@ -21,6 +21,7 @@ import json
 import logging
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,13 @@ from earbrief import accounts, jobs, listeners
 from earbrief.apple import AppleIdentity, AppleKeys
 from earbrief.mailer import FakeMailer
 from earbrief.web import api, create_app, media
-from earbrief.web.app import SESSION_COOKIE, get_conn, get_now, get_tx
+from earbrief.web.app import (
+    SESSION_COOKIE,
+    get_conn,
+    get_now,
+    get_transactions,
+    get_tx,
+)
 from test_accounts import LINK, Clock, count, make_config
 from test_apple import AUD, NONCE, NOW, OTHER_KEY, Fetch, claims, sign
 
@@ -57,6 +64,7 @@ class Api:
 
         app.dependency_overrides[get_conn] = _conn
         app.dependency_overrides[get_tx] = _conn
+        app.dependency_overrides[get_transactions] = lambda: lambda: nullcontext(conn)
         app.dependency_overrides[get_now] = self.clock
         self.fetch = Fetch()
         app.state.apple_keys = AppleKeys(self.fetch)

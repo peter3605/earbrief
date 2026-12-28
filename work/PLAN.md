@@ -391,7 +391,7 @@ Planned 2026-12-28. Nothing here is built until Peter starts the run.
 |---|---|---|---|
 | EAR-B55 | Make topic changes count |  | done |
 | EAR-B56 | Say honestly when the episode arrives |  | done |
-| EAR-B57 | Close two gaps in the podcast import | EAR-B55 | in progress |
+| EAR-B57 | Close two gaps in the podcast import | EAR-B55 | done |
 
 ## Phase L: sixteenth run, the iPhone app
 

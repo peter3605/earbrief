@@ -5,15 +5,17 @@ stay thin and the iOS API reuses these. Every function takes the listener id fro
 which is always the session user's own (EI-4).
 
 The chosen topics are stored in ``listener_topics`` and their names and descriptions open the
-text that seeds the profile through the same path ``/setup`` uses. The ranking does not read the
-table yet. Beta and ``local`` topics are never offered.
+text that seeds the profile through the same path ``/setup`` uses. Changes made after sign-up
+reach the ranking through :mod:`earbrief.topic_mix`. Beta and ``local`` topics are never offered.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Sequence
+import math
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -31,13 +33,16 @@ SETUP_TOKEN_CAP = 40_000
 #: The most interest statements an import may leave a profile with.
 MAX_INTERESTS = 300
 
+#: Opens a connection in a transaction that commits on exit: ``engine.begin``.
+Transactions = Callable[[], AbstractContextManager[Connection]]
+
 #: Place names for the region codes in ``config/topics.yaml``; an unknown code shows as itself.
 REGION_NAMES = {"dc": "Washington, DC"}
 
 
 class OnboardingError(ValueError):
     """``args[0]`` is a short code: ``no-topics``; from ``submit_about`` ``time-zone`` or
-    ``opml`` too; from ``import_shows`` ``opml``, ``no-shows`` or ``unavailable``."""
+    ``opml`` too; from ``import_shows`` ``opml``, ``no-shows``, ``unavailable`` or ``gone``."""
 
 
 @dataclass(frozen=True)
@@ -336,8 +341,62 @@ def submit_about(
     return token
 
 
+def _missing(stored: Sequence[str], statements: Sequence[str]) -> list[str]:
+    """The statements not already in ``stored`` (casefold), each once, as far as the cap allows."""
+    seen = {statement.casefold() for statement in stored}
+    new: list[str] = []
+    for statement in statements:
+        if statement.casefold() not in seen:
+            seen.add(statement.casefold())
+            new.append(statement)
+    return new[: max(MAX_INTERESTS - len(stored), 0)]
+
+
+def _interests(current: profiles.Profile | None) -> list[str]:
+    return list(current.interests) if current else []
+
+
+def _merged_seed(
+    current: profiles.Profile | None, shows: Sequence[str], seed: profiles.Seed
+) -> tuple[profiles.Seed | None, int]:
+    """The seed to save when another file was imported during this one's model call.
+
+    ``seed`` covers what was stored before the call plus this file's additions; ``shows`` are all
+    the file's statements, and the stored list is now ``current``'s. Returns the seed (None when
+    nothing is left to add) and how many statements it adds. The vector is an estimate, not a
+    second model call (decision 0037):
+    ``normalize(n * r * s + sum(v))``, where ``r``, the length of the plain mean of this call's
+    vectors, stands in for the length ``s`` had before it was stored at length 1.
+    """
+    vectors = {
+        statement.casefold(): vector
+        for statement, vector in zip(seed.interests, seed.statement_vectors, strict=True)
+    }
+    stored = _interests(current)
+    # A show the cap kept out of the call has no vector and stays out.
+    adding = _missing(stored, [s for s in shows if s.casefold() in vectors])
+    if not adding:
+        return None, 0
+    final = [*stored, *adding]
+    if current is None or current.seed_embedding is None:
+        vector = profiles.seed_vector(
+            [vectors[s.casefold()] for s in final if s.casefold() in vectors]
+        )
+    else:
+        columns = list(zip(*seed.statement_vectors, strict=True))
+        r = math.hypot(*(sum(column) / len(column) for column in columns))
+        added = zip(*(vectors[s.casefold()] for s in adding), strict=True)
+        vector = profiles.normalize(
+            [
+                len(stored) * r * old + sum(column)
+                for old, column in zip(current.seed_embedding, added, strict=True)
+            ]
+        )
+    return profiles.Seed(final, vector, {}), len(adding)
+
+
 def import_shows(
-    conn: Connection,
+    transactions: Transactions,
     listener_id: int,
     data: bytes,
     *,
@@ -347,8 +406,10 @@ def import_shows(
     """Add the shows of an OPML export to a started listener's interests; return how many.
 
     One embeddings call and nothing else: rules, bandit arms, ratings, the learned vector and
-    topics are not touched (docs/specs/your-mix.md). Raises ``OnboardingError`` (``opml``,
-    ``no-shows``, ``unavailable``) with nothing stored. Titles are never logged (EI-8).
+    topics are not touched (docs/specs/your-mix.md). Read, embed and merge are separate
+    transactions, so no lock is held during the model call and a file imported meanwhile is kept
+    (EAR-B57, decision 0037). Raises ``OnboardingError`` (``opml``, ``no-shows``,
+    ``unavailable``, ``gone``) with nothing stored. Titles are never logged (EI-8).
     """
     try:
         shows = opml.parse(data[: opml.MAX_OPML_BYTES + 1])
@@ -357,15 +418,9 @@ def import_shows(
         raise OnboardingError("opml") from None
     if not shows:
         raise OnboardingError("no-shows")
-    current = profiles.load(conn, listener_id=listener_id)
-    stored = list(current.interests) if current else []
-    seen = {statement.casefold() for statement in stored}
-    new: list[str] = []
-    for statement in opml.statements(shows):
-        if statement.casefold() not in seen:
-            seen.add(statement.casefold())
-            new.append(statement)
-    new = new[: max(MAX_INTERESTS - len(stored), 0)]
+    with transactions() as conn:
+        stored = _interests(profiles.load(conn, listener_id=listener_id))
+    new = _missing(stored, opml.statements(shows))
     if not new:
         return 0
     if llm is None:
@@ -383,9 +438,18 @@ def import_shows(
         # The type only: a provider's message can repeat what it was sent (EI-8).
         log.warning("import: embedding failed (%s)", type(exc).__name__)
         raise OnboardingError("unavailable") from None
-    profiles.save_seed(conn, seed, listener_id=listener_id, keep_seeded_at=True)
-    log.info("import: added %d of %d shows", len(new), len(shows))
-    return len(new)
+    added = len(new)
+    with transactions() as conn:
+        if not lock_listener(conn, listener_id):
+            raise OnboardingError("gone")
+        current = profiles.load(conn, listener_id=listener_id)
+        merged: profiles.Seed | None = seed
+        if _interests(current) != stored:
+            merged, added = _merged_seed(current, opml.statements(shows), seed)
+        if merged is not None:
+            profiles.save_seed(conn, merged, listener_id=listener_id, keep_seeded_at=True)
+    log.info("import: added %d of %d shows", added, len(shows))
+    return added
 
 
 def prechecked(conn: Connection, user_id: int, listener_id: int) -> set[str]:

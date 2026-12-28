@@ -17,6 +17,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator
+from contextlib import nullcontext
 from html import escape
 from pathlib import Path
 
@@ -30,7 +31,14 @@ from earbrief import accounts, feed_tokens, jobs, listens, onboarding, preferenc
 from earbrief.listeners import PRIMARY, all_listeners, create
 from earbrief.mailer import FakeMailer
 from earbrief.web import create_app
-from earbrief.web.app import ONBOARDING_LIMIT, WebConfig, get_conn, get_now, get_tx
+from earbrief.web.app import (
+    ONBOARDING_LIMIT,
+    WebConfig,
+    get_conn,
+    get_now,
+    get_transactions,
+    get_tx,
+)
 from test_accounts import EMAIL, SALT, T0, Clock, Site, count, make_config
 from test_accounts import clock as clock
 from test_accounts import mail as mail
@@ -69,6 +77,7 @@ class OSite(Site):
 
         app.dependency_overrides[get_conn] = _conn
         app.dependency_overrides[get_tx] = _conn
+        app.dependency_overrides[get_transactions] = lambda: lambda: nullcontext(conn)
         app.dependency_overrides[get_now] = clock
         self.client = TestClient(app, base_url="https://testserver")
 

@@ -397,9 +397,9 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-28: fifteenth run started (Phase K: EAR-B55, EAR-B56, EAR-B57, then stop). EAR-B55 and EAR-B56 are done. In progress: **EAR-B57**.
-CI on 28fe400 is green and origin/main has nothing `loop/public` lacks. Next free decision number: 0036; next migration 0034
-(taken by EAR-B55). Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
+2026-12-28: fifteenth run started (Phase K: EAR-B55, EAR-B56, EAR-B57, then stop). EAR-B55 and EAR-B56 are done. In progress: **EAR-B57**, fix round 2, the last (put the DOCTYPE byte search back, with UTF-16).
+CI on 28fe400 is green and origin/main has nothing `loop/public` lacks. Next free decision number: 0038; next migration 0035.
+Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
 left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log

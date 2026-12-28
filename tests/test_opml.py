@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import codecs
+import re
 from pathlib import Path
 
 import pytest
@@ -95,6 +97,84 @@ def test_an_encoding_that_cannot_be_read_is_refused(encoding: str) -> None:
     data = f'<?xml version="1.0" encoding="{encoding}"?><opml><body/></opml>'.encode()
     with pytest.raises(OPMLError):
         opml.parse(data)
+
+
+def doctype_doc(declared: str, subset: bool) -> str:
+    inner = ' [<!ENTITY a "Injected">]' if subset else ' SYSTEM "opml.dtd"'
+    title = "&a;" if subset else "Show"
+    return (
+        f'<?xml version="1.0" encoding="{declared}"?><!DOCTYPE opml{inner}>'
+        f'<opml><body><outline text="{title}" xmlUrl="u"/></body></opml>'
+    )
+
+
+@pytest.mark.parametrize("subset", [True, False], ids=["internal-subset", "external-id"])
+@pytest.mark.parametrize(
+    ("declared", "codec", "bom"),
+    [
+        ("UTF-8", "utf-8", b""),
+        ("UTF-8", "utf-8", codecs.BOM_UTF8),
+        ("UTF-16", "utf-16-le", codecs.BOM_UTF16_LE),
+        ("UTF-16", "utf-16-be", codecs.BOM_UTF16_BE),
+        ("ISO-8859-1", "latin-1", b""),
+    ],
+    ids=["utf-8", "utf-8-bom", "utf-16-le", "utf-16-be", "latin-1"],
+)
+def test_a_doctype_is_refused_in_every_encoding(
+    declared: str, codec: str, bom: bytes, subset: bool
+) -> None:
+    with pytest.raises(OPMLError) as error:
+        opml.parse(bom + doctype_doc(declared, subset).encode(codec))
+    assert str(error.value) == "a DOCTYPE is not allowed"
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be", "utf-32", "cp1252", "cp037", "utf-7"])
+def test_a_doctype_in_any_other_encoding_is_refused_too(codec: str) -> None:
+    with pytest.raises(OPMLError):
+        opml.parse(doctype_doc(codec, True).encode(codec))
+
+
+@pytest.mark.parametrize("padding", [0, 600_000], ids=["plain", "long-comment"])
+@pytest.mark.parametrize(
+    ("declared", "codec", "bom"),
+    [
+        ("UTF-8", "utf-8", b""),
+        ("UTF-16", "utf-16-le", codecs.BOM_UTF16_LE),
+        ("UTF-16", "utf-16-be", codecs.BOM_UTF16_BE),
+    ],
+    ids=["utf-8", "utf-16-le", "utf-16-be"],
+)
+def test_the_parser_is_never_given_a_file_with_a_doctype(
+    monkeypatch: pytest.MonkeyPatch, declared: str, codec: str, bom: bytes, padding: int
+) -> None:
+    given: list[bytes] = []
+    monkeypatch.setattr(opml.ET, "fromstring", lambda data, parser=None: given.append(data))
+    # Half as many characters in UTF-16, to stay under the upload limit.
+    comment = "c" * (padding if codec == "utf-8" else padding // 2)
+    doc = doctype_doc(declared, True).replace("<!DOCTYPE", f"<!--{comment}--><!doctype")
+    with pytest.raises(OPMLError) as error:
+        opml.parse(bom + doc.encode(codec))
+    assert str(error.value) == "a DOCTYPE is not allowed"
+    assert given == []
+
+
+@pytest.mark.parametrize("codec", ["utf-8", "utf-16"])
+def test_the_parser_refuses_a_doctype_the_search_misses(
+    monkeypatch: pytest.MonkeyPatch, codec: str
+) -> None:
+    monkeypatch.setattr(opml, "_DOCTYPE", re.compile(rb"(?!)"))
+    with pytest.raises(OPMLError) as error:
+        opml.parse(doctype_doc(codec.upper(), True).encode(codec))
+    assert str(error.value) == "a DOCTYPE is not allowed"
+
+
+def test_a_utf_16_export_without_a_doctype_keeps_its_accented_names() -> None:
+    doc = (
+        '<?xml version="1.0" encoding="UTF-16"?><opml version="2.0"><body>'
+        '<outline text="Émissions à Zürich" xmlUrl="u"/></body></opml>'
+    )
+    for bom, codec in ((codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be")):
+        assert opml.parse(bom + doc.encode(codec)) == [Show("Émissions à Zürich")]
 
 
 # ── The upload on /setup ───────────────────────────────────────────────────

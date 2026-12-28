@@ -203,6 +203,9 @@ class Seed:
     vector: list[float]
     #: Each candidate topic's best cosine to an interest statement.
     similarity: dict[str, float]
+    #: Each interest's own embedding, in ``interests`` order. Not stored: an import that finds
+    #: another one got in first estimates its vector from these (EAR-B57).
+    statement_vectors: list[list[float]] = field(default_factory=list)
 
 
 def _label(topic: str) -> str:
@@ -237,7 +240,7 @@ async def build_seed(
         topic: max(cosine(vector, s) for s in statement_vectors)
         for topic, vector in zip(labels, result.vectors[len(interests) :], strict=True)
     }
-    return Seed(list(interests), seed_vector(statement_vectors), similarity)
+    return Seed(list(interests), seed_vector(statement_vectors), similarity, statement_vectors)
 
 
 # ── Database ───────────────────────────────────────────────────────────────

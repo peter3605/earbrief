@@ -8,8 +8,10 @@ and description beside the typed interest statements and folds them into the
 same seed vector (:func:`earbrief.profile.build_seed`) rather than a second one.
 
 The file comes from an upload, so it is parsed defensively: a DOCTYPE is
-refused outright (no entity expansion of any kind), and the shows and their
-descriptions are capped so one export cannot blow the setup token budget.
+refused outright, by a byte search before parsing and then by the parser's own
+doctype event for any encoding the search misses (EAR-B57, decision 0037), and
+the shows and their descriptions are capped so one export cannot blow the setup
+token budget.
 """
 
 from __future__ import annotations
@@ -26,13 +28,26 @@ MAX_SHOWS = 100
 #: Characters of a show's description kept: enough to say what it is about.
 MAX_DESCRIPTION = 300
 
-_DOCTYPE = re.compile(rb"<!DOCTYPE", re.IGNORECASE)
+#: "<!DOCTYPE" as ASCII-compatible and UTF-16 (either order) bytes. Searched before parsing, so
+#: nothing in such a file is expanded: the parser's doctype event alone takes effect only after
+#: expat has parsed what it had buffered (EAR-B57).
+_DOCTYPE = re.compile(
+    b"|".join(re.escape("<!DOCTYPE".encode(c)) for c in ("ascii", "utf-16-le", "utf-16-be")),
+    re.IGNORECASE,
+)
 _TAG = re.compile(r"<[^>]*>")
 _SPACE = re.compile(r"\s+")
 
 
 class OPMLError(ValueError):
     """The upload is not an OPML file this can read."""
+
+
+class _NoDoctype(ET.TreeBuilder):
+    """A tree builder that stops the parse at a DOCTYPE, whatever the file's encoding."""
+
+    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+        raise OPMLError("a DOCTYPE is not allowed")
 
 
 @dataclass(frozen=True)
@@ -72,7 +87,9 @@ def parse(data: bytes) -> list[Show]:
     if _DOCTYPE.search(data):
         raise OPMLError("a DOCTYPE is not allowed")
     try:
-        root = ET.fromstring(data)
+        root = ET.fromstring(data, parser=ET.XMLParser(target=_NoDoctype()))
+    except OPMLError:
+        raise  # a ValueError too: not to be reworded as "not XML" below
     except (ET.ParseError, LookupError, ValueError) as exc:
         # LookupError is a declared encoding nobody knows, ValueError one this parser cannot
         # read (Shift JIS, GBK and other multi-byte ones).

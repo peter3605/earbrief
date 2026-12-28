@@ -494,6 +494,19 @@ def get_tx(request: Request) -> Iterator[Connection]:
 Tx = Annotated[Connection, Depends(get_tx, scope="function")]
 
 
+def get_transactions(request: Request) -> onboarding.Transactions:
+    """Opens short transactions, for a route that must hold none across a model call (EAR-B57).
+
+    Such a route takes this and neither ``Tx`` nor ``CurrentUser``, which hold a transaction
+    until it returns. A dependency so tests can hand it their rolled-back connection.
+    """
+    engine: Engine = request.app.state.engine
+    return engine.begin
+
+
+Transactions = Annotated[onboarding.Transactions, Depends(get_transactions)]
+
+
 def get_today() -> dt.date:
     """Today's episode date: UTC, as the run's ``--date`` default has it.
 
@@ -1794,46 +1807,51 @@ def create_app(
         return redirect_to(request, user, "/account/mix#words")
 
     # Sync with one async step, like POST /account/rules: the embedding runs on the event loop.
+    # No ``Tx`` or ``CurrentUser``: nothing may be open or locked during that call (EAR-B57).
     @app.post("/account/mix/shows", include_in_schema=False, dependencies=account_post)
     def account_mix_shows(
         request: Request,
-        conn: Tx,
-        user: CurrentUser,
+        transactions: Transactions,
         now: Now,
         subscriptions: Annotated[UploadFile | None, File()] = None,
     ) -> Response:
         assert config.listen_salt
-        listener = started_listener(request, conn, user)
-        if isinstance(listener, Response):
-            return listener
-        assert user is not None
-        key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
-        if not accounts.allow(
-            conn, "import", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now
-        ):
-            return mix_page(
-                request,
-                user,
-                conn,
-                listener,
-                now,
-                429,
-                error="Too many tries. Wait an hour and try again.",
+        # Committed before the import: the session's renewal and the rate-limit event.
+        with transactions() as conn:
+            user = _session_user(request, conn, now)
+            listener = started_listener(request, conn, user)
+            if isinstance(listener, Response):
+                return listener
+            assert user is not None
+            key = listens.keyed_hash(config.listen_salt, str(user.user_id)) or ""
+            allowed = accounts.allow(
+                conn, "import", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now
             )
+
+        def refused(status: int, error: str) -> Response:
+            with transactions() as conn:
+                # The account may have been deleted since the check above.
+                if not onboarding.is_started(conn, listener):
+                    return notice(request, "Not found", "Not found.", 404)
+                return mix_page(request, user, conn, listener, now, status, error=error)
+
+        if not allowed:
+            return refused(429, "Too many tries. Wait an hour and try again.")
         # A browser sends an unfilled file field as a part with no file name.
         if subscriptions is None or not subscriptions.filename:
-            return mix_page(request, user, conn, listener, now, 400, error="Choose a file first.")
+            return refused(400, "Choose a file first.")
         try:
             added = onboarding.import_shows(
-                conn,
+                transactions,
                 listener,
                 subscriptions.file.read(opml.MAX_OPML_BYTES + 1),
                 llm=llm_client,
                 embed_model=config.embed_model,
             )
         except onboarding.OnboardingError as exc:
-            status, error = IMPORT_ERRORS[exc.args[0]]
-            return mix_page(request, user, conn, listener, now, status, error=error)
+            if exc.args[0] == "gone":
+                return notice(request, "Not found", "Not found.", 404)
+            return refused(*IMPORT_ERRORS[exc.args[0]])
         done = "shows" if added else "shows-known"
         return redirect_to(request, user, f"/account/mix?done={done}")
 

@@ -56,19 +56,40 @@ name on the file the person is looking for.
 
 ## Importing shows after sign-up
 
-`onboarding.import_shows(conn, listener_id, data, *, llm, embed_model) -> int`
+`onboarding.import_shows(transactions, listener_id, data, *, llm, embed_model) -> int`, where `transactions` is a
+callable returning a context manager that yields a connection and commits on exit (`engine.begin`). Three steps, so
+no transaction is open, and so no lock of any kind is held, during the model call (EAR-B57, decision 0037):
 
-- Read at most `opml.MAX_OPML_BYTES + 1` bytes. Parse with `opml.parse`; `OPMLError` raises
-  `OnboardingError("opml")`, no shows raises `OnboardingError("no-shows")`, both before any model call.
-- Interests = the profile's stored `interests` plus each new statement not already there (casefold), at most
-  300 in all: the oldest stay, extra new ones are dropped. Nothing new: return 0, no model call.
-- One embedding call through `profiles.build_seed` with `topics=()` and the `SETUP_TOKEN_CAP` budget, then
-  `profiles.save_seed`. **It does not touch** rules, bandit arms, ratings, the learned vector or topics, and
-  makes no parse call. `profile.seeded_at` keeps its date if it has one (a NULL one is set): exploration
-  counts days from it and must not restart. `save_seed` takes a keyword for this, off by default. Any model error, or no client: `OnboardingError("unavailable")`, nothing stored.
-- Returns how many were added. The log holds counts only, never a title.
-- The route checks a limit first: `accounts.allow(conn, "import", <the same keyed hash as rules>,
-  limit=RULES_LIMIT, window=SIGNIN_WINDOW)`.
+1. **Read.** Parse with `opml.parse`, given at most `opml.MAX_OPML_BYTES + 1` bytes; `OPMLError` raises
+   `OnboardingError("opml")`, no shows raises `OnboardingError("no-shows")`, both before any model call. Then, in a
+   transaction, load the stored `interests`. New = each statement not already there (casefold), at most 300 in all:
+   the oldest stay, extra new ones are dropped. Nothing new: return 0, no model call.
+2. **Embed, with no transaction.** One call through `profiles.build_seed` over stored + new, `topics=()`, the
+   `SETUP_TOKEN_CAP` budget. No client, or any model error: `OnboardingError("unavailable")`, nothing stored.
+3. **Merge.** In a second transaction, `lock_listener`, then load the profile again.
+   - The listener is gone or no longer started: `OnboardingError("gone")`, nothing stored.
+   - Interests are what step 1 read: save the seed from step 2 as it is.
+   - They changed (another file was imported meanwhile): the stored list stays, and this file's statements still
+     missing from it are added at the end, under the same 300. None missing: return 0, write nothing. No second model
+     call: the new seed vector is `normalize(n * r * s + sum(v))`, with `s` the seed vector now stored, `n` the number
+     of statements stored with it, `v` the step 2 vectors of the statements being added, and `r` the length of the
+     plain mean of all step 2 vectors. This is an estimate, because `s` is stored at length 1 and `r` stands in
+     for the length it had. The next import embeds every statement again and replaces it with the exact mean. With no
+     stored seed vector, use the mean of the step 2 vectors of the statements in the final list.
+   - Save with `profiles.save_seed(keep_seeded_at=True)`, which blends in the learned vector read under the lock.
+
+**It does not touch** rules, bandit arms, ratings, the learned vector or topics, and makes no parse call.
+`profile.seeded_at` keeps its date if it has one (a NULL one is set): exploration counts days from it and must not
+restart. It returns how many were added. The log holds counts only, never a title.
+
+The route opens its own short transactions the same way: session, started check and limit
+(`accounts.allow(conn, "import", <the same keyed hash as rules>, limit=RULES_LIMIT, window=SIGNIN_WINDOW)`) in one that
+commits before `import_shows` runs; an error page in another. `gone` is the 404 notice.
+
+**DOCTYPE.** `opml.parse` refuses one twice over, with the same message as before. First it searches the raw bytes for `<!DOCTYPE`,
+any case, in the three forms the parser can read it (ASCII-compatible, UTF-16 little and big endian), so nothing in the file is
+parsed or expanded. Then the XML parser's own doctype event refuses whatever the search missed. The literal text in a comment or
+CDATA is refused too, as it always was.
 
 Messages. Success `?done=shows`: "Imported. Your next episode takes them into account." Nothing new
 `?done=shows-known`: "There was nothing new to add from that list." (also true at the cap) No file chosen: "Choose a file first." `opml`:

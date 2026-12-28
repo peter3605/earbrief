@@ -1355,7 +1355,11 @@ uv run pytest tests/test_web.py
     each with a plain sentence and an on/off switch per setting; importing the OPML file a podcast
     app exports (`POST /account/mix/shows`, 5 an hour: one embeddings call that adds the shows to
     the listener's interests, at most 300 in all, and touches no rules, topics or ratings; a
-    failure stores nothing); and the time zone. No script is needed. The old `/account/topics`
+    failure stores nothing. No transaction is open during the call, and two files imported at
+    once both keep their shows, the second one's profile vector being an estimate until the next
+    import (EAR-B57, `docs/decisions/0037-import-transactions.md`;
+    `uv run pytest tests/test_import_transactions.py`). A DOCTYPE is refused in every encoding);
+    and the time zone. No script is needed. The old `/account/topics`
     and `/account/rules` pages redirect to it.
     **Topic changes** (EAR-B55; spec `docs/specs/topic-changes.md`, decision
     `docs/decisions/0035-topic-changes-count.md`): topics turned on or off after sign-up, here or with
