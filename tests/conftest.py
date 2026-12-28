@@ -140,7 +140,7 @@ def conn(engine: Engine) -> Iterator[Connection]:
         text(
             "TRUNCATE sources, normalize_cache, episodes, daily_spend, preferences, "
             "profile, bandit_arms, feed_tokens, pipeline_runs, jobs, morning_runs, "
-            "shared_stage_runs CASCADE"
+            "shared_stage_runs, topic_vectors CASCADE"
         )
     )
     # Listener 1 is the migration's and every test's default; a listener added

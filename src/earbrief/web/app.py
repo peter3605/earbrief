@@ -347,7 +347,7 @@ class WebConfig:
 
 #: What ``/account/mix?done=`` says. An unknown value says nothing.
 MIX_MESSAGES = {
-    "topics": "Topics saved.",
+    "topics": "Saved. Your next episode takes them into account.",
     "zone": "Saved.",
     "words": "Added.",
     "no-change": (

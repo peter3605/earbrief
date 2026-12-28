@@ -93,7 +93,7 @@ from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import bandit, opening
+from earbrief import bandit, opening, topic_mix
 from earbrief import candidates as candidate_log
 from earbrief import judge as judges
 from earbrief import profile as profiles
@@ -120,6 +120,7 @@ from earbrief.llm import (
     client_from_env,
 )
 from earbrief.local import TIMEZONE, LocalSegment
+from earbrief.normalize import NormalizeConfig
 from earbrief.preferences import Rule, active_rules, style_notes
 from earbrief.rank import DEFAULT_PATH as DEFAULT_RANKING_PATH
 from earbrief.rank import Candidate, Selection, load_config, select_with_reasons
@@ -945,6 +946,7 @@ async def script(
     can_spend: Callable[[int], bool] | None = None,
     listener_id: int = PRIMARY,
     window_end: dt.datetime | None = None,
+    embed_model: str | None = None,
 ) -> ScriptReport:
     """Write the script for ``listener_id``'s ``episode_date`` episode.
 
@@ -955,6 +957,10 @@ async def script(
     day's spend cap; the pipeline passes its spend guard's. It gates only the
     optional calls (backfill and reframing), since the stage itself was
     checked before it started.
+
+    Topics the listener turned on or off since sign-up nudge the profile and the arms
+    (:mod:`earbrief.topic_mix`), for this episode only. ``embed_model`` is the model their
+    vectors must come from; None reads it as normalize does.
 
     ``local`` is the morning's traffic and weather (:mod:`earbrief.local`). It
     is written right after the open, as written, outside the story slots: it is
@@ -977,9 +983,14 @@ async def script(
     candidates = load_candidates(conn, episode_date, listener_id=listener_id, window_end=window_end)
     ranking = load_config(config.ranking_path)
     loaded = profiles.load(conn, listener_id=listener_id)
-    profile = loaded.embedding if loaded else None
+    profile, changes = topic_mix.apply(
+        conn,
+        loaded.embedding if loaded else None,
+        listener_id=listener_id,
+        model=embed_model or NormalizeConfig.from_env().embed_model,
+    )
     explore, explore_slots = _exploration(
-        conn, episode_date, loaded, candidates, listener_id=listener_id
+        conn, episode_date, loaded, candidates, changes, listener_id=listener_id
     )
     explored: set[int] = set()
     #: The full selection, whose reasons the candidate log records. Backfills only add picks.
@@ -1116,6 +1127,7 @@ def _exploration(
     episode_date: dt.date,
     loaded: profiles.Profile | None,
     candidates: Sequence[Pick],
+    changes: topic_mix.Adjustment | None = None,
     *,
     listener_id: int = PRIMARY,
 ) -> tuple[list[str], int]:
@@ -1136,9 +1148,10 @@ def _exploration(
     seeded_on = loaded.seeded_at.astimezone(TIMEZONE).date()
     day = bandit.day_number(episode_date, seeded_on)
     slots = bandit.exploration_slots(day)
-    order = bandit.thompson_order(
-        profiles.load_arms(conn, listener_id=listener_id), bandit.episode_rng(episode_date)
-    )
+    arms = profiles.load_arms(conn, listener_id=listener_id)
+    if changes:
+        arms = topic_mix.demote(conn, arms, candidates, changes, listener_id=listener_id)
+    order = bandit.thompson_order(arms, bandit.episode_rng(episode_date))
     log.info("script: day %s since setup, %d exploration slots", day, slots)
     return order, slots
 

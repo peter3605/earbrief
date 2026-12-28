@@ -230,7 +230,7 @@ def test_topics_are_saved_and_pre_checked_on_return(env: Env) -> None:
     assert topics_of(env.conn, env.me) == ["ai", "world"]
     assert topics_of(env.conn, env.them) == []
     page = env.client.get("/account/mix?done=topics").text
-    assert "Topics saved." in page
+    assert "Saved. Your next episode takes them into account." in page
     checked = re.findall(r'<input[^>]*value="(\w+)"[^>]*checked', page)
     assert sorted(checked) == ["ai", "world"]
 

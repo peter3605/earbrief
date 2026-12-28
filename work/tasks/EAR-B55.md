@@ -80,3 +80,12 @@ None. Nothing sent to the script or judge model changes.
 - EI-3: fakes only. EI-4: every query scoped by listener; `topic_vectors` holds catalog text only.
 - EI-6: a scripted or published episode is not touched. EI-8, EI-9: as in the spec.
 - EI-10: additive migration, clean downgrade. EI-11: as above.
+
+## Changes
+- 2026-12-28, fix round 1: `topic_changes` gains `prev_changed_at` and `prev_rated_at_change`, and undoing a flip
+  restores the older change (spec, "Tables" and "Recording"). Edit migration 0034 in place; it has never been
+  deployed. Also fix the decision file's name in README and re-measure `test_topic_mix.py`'s duration.
+- 2026-12-28, fix round 2: the review's blocker and docstrings; and the sign-up sentence moves out of the yellow
+  panel into the line under the heading, replacing "You can change this any time." (spec, "Words on pages").
+- 2026-12-28, after fix round 2: the one stale line in `onboarding.py`'s module docstring (line 8) moves to EAR-B57, which edits
+  that module next. It is a comment only; both fix rounds are used.

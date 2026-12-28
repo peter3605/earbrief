@@ -5,7 +5,9 @@ Story: EAR-B55. Decision: 0035. Module: `src/earbrief/topic_mix.py`.
 ## Tables (migration 0034, additive, clean downgrade)
 
 - `topic_changes(listener_id -> listeners, topic_key -> topics, change text CHECK in ('added','removed'),
-  changed_at timestamptz NOT NULL, rated_at_change integer NOT NULL, PRIMARY KEY (listener_id, topic_key))`.
+  changed_at timestamptz NOT NULL, rated_at_change integer NOT NULL, prev_changed_at timestamptz,
+  prev_rated_at_change integer, PRIMARY KEY (listener_id, topic_key))`, with a CHECK that the two `prev_` columns are both
+  null or both set. They hold what the row was before its last flip; that change was always the opposite one.
   Per listener: goes in `account._LISTENER_TABLES`, and every query is scoped by `listener_id` (EI-4).
 - `topic_vectors(topic_key PRIMARY KEY -> topics, embed_model text, source_text text, embedding vector(1536),
   created_at)`. Catalog data, shared, no listener data. `source_text` is `"<name>: <description>"`. A row is fresh
@@ -15,16 +17,23 @@ No backfill. A listener with no `topic_changes` row is untouched.
 
 ## Recording: `onboarding.save_topics`
 
-Lock the listener's row first (`lock_listener`), so two saves cannot both diff against the same list. Its return says
+Lock the listener's row first (`lock_listener`), so two saves cannot both diff against the same list. The lock is
+`FOR NO KEY UPDATE`, not `FOR UPDATE`: the worker holds a foreign-key lock on that row for as long as a script takes, and
+a save must not wait for it. Two saves, two sign-up submits and account deletion still wait for each other. Its return says
 whether the listener has started. When started and not `PRIMARY`, compare the offered topics saved before with those
 saved now, then replace the list as today:
 
-- Newly on: with a `removed` row, delete the row if nothing was rated since, else turn it into `added`. With no
-  row, insert `added`.
+- Newly on, with no row: insert `added`.
+- Newly on, with a `removed` row and something rated since it: flip it to `added`, moving its old `changed_at` and
+  `rated_at_change` into the `prev_` columns.
+- Newly on, with a `removed` row and nothing rated since it: this undoes that change. If the `prev_` columns are set,
+  restore them (`added`, with its own `changed_at` and `rated_at_change`) and clear them; else delete the row.
 - Newly off: the mirror image.
 - A topic no longer offered that drops out of the saved list is the catalog's doing, not a change: no row.
 - The same set, in any order or with duplicates or unknown keys: no row is written or altered.
-- `changed_at = now`, `rated_at_change = profile.rated_segments(...)` at that moment, reset when a row flips.
+- `changed_at = now`, `rated_at_change = profile.rated_segments(...)` at that moment, reset when a row flips. So off and on again, or on and
+  off again, with nothing rated between always gives back exactly the mix there was before. One level is enough: a
+  restored row was made at a lower count, so the next toggle flips it and stores it again.
 - An empty list is refused as today and records nothing. Sign-up saves (not started) record nothing.
 
 Saving never calls a model. Return value, errors and routes are unchanged.
@@ -73,6 +82,7 @@ The exploration day count and slots do not change.
 
 - Your mix, Topics line: "Turn topics on or off. Changes start with your next episode." The saved message says the
   same in the past tense: "Saved. Your next episode takes them into account."
-- Sign-up step 1 says they can be changed any time in Your mix, and that changes start with the next episode.
+- Sign-up step 1, the line under the heading: "Pick at least one. You can change them any time in Your mix, and changes
+  start with your next episode." Said once: the yellow panel keeps its old words.
 
 Do not promise a story on a topic: some mornings have none.

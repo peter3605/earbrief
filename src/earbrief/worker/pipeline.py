@@ -63,6 +63,7 @@ from dataclasses import dataclass, field
 import httpx
 from sqlalchemy import Connection, text
 
+from earbrief import topic_mix
 from earbrief.cluster import ClusterConfig, ClusterReport, cluster
 from earbrief.guards import (
     SPEND_CAP_STAGE,
@@ -231,8 +232,9 @@ class PipelineError(RuntimeError):
 def _sync_topics_best_effort(conn: Connection, topics: Sequence[Topic]) -> None:
     """Load the topic catalog beside the allowlist; a failure is logged, never raised (EI-11).
 
-    The catalog does not feed the episode yet, so a bad one must not cost a morning. The
-    savepoint keeps the failed attempt from poisoning the run's transaction.
+    The catalog reaches ranking only through topic changes (``topic_mix.py``, EAR-B55), so a bad
+    one must not cost a morning (EI-11). The savepoint keeps the failed attempt from poisoning the
+    run's transaction.
     """
     try:
         with conn.begin_nested():
@@ -398,6 +400,19 @@ async def run_pipeline(
         guard("script", tokens=config.spend.script_tokens)
         result.script = ScriptReport()
         with result.timed("script"):
+            # Vectors for topics changed since sign-up (EAR-B55); without them, the old mix.
+            await topic_mix.ensure_vectors(
+                conn,
+                llm,
+                listener_id=listener_id,
+                model=config.normalize.embed_model,
+                budget=tokens,
+                fits=lambda n: spend.allows(
+                    tokens=n + config.script_reserve_tokens,
+                    characters=config.tts_reserve_characters,
+                ),
+                save=save,
+            )
             try:
                 await script(
                     conn,
@@ -410,6 +425,7 @@ async def run_pipeline(
                     can_spend=lambda n: spend.allows(tokens=n),
                     listener_id=listener_id,
                     window_end=window_end,
+                    embed_model=config.normalize.embed_model,
                 )
             except ScriptError as exc:
                 save()  # keeps the 'failed' status

@@ -19,7 +19,7 @@ from urllib.parse import quote
 
 from sqlalchemy import Connection, text
 
-from earbrief import feed_tokens, jobs, listeners, opml, preferences, topics
+from earbrief import feed_tokens, jobs, listeners, opml, preferences, topic_mix, topics
 from earbrief import profile as profiles
 from earbrief.account import _run
 from earbrief.llm import LLMClient, TokenBudget
@@ -139,11 +139,14 @@ def saved_keys(conn: Connection, listener_id: int) -> list[str]:
 def lock_listener(conn: Connection, listener_id: int) -> bool:
     """Lock the listener's row until commit and say whether onboarding already started it.
 
-    A double submit waits here for the first request, then finds the listener started.
+    A double submit waits here for the first request, then finds the listener started. Two saves
+    and account deletion wait here too. ``NO KEY UPDATE`` and not ``UPDATE``: the worker's
+    uncommitted ``episodes`` row holds a foreign-key lock on this row for as long as a script
+    takes, and a save must not wait for that (EAR-B55).
     """
     return (
         conn.execute(
-            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR UPDATE"),
+            text("SELECT started_at IS NOT NULL FROM listeners WHERE id = :l FOR NO KEY UPDATE"),
             {"l": listener_id},
         ).scalar()
         is True
@@ -168,12 +171,18 @@ def save_topics(
 ) -> list[str]:
     """Replace the listener's chosen topics with the offered ones among ``keys``.
 
-    Raises ``OnboardingError("no-topics")`` when none is offered; nothing changes then.
+    Raises ``OnboardingError("no-topics")`` when none is offered; nothing changes then. For a
+    started listener other than the primary, what the save turns on or off is recorded for the
+    next episode (:mod:`earbrief.topic_mix`); no model is called.
     """
+    # Locked before reading the old list, so two saves cannot both diff against it.
+    started = lock_listener(conn, listener_id)
+    offered = [t.key for t in onboarding_topics(conn)]
     wanted = set(keys)
-    valid = [t.key for t in onboarding_topics(conn) if t.key in wanted]
+    valid = [k for k in offered if k in wanted]
     if not valid:
         raise OnboardingError("no-topics")
+    before = set(saved_keys(conn, listener_id)).intersection(offered)
     conn.execute(text("DELETE FROM listener_topics WHERE listener_id = :l"), {"l": listener_id})
     for key in valid:
         conn.execute(
@@ -183,6 +192,8 @@ def save_topics(
             """),
             {"l": listener_id, "k": key, "now": now},
         )
+    if started and listener_id != listeners.PRIMARY:
+        topic_mix.record(conn, listener_id, before, valid, now=now)
     return valid
 
 

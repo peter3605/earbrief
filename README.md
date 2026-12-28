@@ -1327,7 +1327,7 @@ uv run pytest tests/test_web.py
     (the old link keeps working for seven days, `feed_tokens.GRACE`). With podcast links
     switched off, step 2 says so and offers no new link. `/onboarding/about`, the
     old middle step, only redirects. Chosen topics are stored in `listener_topics`; the ranking does not
-    read them yet. Every route is a 404 without a session or without a listener, and a started
+    read the table (see "Topic changes" below). Every route is a 404 without a session or without a listener, and a started
     user is sent to `/account` from step 1.
     Finishing is safe to submit twice (the listener row is locked, one setup row, one job) and
     the button disables on submit. With `FIRST_EPISODE_JOBS=1` it queues the first-episode job
@@ -1356,7 +1356,19 @@ uv run pytest tests/test_web.py
     app exports (`POST /account/mix/shows`, 5 an hour: one embeddings call that adds the shows to
     the listener's interests, at most 300 in all, and touches no rules, topics or ratings; a
     failure stores nothing); and the time zone. No script is needed. The old `/account/topics`
-    and `/account/rules` pages redirect to it. `/account/feed` ("Your podcast app") explains that the private
+    and `/account/rules` pages redirect to it.
+    **Topic changes** (EAR-B55; spec `docs/specs/topic-changes.md`, decision
+    `docs/decisions/0035-topic-changes-count.md`): topics turned on or off after sign-up, here or with
+    `PUT /api/v1/topics`, count from the next episode. A save records only the difference
+    (`topic_changes`) and calls no model; turning a topic back before anything is rated undoes the
+    change, restoring any earlier one. Before the listener's script, the worker embeds the
+    changed catalog topics if needed (one call, shared by all listeners in `topic_vectors`,
+    counted in `daily_spend`, skipped when it would eat into the script and TTS reserve). The
+    similarity part of ranking is then nudged toward added topics, fading over 60 ratings, and
+    away from removed ones; an exploration arm that belongs to a removed topic is sampled as
+    "everything else". Profile, rules, arms and ratings are not changed. The primary listener is
+    left out, and if anything fails the episode uses the old mix and the next run tries again.
+    `uv run pytest tests/test_topic_mix.py` covers it. `/account/feed` ("Your podcast app") explains that the private
     link cannot be shown
     again; `POST /account/feed-link` issues a new one, shown once with `no-store` beside the same podcast
     app buttons as sign-up step 2, and the old

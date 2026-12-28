@@ -142,7 +142,7 @@ job's. With no `morning_runs` row for the date, the check is as today.
 
 ## Onboarding and the subscribe page
 
-- **Double submit:** `onboarding.complete` locks the listener row (`SELECT ... FOR UPDATE`) first.
+- **Double submit:** `onboarding.complete` locks the listener row (`SELECT ... FOR NO KEY UPDATE`) first.
   If the listener is already started, it stores no second setup row and does not seed again. It
   still calls `finish`, so it returns a working token and the browser's last response shows a
   valid link. The "Make my episode" button is disabled on submit by a few lines of script in the page.

@@ -48,7 +48,7 @@ listener's rows.
   listener_id=...)`, returning the raw token. The old token keeps working for `feed_tokens.GRACE`
   (7 days), as onboarding's new-link button.
 - Topics reuse `onboarding.onboarding_topics`, `onboarding.saved_keys` and `onboarding.save_topics`
-  unchanged (the ranking does not read `listener_topics` yet: decision 0010).
+  unchanged. A change counts from the next episode (`docs/specs/topic-changes.md`).
 
 ## Pages
 

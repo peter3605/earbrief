@@ -8,8 +8,10 @@ forwarded newsletter nor a ``primary_only`` source (EAR-70) can be one of them, 
 with too few is marked ``hidden``: it stays in the file but is offered to nobody. The loader
 enforces that, so a bad file is refused at sync and not only in CI.
 
-The catalog does not feed the episode yet: nothing here filters or ranks stories. Contract:
-docs/specs/topic-catalog.md; decision: docs/decisions/0005-topic-catalog.md. Story EAR-51.
+Nothing here filters or ranks stories. The catalog reaches ranking only through topic changes
+(``topic_mix.py``, EAR-B55): names and descriptions become the vectors that nudge it, so editing
+a description causes a new embedding. Contract: docs/specs/topic-catalog.md; decision:
+docs/decisions/0005-topic-catalog.md. Story EAR-51.
 """
 
 from __future__ import annotations

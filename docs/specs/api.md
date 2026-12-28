@@ -202,7 +202,7 @@ Same auth and listener dependency as B26b.
 | `POST /api/v1/onboarding/about` | `{"want": str = "", "dont_want": str = "", "opml": str or null, "time_zone": str or null}`. `want` and `dont_want` are at most 2000 characters each; `opml` is the file's text, at most `opml.MAX_OPML_BYTES` UTF-8 bytes; a null `time_zone` means `DEFAULT_TIME_ZONE` | 201 `{"feed_url": str or null}`: `submit_about`. `feed_url` is built as the web builds it, and is null when `config.serves_feed` is false (the token is still issued, as on the web). The reply is `no-store` | 404, 409 `already_started` (the listener has started), 409 `topics_needed` (none chosen), 422 `time_zone`, 422 `opml`, 422 for a field over its limit, 429 (the web's `onboarding` scope and key, 5 an hour per user, checked after the zone and before any model call) |
 | `GET /api/v1/onboarding/first-episode` | none | 200 `{"state", "message"}` from `jobs.first_episode_state` and `jobs.MESSAGES`, `no-store` | 404 |
 
-- A second submit racing the first is serialized by `complete`'s `FOR UPDATE`. The loser gets a
+- A second submit racing the first is serialized by `complete`'s `FOR NO KEY UPDATE`. The loser gets a
   fresh token, as on the web; both replies are 201. Only one setup row and one job are written.
 - After onboarding, the app uses `GET /me` (`listener.started`), `POST /me/feed-link` for a new link,
   and `PUT /topics` for changes, all from B26b.

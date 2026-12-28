@@ -94,6 +94,7 @@
   "tests/test_time_zones.py": 6.5,
   "tests/test_time_zones_probes.py": 2.6,
   "tests/test_today_page.py": 3.0,
+  "tests/test_topic_mix.py": 57.8,
   "tests/test_token_rotation.py": 2.9,
   "tests/test_topics.py": 5.9,
   "tests/test_tts.py": 17.4,

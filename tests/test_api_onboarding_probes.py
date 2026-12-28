@@ -121,6 +121,40 @@ def test_two_real_concurrent_submits_are_serialized_and_write_one_setup_and_one_
             clean.execute(text("DELETE FROM topics WHERE key = :k"), {"k": TOPIC})
 
 
+def test_a_second_submit_waits_at_the_lock_and_then_sees_the_listener_started(
+    engine: Engine,
+) -> None:
+    """The lock itself (``FOR NO KEY UPDATE``, EAR-B55) makes the loser wait, so it learns that the
+    listener started and neither parses nor seeds again."""
+    with engine.begin() as setup:
+        listener = listeners.create(setup, "b55-lock-probe").id
+        setup.execute(text("UPDATE listeners SET started_at = NULL WHERE id = :l"), {"l": listener})
+    seen: list[bool] = []
+    try:
+        with engine.connect() as first:
+            first.begin()
+            assert onboarding.lock_listener(first, listener) is False
+
+            def second() -> None:
+                with engine.begin() as other:
+                    seen.append(onboarding.lock_listener(other, listener))
+
+            thread = threading.Thread(target=second)
+            thread.start()
+            thread.join(timeout=0.5)
+            blocked = thread.is_alive()
+            onboarding.finish(first, listener, now=NOW)
+            first.commit()
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+        assert blocked
+        assert seen == [True]
+    finally:
+        with engine.begin() as clean:
+            clean.execute(text("DELETE FROM feed_tokens WHERE listener_id = :l"), {"l": listener})
+            clean.execute(text("DELETE FROM listeners WHERE id = :l"), {"l": listener})
+
+
 # ── Strict ratings against a real segment ────────────────────────────────────
 
 

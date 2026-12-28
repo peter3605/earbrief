@@ -356,6 +356,10 @@ def test_the_ready_time_line_follows_the_first_episode_setting(
     assert ("usually ready within five minutes." in html) is on
     assert ("It arrives tomorrow morning." in html) is not on
     assert "news decides what makes it in." in html
+    # Under the heading, and said once (EAR-B55).
+    line = "You can change them any time in Your mix, and changes start with your next episode."
+    assert html.count(line) == 1 and html.index(line) < html.index('<aside class="episode"')
+    assert "change this any time" not in html
     done = finish_flow(site)
     assert ('data-state="queued"' in done) is on and ('data-state="none"' in done) is not on
     assert ("/onboarding/first-episode" in done) is on  # the poller

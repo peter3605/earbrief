@@ -134,6 +134,13 @@ def populate(env: Env, new_source, listener: int, owner: int, day: dt.date = DAY
     )
     conn.execute(
         text("""
+            INSERT INTO topic_changes (listener_id, topic_key, change, changed_at, rated_at_change)
+            VALUES (:l, 'world', 'added', now(), 0)
+        """),
+        {"l": listener},
+    )
+    conn.execute(
+        text("""
             INSERT INTO signin_links (token_hash, user_id, purpose, expires_at)
             VALUES (decode(md5(CAST(:u AS text)), 'hex'), :u, 'signin', now() + interval '1 hour')
         """),
@@ -207,7 +214,7 @@ def test_every_row_keyed_by_the_listener_or_user_is_deleted(two, conn: Connectio
     assert set(tables) == {
         "app_listen_events", "bandit_arms", "candidate_outcomes", "daily_spend", "episodes",
         "feed_tokens", "jobs", "listener_topics", "pipeline_runs", "preferences", "profile",
-        "raw_items", "sessions", "signin_links",
+        "raw_items", "sessions", "signin_links", "topic_changes",
     }  # fmt: skip
     keys = {"listener_id": env.me, "user_id": env.me_user}
     other = {"listener_id": env.them, "user_id": env.them_user}

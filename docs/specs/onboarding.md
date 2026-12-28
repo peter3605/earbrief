@@ -201,4 +201,4 @@ The edge cases each get a test:
 
 ## Since EAR-B26c
 
-The about step's logic is `onboarding.submit_about`, shared with `POST /api/v1/onboarding/about`. Its order (time zone, rate limit, OPML, seed, interpret, time zone saved, `complete` under `FOR UPDATE`, first-episode job when `FIRST_EPISODE_JOBS=1`) is in `docs/specs/api.md`, "Onboarding service and routes, B26c". It replaces the order given above.
+The about step's logic is `onboarding.submit_about`, shared with `POST /api/v1/onboarding/about`. Its order (time zone, rate limit, OPML, seed, interpret, time zone saved, `complete` under `FOR NO KEY UPDATE`, first-episode job when `FIRST_EPISODE_JOBS=1`) is in `docs/specs/api.md`, "Onboarding service and routes, B26c". It replaces the order given above.

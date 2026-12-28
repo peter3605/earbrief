@@ -12,7 +12,7 @@
 {% block content %}
   <p class="muted">Step 1 of 2</p>
   <h1 class="onboard-title">What do you want to hear about?</h1>
-  <p>Pick at least one. You can change this any time.</p>
+  <p>Pick at least one. You can change them any time in Your mix, and changes start with your next episode.</p>
   {% if error %}<p class="notice notice--error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/onboarding/topics" class="onboard"{% if not error %} data-detect-zone{% endif %}>
     <div class="onboard__choices">
