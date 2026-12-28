@@ -10,7 +10,7 @@ import here (`onboarding.md`). Access, session and origin rules are those of `ac
 |---|---|
 | `GET /account/mix` | The page. `?done=` picks a fixed `role="status"` message; unknown values say nothing. |
 | `GET /account/topics`, `GET /account/rules` | 303 to `/account/mix`, same guards. Query dropped. |
-| `POST /account/topics` | As today; then 303 to `/account/mix?done=topics`. |
+| `POST /account/topics` | Saves and records what changed (`topic-changes.md`); then 303 to `/account/mix?done=topics`. |
 | `POST /account/time-zone` | As today; then `?done=zone`. |
 | `POST /account/rules` | As today (limit first, then `add_rules`); then `?done=words` or `?done=no-change`. |
 | `POST /account/rules/toggle` | As today; then `/account/mix#words`. |
@@ -27,9 +27,9 @@ left column and own words take the right one; the DOM order stays as listed. Nav
 
 1. **Topics.** Checkboxes drawn as wrapped chips in their section colour, on = filled, off = outline, never
    colour alone (a tick when on). Same offered topics as sign-up (`topic_groups`); region topics under their
-   own small heading, opt-in. Button "Save topics". Line above: "Your topics shaped your mix when you signed
-   up. To hear more or less of something now, say it in your own words." (Saving topics does not change the
-   ranking today: decision 0010. The page must not promise that it does.)
+   own small heading, opt-in. Button "Save topics". Line above: "Turn topics on or off.
+   Changes start with your next episode." A topic turned on or off here nudges the mix from the next episode
+   (`docs/specs/topic-changes.md`, decision 0035). The page must not promise a story on any topic.
 2. **In your own words** (`id="words"`). Line: "Changes start with your next episode." One-line text field
    (`maxlength` = `preferences.MAX_TEXT`, label "Say what you want to change", placeholder "Less celebrity
    news") and "Add". Then what was said, newest first:

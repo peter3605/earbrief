@@ -389,7 +389,7 @@ Planned 2026-12-28. Nothing here is built until Peter starts the run.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B55 | Make topic changes count |  | todo |
+| EAR-B55 | Make topic changes count |  | in progress |
 | EAR-B56 | Say honestly when the episode arrives |  | todo |
 | EAR-B57 | Close two gaps in the podcast import | EAR-B55 | todo |
 

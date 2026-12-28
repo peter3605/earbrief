@@ -397,10 +397,15 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-26: fourteenth run (Phase J) finished; nothing in progress. Next: check CI on the last push, then wait for Peter to start run 15 (Phase K, planned 2026-12-28: EAR-B55 to EAR-B57). The iPhone app is now Phase L, run 16. EAR-B54, EAR-B44, EAR-B45a, EAR-B45, EAR-B46, EAR-B47 and EAR-B48 done. CI on 1c641b9 was red (stylesheet over 32 KB); the fix is in the EAR-B45 commit, 8bb32ac, whose CI is green. Next free decision number: 0035; next migration 0034. Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
+2026-12-28: fifteenth run started (Phase K: EAR-B55, EAR-B56, EAR-B57, then stop). In progress: **EAR-B55**. Its spec
+(`docs/specs/topic-changes.md`) and decision 0035 are committed before code; brief `work/tasks/EAR-B55.md`; next is the implementer.
+CI on 28fe400 is green and origin/main has nothing `loop/public` lacks. Next free decision number: 0036; next migration 0034
+(taken by EAR-B55). Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
+left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
 
 ## Log
 
+- 2026-12-28 fifteenth run started: Phase K.
 - 2026-12-25 fourteenth run started: Phase J.
 - 2026-12-25 EAR-B43 done (71dabc2). Fix round 1: non-finite numbers and null titles in `episode.json`, a gap above the footer in tall windows, the outlets claim test. Fix round 2: a stronger rating claim test, the marked row clears on an audio error. The tester once ran alongside the implementer by the orchestrator's mistake; that FAIL was void and it was rerun. Tester PASS, reviewer PASS. Known and left: while Chrome retries a cut download the row stays marked. No paid calls.
 - 2026-12-24 EAR-B39 done. After the primary, longest wait builds first, ties by a hash of date and id (decision 0028); a refused concurrent connect is retried once; `DEFAULT_SHARDS` 9 to 12 because B38's and B39's test files were unrecorded. One fix round. No paid calls.
