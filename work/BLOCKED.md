@@ -5,6 +5,12 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### The home page says "made for you each morning" (2026-12-28, from EAR-B56)
+
+While delivery by time zone is off, the run starts at 5am New York time, which is evening in Asia. The headline and the share card
+name no time and are your approved words, so the loop left them. **Assumed:** they stay. Say if you want other words, or turn on
+delivery by time zone (EAR-B32's checklist), which makes them true everywhere.
+
 ### Planning session: a guard refused a jq read of a saved Notion result (2026-12-28)
 The same refusal as on 2026-12-09: the board's road view was saved under `~/.claude/projects/` and a `jq` read of
 it was refused. One earlier read of that file, by the ID script, had gone through. After the refusal the saved

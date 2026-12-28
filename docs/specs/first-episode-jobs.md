@@ -9,7 +9,7 @@ differs.
 
 | Name | Where | Default | Meaning |
 |---|---|---|---|
-| `FIRST_EPISODE_JOBS` | web (box compose, set to `1` since EAR-67) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page keeps today's "first episode arrives tomorrow" line (EI-11). |
+| `FIRST_EPISODE_JOBS` | web (box compose, set to `1` since EAR-67) | unset | `1`: finishing onboarding queues a first-episode job. Anything else: no job is queued, and the subscribe page says the first episode is made in the next daily run (`delivery_words.first_episode`, EI-11). |
 
 The job runner itself needs no setting: with no queued jobs it does nothing.
 
@@ -156,11 +156,11 @@ job's. With no `morning_runs` row for the date, the check is as today.
 
   | State | When | Message |
   |---|---|---|
-  | `none` | no job (the setting off) | "Your first episode arrives tomorrow morning." |
+  | `none` | no job (the setting off) | `delivery_words.first_episode` (`docs/specs/delivery-words.md`) |
   | `queued` | job queued | "Your first episode is queued. It’s usually in your podcast app within five minutes." |
   | `running` | job running | "Your first episode is being made now." |
   | `published` | job published | "Your first episode is in your podcast app." |
-  | `later` | failed, skipped or stale | "Your first episode will arrive tomorrow morning." |
+  | `later` | failed, skipped or stale | the same words as `none` |
 
 - `GET /onboarding/subscribe` for a started user shows the same notice (no URL, as today).
 

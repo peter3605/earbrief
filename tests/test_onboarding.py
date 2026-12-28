@@ -618,8 +618,8 @@ def test_with_the_feed_off_a_later_visit_offers_no_link(
     assert "Podcast links are switched off right now" in html
     assert "shown once" not in html and "Get a new link" not in html
     assert "/onboarding/feed-link" not in html
-    assert (jobs.MESSAGES["queued"] in html) is jobs_on
-    assert jobs.MESSAGES["none"] not in html
+    assert (jobs.message("queued", False) in html) is jobs_on
+    assert jobs.message("none", False) not in html
 
 
 @pytest.mark.parametrize(
@@ -635,8 +635,9 @@ def test_step_two_names_the_place_of_the_zone(
 
 
 def test_job_messages_use_the_curly_apostrophe() -> None:
-    assert not [m for m in jobs.MESSAGES.values() if "'" in m]
-    assert "It\u2019s usually" in jobs.MESSAGES["queued"]
+    every = [jobs.message(s, on) for s in jobs.STATES for on in (False, True)]
+    assert not [m for m in every if "'" in m]
+    assert "It\u2019s usually" in jobs.message("queued", False)
 
 
 # ── Access (EI-4) ───────────────────────────────────────────────────────────
@@ -949,7 +950,7 @@ def test_no_sign_up_page_or_message_says_feed_rss_or_rule(
         words = visible_text(html)
         found = [words[max(m.start() - 80, 0) : m.end() + 40] for m in BANNED.finditer(words)]
         assert not found, found
-    for message in jobs.MESSAGES.values():
+    for message in [jobs.message(s, on) for s in jobs.STATES for on in (False, True)]:
         assert not BANNED.search(message), message
 
 

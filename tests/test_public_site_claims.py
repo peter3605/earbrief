@@ -91,7 +91,7 @@ def test_no_page_promises_a_first_episode_within_minutes_while_the_jobs_are_off(
     client: TestClient, route: str
 ) -> None:
     # FIRST_EPISODE_JOBS unset: onboarding queues nothing and the subscribe page says the first
-    # episode arrives tomorrow morning. The public pages must not say otherwise.
+    # episode comes from the next daily run. The public pages must not say otherwise.
     page = _text(client.get(route).text)
     assert "within minutes" not in page
     assert "queues their first episode" not in page

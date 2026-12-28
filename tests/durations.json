@@ -28,6 +28,7 @@
   "tests/test_delivery_tick.py": 173.9,
   "tests/test_delivery_tick_probes.py": 125.9,
   "tests/test_delivery_tick_probes_more.py": 136.0,
+  "tests/test_delivery_words.py": 4.1,
   "tests/test_eligibility.py": 5.0,
   "tests/test_email_in.py": 4.1,
   "tests/test_entry_points.py": 0.0,

@@ -220,7 +220,7 @@ def test_the_page_budget_for_speed_and_accessibility(on: TestClient, route: str)
 def test_the_first_episode_sentence_follows_the_first_episode_jobs_setting(
     conn: Connection, tmp_path: Path
 ) -> None:
-    # Off (the default): the next morning, no promise of minutes. On: the jobs build it within
+    # Off (the default): the next daily run, no promise of minutes. On: the jobs build it within
     # minutes. Read from the web app's own config; no database (EI-5).
     for jobs, minutes in ((False, False), (True, True)):
         cfg = dataclasses.replace(config(tmp_path), first_episode_jobs=jobs)
@@ -231,4 +231,4 @@ def test_the_first_episode_sentence_follows_the_first_episode_jobs_setting(
         finally:
             gen.close()
         assert ("within minutes" in page) is minutes
-        assert ("arrives the next morning" in page) is (not minutes)
+        assert ("is made in the next daily run" in page) is (not minutes)

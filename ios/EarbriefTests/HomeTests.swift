@@ -9,7 +9,7 @@ final class HomeTests: XCTestCase {
         let model = EpisodesModel(api: api)
         XCTAssertNil(model.emptyMessage)
         await model.load()
-        XCTAssertEqual(model.emptyMessage, "No episodes yet. Your first one arrives in the morning.")
+        XCTAssertEqual(model.emptyMessage, "No episodes yet. Your first one will appear here when it’s ready.")
         api.episodesResult = .success([Episode(id: 1, date: "2026-12-05", title: "T", durationSeconds: nil)])
         await model.load()
         XCTAssertNil(model.emptyMessage)

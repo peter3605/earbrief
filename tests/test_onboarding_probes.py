@@ -354,7 +354,10 @@ def test_the_ready_time_line_follows_the_first_episode_setting(
     invite(site)
     html = site.client.get("/onboarding/topics").text
     assert ("usually ready within five minutes." in html) is on
-    assert ("It arrives tomorrow morning." in html) is not on
+    assert (
+        "We\u2019ll make your first episode in the next daily run, "
+        "which starts at 5am New York time." in html
+    ) is not on
     assert "news decides what makes it in." in html
     # Under the heading, and said once (EAR-B55).
     line = "You can change them any time in Your mix, and changes start with your next episode."

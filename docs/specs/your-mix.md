@@ -43,7 +43,8 @@ left column and own words take the right one; the DOM order stays as listed. Nav
    - nothing said yet: "Nothing yet."
 3. **Podcasts you already follow.** "Import the list your podcast app exports (an OPML file). We use the show
    names and descriptions to shape your mix." File input and "Import".
-4. **Time zone.** The select, showing the current zone, and "Save time zone".
+4. **Time zone.** The select, showing the current zone, a hint saying when episodes are made
+   (`docs/specs/delivery-words.md`), and "Save time zone".
 
 `Rule.plain()` in `preferences.py`, beside `describe()` (which `/feedback` and admin keep). Target X: "everything",
 the topic key as words, the claim type as words + " stories", or the entity.

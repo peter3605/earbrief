@@ -556,7 +556,12 @@ def test_me_shows_the_account_and_its_listener(site: Api) -> None:
         "email": EMAIL,
         "status": "active",
         "apple_linked": False,
-        "listener": {"name": "ada", "started": False, "time_zone": "America/New_York"},
+        "listener": {
+            "name": "ada",
+            "started": False,
+            "time_zone": "America/New_York",
+            "delivery": "We start making your episode at 5am New York time every day.",
+        },
     }
     site.conn.execute(
         text("UPDATE listeners SET started_at = :t, time_zone = 'Europe/Paris' WHERE id = :l"),
@@ -566,6 +571,7 @@ def test_me_shows_the_account_and_its_listener(site: Api) -> None:
         "name": "ada",
         "started": True,
         "time_zone": "Europe/Paris",
+        "delivery": "We start making your episode at 5am New York time every day.",
     }
 
 

@@ -49,7 +49,7 @@
 
           <rect class="box" x="16" y="96" width="300" height="320" rx="10"/>
           <text class="title" x="30" y="119">Morning worker</text>
-          <text class="sub" x="302" y="119" text-anchor="end">05:00 ET, resumable</text>
+          <text class="sub" x="302" y="119" text-anchor="end">{{ run_start }}, resumable</text>
           {% for label, output in [
             ("Ingest", "raw items"),
             ("Normalize · LLM", "items + embeddings"),
@@ -107,7 +107,7 @@
         <li><strong>Onboarding.</strong> A new listener picks topics from a catalog, can say in their
           own words what they want more or less of, and gets a private feed link for their podcast app.
           {% if first_episode_jobs %}Finishing queues their first episode, which a worker job builds
-          within minutes.{% else %}Their first episode arrives the next morning.{% endif %}</li>
+          within minutes.{% else %}Their first episode is made in the next daily run.{% endif %}</li>
         <li><strong>One episode per listener a day.</strong> The shared stages run once; then each
           listener's episode is ranked, scripted, voiced and published in its own run (the box builds up to two at once), from the same pool of
           stories and with that listener's topics, rules and profile deciding what reaches them.

@@ -1,7 +1,8 @@
 <div class="field">
-  <label for="time_zone">Your time zone. Your episode is ready by 6am here.</label>
-  <select id="time_zone" name="time_zone">
+  <label for="time_zone">Your time zone</label>
+  <select id="time_zone" name="time_zone" aria-describedby="time_zone_hint">
     {% for zone in time_zones %}<option value="{{ zone }}"{% if zone == time_zone %} selected{% endif %}>{{ zone }}</option>
     {% endfor %}
   </select>
+  <p class="field__hint" id="time_zone_hint">{{ schedule_words }}</p>
 </div>

@@ -107,8 +107,8 @@ One multipart-free form holding everything sign-up asks for. In reading order:
     to start building it." or "1 topic picked." / "3 topics picked.".
   - Without script the stack and count are absent and the button works.
   - Always shown, true words: "Your topics shape it. The day's news decides what makes it in." and,
-    when `config.first_episode_jobs`, "It's usually ready within five minutes.", else "It arrives
-    tomorrow morning.". Never a length or a promise that each topic gets a story.
+    when `config.first_episode_jobs`, "It's usually ready within five minutes.", else the first-episode words
+    in `docs/specs/delivery-words.md`. Never a length or a promise that each topic gets a story.
 - **Pre-checked** as `onboarding.prechecked` says.
 
 **POST, in this order.** Every refusal re-renders step 1 with the boxes, the text and the zone as
@@ -147,7 +147,7 @@ Rendered by `POST /onboarding/topics`, `POST /onboarding/feed-link` and `GET /on
   page says "Podcast links are switched off right now; yours will appear on your account page." and
   shows no URL or app rows (EI-11).
 
-`_app_rows.html` is shared with `/account/feed-link`, and `jobs.MESSAGES` with the API and the iOS app:
+`_app_rows.html` is shared with `/account/feed-link`, and `jobs.message` with the API and the iOS app:
 both lose the word "feed" ("in your podcast app"). The states and JSON shape do not change.
 
 ### Card text and colour

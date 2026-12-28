@@ -35,7 +35,7 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
 
-from earbrief import audio_deletions, delivery, llm, runs, tts
+from earbrief import audio_deletions, delivery, delivery_words, llm, runs, tts
 from earbrief.db import database_url, display_database_url
 from earbrief.guards import global_cap_reached, set_spend, spend_so_far
 from earbrief.ingest import new_client
@@ -65,16 +65,8 @@ STALE_AFTER = dt.timedelta(minutes=20)
 QUIET_FROM = dt.time(4, 45)
 QUIET_UNTIL = dt.time(8, 0)
 
-#: What the subscribe page shows for each job state (docs/specs/first-episode-jobs.md).
-MESSAGES = {
-    "none": "Your first episode arrives tomorrow morning.",
-    "queued": (
-        "Your first episode is queued. It\u2019s usually in your podcast app within five minutes."
-    ),
-    "running": "Your first episode is being made now.",
-    "published": "Your first episode is in your podcast app.",
-    "later": "Your first episode will arrive tomorrow morning.",
-}
+#: The states :func:`first_episode_state` answers.
+STATES = ("none", "queued", "running", "published", "later")
 #: The states the page keeps polling in.
 LIVE_STATES = ("queued", "running")
 
@@ -107,6 +99,24 @@ def first_episode_state(conn: Connection, listener_id: int) -> str:
     if status is None:
         return "none"
     return status if status in ("queued", "running", "published") else "later"
+
+
+def message(state: str, by_time_zone: bool) -> str:
+    """What a page or the API says for a state (docs/specs/first-episode-jobs.md).
+
+    ``none`` and ``later`` wait for the daily run, so their words are
+    :mod:`earbrief.delivery_words`'s and follow the flag.
+    """
+    if state in ("none", "later"):
+        return delivery_words.first_episode(by_time_zone)
+    return {
+        "queued": (
+            "Your first episode is queued. "
+            "It\u2019s usually in your podcast app within five minutes."
+        ),
+        "running": "Your first episode is being made now.",
+        "published": "Your first episode is in your podcast app.",
+    }[state]
 
 
 # ── The lock ───────────────────────────────────────────────────────────────

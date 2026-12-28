@@ -199,7 +199,7 @@ no logic beyond binding.
 A `TabView` with Episodes, Topics, Rules and Settings.
 
 - **Episodes.** `GET /episodes`, newest first as served: title and date per row. Pull to refresh.
-  Empty: "No episodes yet. Your first one arrives in the morning." Rows do not open anything until
+  Empty: "No episodes yet. Your first one will appear here when it’s ready." Rows do not open anything until
   B28.
 - **Topics.** The same list as onboarding's topics, with "Save" (`PUT /topics`). On success show
   "Saved." On 422 `no_topics` "Pick at least one topic."
@@ -218,3 +218,9 @@ A `TabView` with Episodes, Topics, Rules and Settings.
 Cancelling the Apple sheet shows nothing. A pure `AppleSignIn.isCancel(_:)` (true for
 `ASAuthorizationError.canceled`) is checked before `appleFailed()` in both Apple handlers, and unit
 tested with `.canceled` and `.failed`.
+
+## Delivery times (EAR-B56)
+
+The app must not write a delivery time of its own: no "6am", "tomorrow morning" or "due in the morning", whatever a design picture
+shows. To say when an episode comes, show the server's sentence as it is: `listener.delivery` from `GET /api/v1/me`, or the
+first-episode `message`. If it is missing, say nothing about time. The words live in `docs/specs/delivery-words.md`.

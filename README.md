@@ -1218,7 +1218,7 @@ uv run pytest tests/test_web.py
 - **`GET /how-it-works`** is the engineering write-up that used to be on `/`: the architecture
   diagram, how listeners join, and the stages. Public and indexable. Both pages read only the sample's
   files, the sign-in switch, `PUBLIC_BASE_URL` and (`/how-it-works`'s first-episode sentence)
-  `FIRST_EPISODE_JOBS`, all config: never the database or listener data (EI-5). The
+  `FIRST_EPISODE_JOBS` and `DELIVERY_BY_TIME_ZONE` (the run's start time in its diagram), all config: never the database or listener data (EI-5). The
   public header has a short nav (How it works; Sign in only with sign-in on) and the footer links
   How it’s built, Privacy and Terms. The sample is served from `/static/sample/` and is not logged as a
   listen.
@@ -1460,7 +1460,7 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   | `POST /session` `{link_token}` | 201 `{token, expires_at}`; an invited user is activated | 401 `invalid_link`, 429 |
   | `POST /session/apple` `{identity_token, nonce}` | 201 `{token, expires_at}` | 404 (Apple off), 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 |
   | `DELETE /session` | 204, ends this token | 404 |
-  | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone} or null}` | 404 |
+  | `GET /me` | `{email, status, apple_linked, listener: {name, started, time_zone, delivery} or null}` | 404 |
   | `POST /me/apple` `{identity_token, nonce}` | 204, links Apple to this account | 404 (Apple off), 401 `unauthenticated` (a bad bearer), 401 `invalid_token` (a bad identity token), 409 `apple_conflict` |
   | `DELETE /me` | 204, deletes the account as `/account/delete` does | 404, 403 `admin`, 409 `busy` |
 
@@ -1597,7 +1597,7 @@ and 2 when `NTFY_TOPIC` is unset.
 |---|---|---|
 | `DAILY_SPEND_CAP_CENTS` | `33` | The most one episode date may spend |
 | `GLOBAL_DAILY_SPEND_CENTS` | *(none: no global cap)* | The most one episode date may spend across all listeners; no new listener episode starts past it. A positive integer: 0, a negative number or text logs a warning and means no cap. The box sets 300 once, in the shared settings, so every service that builds an episode (`worker`, `tick`, `jobs`) has it (Peter, 2026-12-10) |
-| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode arrives tomorrow morning. The box sets `1` on `web` (EAR-67) |
+| `FIRST_EPISODE_JOBS` | *(unset)* | Web service. `1`: finishing onboarding queues a first-episode job. Anything else: none is queued and the subscribe page says the first episode comes from the next daily run (`delivery_words.first_episode`). The box sets `1` on `web` (EAR-67) |
 | `LISTENER_CONCURRENCY` | `1` | How many listener episodes after the primary's run at once. An integer from 1 to 8: anything else logs a warning and means 1. The box sets `2` |
 | `LLM_CENTS_PER_MILLION_TOKENS` | `200` | One blended rate for every model. About twice the real gpt-4.1-mini + gpt-4.1 mix (~100), so the cap trips early. The box sets `100`: at 200 an ordinary day of 100-120k tokens trips the default cap |
 | `TTS_CENTS_PER_THOUSAND_CHARACTERS` | `3` | Set `1.5` for `tts-1` ($15 per million characters) |
@@ -1679,9 +1679,17 @@ Spec `docs/specs/time-zone-delivery.md` Part B, decision `docs/decisions/0015-ti
 (`src/earbrief/delivery.py`). With `DELIVERY_BY_TIME_ZONE` on, each listener's episode is built at
 05:00 in their own zone, dated by their local date, and missed at 06:00 local.
 
+**What pages and apps say about delivery (EAR-B56, `docs/specs/delivery-words.md`).**
+`src/earbrief/delivery_words.py` is the only place that writes a delivery time: with the flag off,
+"5am New York time" (when the one daily run starts; never converted, and no finish time is
+promised); with it on, "usually ready by 6am in your time zone". Sign-up, Your mix, Today, the
+subscribe page, `/how-it-works`, the first-episode reply and `listener.delivery` on `GET /api/v1/me`
+use it, and a test fails on a time written anywhere else.
+`uv run pytest tests/test_delivery_words.py`
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `DELIVERY_BY_TIME_ZONE` | *(unset: off)* | `1` or `true` turns it on; anything else is off, and every command behaves as before. Set on the box by Peter after merge, not in compose |
+| `DELIVERY_BY_TIME_ZONE` | *(unset: off)* | `1` or `true` turns it on; anything else is off, and every command behaves as before. Set on the box by Peter after merge, not in compose. `web` reads it too, through the same `DeliveryConfig`, for wording only |
 | `SHARED_REFRESH_MINUTES` | `180` | How long a tick reuses the shared stages (ingest, normalize, cluster) built by an earlier tick. Clamped to 30-1440; text means 180. Read only with the flag on |
 
 | Command | Flag off | Flag on |

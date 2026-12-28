@@ -69,7 +69,7 @@ open and close natively.
 - **No sections:** neutral colour, no tag. **No reasons:** the sentence above.
 - **No timed chapters:** the panel shows the heading, play and speed. No scrubber, Next, pair or list; one line
   says "This episode has no story list."
-- **No published episode:** `h1` "Your first episode", the first-episode message (`jobs.MESSAGES`) as
+- **No published episode:** `h1` "Your first episode", the first-episode message (`jobs.message`) as
   `role="status"` in the panel, a "Check again" link to `/account` while it is queued or running, and the
   podcast-app block. No audio element, no list.
 

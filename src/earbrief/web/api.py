@@ -34,6 +34,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from earbrief import (
     account,
     accounts,
+    delivery_words,
     episodes,
     jobs,
     listen_events,
@@ -118,6 +119,8 @@ class ListenerOut(BaseModel):
     name: str
     started: bool
     time_zone: str
+    #: When episodes are made, as a sentence to show as it is (EAR-B56).
+    delivery: str
 
 
 class MeOut(BaseModel):
@@ -494,13 +497,19 @@ def end_session(auth: Auth, conn: Tx) -> Response:
 @router.get(
     "/me", response_model=MeOut, summary="Who the token belongs to", responses=_responses(401, 404)
 )
-def me(auth: Auth, conn: Tx) -> MeOut:
+def me(request: Request, auth: Auth, conn: Tx) -> MeOut:
     summary = accounts.account_summary(conn, auth.user.user_id)
     assert summary is not None  # the session's join found this user a moment ago
     listener = None
     if summary.listener is not None:
         name, started, time_zone = summary.listener
-        listener = ListenerOut(name=name, started=started, time_zone=time_zone)
+        config: WebConfig = request.app.state.config
+        listener = ListenerOut(
+            name=name,
+            started=started,
+            time_zone=time_zone,
+            delivery=delivery_words.schedule(config.delivery_by_time_zone),
+        )
     return MeOut(
         email=summary.email,
         status=summary.status,
@@ -860,10 +869,12 @@ def post_about(
     summary="Where the first episode stands",
     responses=_responses(401, 404),
 )
-def get_first_episode(listener: Listener, conn: Tx) -> Response:
+def get_first_episode(request: Request, listener: Listener, conn: Tx) -> Response:
+    config: WebConfig = request.app.state.config
     state = jobs.first_episode_state(conn, listener)
+    message = jobs.message(state, config.delivery_by_time_zone)
     return JSONResponse(
-        FirstEpisodeOut(state=state, message=jobs.MESSAGES[state]).model_dump(),
+        FirstEpisodeOut(state=state, message=message).model_dump(),
         headers={"Cache-Control": "no-store"},
     )
 

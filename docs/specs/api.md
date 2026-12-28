@@ -104,7 +104,7 @@ episodes, ratings, feed link), B26c (onboarding).
 | `POST /api/v1/session` | `{"link_token"}` | 201 `{"token", "expires_at"}`: `consume_link`, then `create_session(kind="api")` | 401 `invalid_link`, 429 (20/hour per client address, scope `api-session`) |
 | `POST /api/v1/session/apple` | `{"identity_token", "nonce"}` | 201 `{"token", "expires_at"}` | 404 when `APPLE_BUNDLE_ID` unset, 401 `invalid_token`, 403 `not_invited`, 409 `apple_conflict`, 429 (same limit as above) |
 | `DELETE /api/v1/session` | none | 204: `end_session` on the bearer token | 404 |
-| `GET /api/v1/me` | none | 200 `{"email", "status", "apple_linked": bool, "listener": {"name", "started": bool, "time_zone"} or null}` | 404 |
+| `GET /api/v1/me` | none | 200 `{"email", "status", "apple_linked": bool, "listener": {"name", "started": bool, "time_zone", "delivery"} or null}` | 404 |
 | `POST /api/v1/me/apple` | `{"identity_token", "nonce"}` | 204: `link_apple` | 404 when unset, 401 `unauthenticated` for a bad bearer, 401 `invalid_token` for a bad identity token, 409 `apple_conflict` |
 | `DELETE /api/v1/me` | none | 204: `account.delete_account`, which also ends every session | 404, 403 `admin` (`CannotDelete("admin")`), 409 `busy` |
 
@@ -200,7 +200,7 @@ Same auth and listener dependency as B26b.
 | Method, path | Body | Reply | Errors |
 |---|---|---|---|
 | `POST /api/v1/onboarding/about` | `{"want": str = "", "dont_want": str = "", "opml": str or null, "time_zone": str or null}`. `want` and `dont_want` are at most 2000 characters each; `opml` is the file's text, at most `opml.MAX_OPML_BYTES` UTF-8 bytes; a null `time_zone` means `DEFAULT_TIME_ZONE` | 201 `{"feed_url": str or null}`: `submit_about`. `feed_url` is built as the web builds it, and is null when `config.serves_feed` is false (the token is still issued, as on the web). The reply is `no-store` | 404, 409 `already_started` (the listener has started), 409 `topics_needed` (none chosen), 422 `time_zone`, 422 `opml`, 422 for a field over its limit, 429 (the web's `onboarding` scope and key, 5 an hour per user, checked after the zone and before any model call) |
-| `GET /api/v1/onboarding/first-episode` | none | 200 `{"state", "message"}` from `jobs.first_episode_state` and `jobs.MESSAGES`, `no-store` | 404 |
+| `GET /api/v1/onboarding/first-episode` | none | 200 `{"state", "message"}` from `jobs.first_episode_state` and `jobs.message`, `no-store` | 404 |
 
 - A second submit racing the first is serialized by `complete`'s `FOR NO KEY UPDATE`. The loser gets a
   fresh token, as on the web; both replies are 201. Only one setup row and one job are written.

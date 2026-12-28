@@ -32,6 +32,10 @@ log = logging.getLogger(__name__)
 
 #: A listener is due from this local time for an hour.
 BUILD_FROM = dt.time(5, 0)
+#: New York time at which the one daily run starts while the flag is off. The timer that starts it
+#: (``earbrief-run``) lives in apps-infra: this is only what ``delivery_words`` says, and changing
+#: it moves no run.
+RUN_STARTS_NEW_YORK = dt.time(5, 0)
 #: The check names the missing from this local time for an hour.
 CHECK_FROM = dt.time(6, 0)
 DEFAULT_SHARED_REFRESH_MINUTES = 180

@@ -112,7 +112,7 @@ def test_finishing_onboarding_with_the_setting_on_queues_exactly_one_job(
     assert "Your first episode is queued." in html
     assert 'role="status"' in html and 'aria-live="polite"' in html
     assert "/onboarding/first-episode" in html and "Check again" in html
-    assert "arrives tomorrow morning" not in html
+    assert "in the next daily run" not in html
 
 
 def test_a_double_submit_stores_one_setup_row_and_one_job_and_a_working_token(
@@ -162,14 +162,17 @@ def test_feed_link_queues_nothing(conn, tmp_path, mail, clock) -> None:
     assert jobs_of(conn) == []
 
 
-def test_with_the_setting_off_no_job_is_queued_and_the_page_keeps_the_tomorrow_line(
+def test_with_the_setting_off_no_job_is_queued_and_the_page_says_the_next_daily_run(
     conn, tmp_path, mail, clock
 ) -> None:
     site = make(conn, tmp_path, mail, clock)
     invite(site)
     html = finish_flow(site)
     assert jobs_of(conn) == []
-    assert "You\u2019re set up. Your first episode arrives tomorrow morning." in html
+    assert (
+        "You\u2019re set up. We\u2019ll make your first episode in the next daily run, "
+        "which starts at 5am New York time."
+    ) in html
     assert "/onboarding/first-episode" not in html  # no polling script
 
 
@@ -205,9 +208,9 @@ def test_the_progress_route_answers_each_state_with_its_message(
     r = site.client.get("/onboarding/first-episode")
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-store"
-    assert r.json() == {"state": state, "message": jobs.MESSAGES[state]}
+    assert r.json() == {"state": state, "message": jobs.message(state, False)}
     page = site.client.get("/onboarding/subscribe")
-    assert escape(jobs.MESSAGES[state]).replace("&#x27;", "'") in page.text.replace(
+    assert escape(jobs.message(state, False)).replace("&#x27;", "'") in page.text.replace(
         "&#x27;", "'"
     ).replace("&#39;", "'")
     assert ("Check again" in page.text) is (state in ("queued", "running"))
@@ -218,7 +221,13 @@ def test_the_progress_route_says_none_when_no_job_was_queued(conn, tmp_path, mai
     invite(site)
     finish_flow(site)
     r = site.client.get("/onboarding/first-episode")
-    assert r.json() == {"state": "none", "message": "Your first episode arrives tomorrow morning."}
+    assert r.json() == {
+        "state": "none",
+        "message": (
+            "We\u2019ll make your first episode in the next daily run, "
+            "which starts at 5am New York time."
+        ),
+    }
     assert "first-episode" not in site.client.get("/onboarding/subscribe").text
 
 
@@ -240,7 +249,7 @@ def test_one_user_never_sees_anothers_job(conn, tmp_path, mail, clock) -> None:
     site.client.cookies.clear()
     invite(site, "b@x.test")
     r = site.client.get("/onboarding/first-episode")
-    assert r.json() == {"state": "none", "message": jobs.MESSAGES["none"]}
+    assert r.json() == {"state": "none", "message": jobs.message("none", False)}
     assert token not in r.text and "a@x.test" not in r.text
     # Nothing in the answer carries a token, a URL or an email, for the owner either.
     site.client.cookies.clear()

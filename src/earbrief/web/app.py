@@ -4,8 +4,9 @@
   earbrief is, the checked-in sample episode with an inline player, why it can be
   trusted, and the waitlist form when sign-in is on. ``GET /how-it-works`` is the
   architecture write-up. Both read the sample's files and the sign-in switch,
-  ``PUBLIC_BASE_URL`` (for Open Graph URLs) and ``FIRST_EPISODE_JOBS`` (the
-  first-episode sentence) only, all config: never the database or the
+  ``PUBLIC_BASE_URL`` (for Open Graph URLs), ``FIRST_EPISODE_JOBS`` (the
+  first-episode sentence) and ``DELIVERY_BY_TIME_ZONE`` (the run's start time)
+  only, all config: never the database or the
   request, so neither a token nor any listening data can reach them. The
   sample and its JSON are served from ``/static``, outside listen logging: a
   demo visitor is not the listener. :mod:`earbrief.web.sample` installs one.
@@ -159,6 +160,8 @@ from earbrief import (
     __version__,
     account,
     accounts,
+    delivery,
+    delivery_words,
     email_in,
     episodes,
     feed_tokens,
@@ -292,6 +295,9 @@ class WebConfig:
     #: The ``aud`` Sign in with Apple tokens must carry (EAR-B26a). ``None`` turns the API's Apple
     #: routes off.
     apple_bundle_id: str | None = None
+    #: ``DELIVERY_BY_TIME_ZONE`` as the worker reads it (EAR-B56). The web app uses it only for
+    #: what it says about when an episode arrives (:mod:`earbrief.delivery_words`).
+    delivery_by_time_zone: bool = False
 
     @classmethod
     def from_env(cls) -> WebConfig:
@@ -312,6 +318,7 @@ class WebConfig:
             max_active_listeners=_max_active_from_env(),
             first_episode_jobs=os.environ.get("FIRST_EPISODE_JOBS", "").strip() == "1",
             apple_bundle_id=os.environ.get("APPLE_BUNDLE_ID", "").strip() or None,
+            delivery_by_time_zone=delivery.DeliveryConfig.from_env().enabled,
         )
 
     @property
@@ -1180,7 +1187,11 @@ def create_app(
         return TEMPLATES.TemplateResponse(
             request,
             "how_it_works.html",
-            {**share_context("/how-it-works"), "first_episode_jobs": config.first_episode_jobs},
+            {
+                **share_context("/how-it-works"),
+                "first_episode_jobs": config.first_episode_jobs,
+                "run_start": delivery_words.run_start(config.delivery_by_time_zone),
+            },
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
@@ -1340,7 +1351,7 @@ def create_app(
         context: dict[str, object] = {"episode": None, "podcast_app": True}
         if summary is None:
             state = jobs.first_episode_state(conn, listener)
-            context["first_message"] = jobs.MESSAGES[state]
+            context["first_message"] = jobs.message(state, config.delivery_by_time_zone)
             context["check_again"] = state in jobs.LIVE_STATES
         else:
             episode = _published_episode(conn, summary.id, listener)
@@ -1439,7 +1450,7 @@ def create_app(
             started_only=token is None,
             links_on=config.serves_feed,
             first_state=state,
-            first_message=jobs.MESSAGES[state],
+            first_message=jobs.message(state, config.delivery_by_time_zone),
             time_zone=listener_zones.listener_time_zone(conn, user.listener_id).key,
         )
 
@@ -1467,6 +1478,8 @@ def create_app(
             want=want,
             time_zone=time_zone,
             first_episode_jobs=config.first_episode_jobs,
+            first_episode_words=delivery_words.first_episode(config.delivery_by_time_zone),
+            schedule_words=delivery_words.schedule(config.delivery_by_time_zone),
         )
 
     def posted_zone(request: Request, missing: str = listener_zones.DEFAULT_TIME_ZONE) -> str:
@@ -1580,7 +1593,7 @@ def create_app(
             return not_found(request)
         state = jobs.first_episode_state(conn, user.listener_id)
         response = JSONResponse(
-            {"state": state, "message": jobs.MESSAGES[state]},
+            {"state": state, "message": jobs.message(state, config.delivery_by_time_zone)},
             headers={"Cache-Control": "no-store"},
         )
         if user.renewed:
@@ -1633,6 +1646,7 @@ def create_app(
             typed=typed,
             max_text=preferences.MAX_TEXT,
             time_zone=zone.key,
+            schedule_words=delivery_words.schedule(config.delivery_by_time_zone),
         )
 
     @app.get("/account/mix", include_in_schema=False, dependencies=signin_guard)

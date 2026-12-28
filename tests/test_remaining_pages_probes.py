@@ -13,8 +13,7 @@ import pytest
 from sqlalchemy import Connection, text
 
 from conftest import NewSource
-from earbrief import preferences, why
-from earbrief.jobs import MESSAGES as FIRST_EPISODE_MESSAGES
+from earbrief import jobs, preferences, why
 from earbrief.listeners import PRIMARY
 from earbrief.web.app import FEEDBACK_MESSAGES, IMPORT_ERRORS, SESSION_COOKIE
 from test_accounts import TOKEN
@@ -49,7 +48,7 @@ def credentials(page: Read) -> set[str | None]:
         *why.TERM_SENTENCES.values(),
         why.EXPLORATION_SENTENCE,
         why.RULE_SENTENCE,
-        *FIRST_EPISODE_MESSAGES.values(),
+        *(jobs.message(state, flag) for state in jobs.STATES for flag in (False, True)),
         *(message for _, message in IMPORT_ERRORS.values()),
     ],
 )

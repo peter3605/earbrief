@@ -46,7 +46,7 @@
         {% endfor %}
       </ul>
       <p>Your topics shape it. The day’s news decides what makes it in.</p>
-      <p>{% if first_episode_jobs %}It’s usually ready within five minutes.{% else %}It arrives tomorrow morning.{% endif %}</p>
+      <p>{% if first_episode_jobs %}It’s usually ready within five minutes.{% else %}{{ first_episode_words }}{% endif %}</p>
       <button type="submit" class="button--large episode__go">Make my episode</button>
     </aside>
   </form>

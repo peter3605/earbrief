@@ -187,7 +187,10 @@ def test_account_shows_the_latest_published_episode_and_never_another_listeners(
 def test_account_without_an_episode_shows_the_first_episode_message(env: Env) -> None:
     html = env.client.get("/account").text
     assert 'role="status"' in html
-    assert "Your first episode arrives tomorrow morning." in html
+    assert (
+        "We\u2019ll make your first episode in the next daily run, "
+        "which starts at 5am New York time."
+    ) in html
     env.conn.execute(
         text("INSERT INTO jobs (listener_id, kind, status, created_at) "
              "VALUES (:l, 'first_episode', 'running', now())"),

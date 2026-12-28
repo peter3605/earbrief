@@ -101,10 +101,12 @@ def step_one(site: OSite) -> str:
 
 def test_step_one_has_a_labelled_select_with_et_selected_and_the_script(site: OSite) -> None:
     html = step_one(site)
+    assert '<label for="time_zone">Your time zone</label>' in html
+    assert '<select id="time_zone" name="time_zone" aria-describedby="time_zone_hint">' in html
     assert (
-        '<label for="time_zone">Your time zone. Your episode is ready by 6am here.</label>' in html
+        '<p class="field__hint" id="time_zone_hint">'
+        "We start making your episode at 5am New York time every day.</p>" in html
     )
-    assert '<select id="time_zone" name="time_zone">' in html
     assert '<option value="America/New_York" selected>' in html
     assert html.count(" selected>") == 1
     assert "Intl.DateTimeFormat().resolvedOptions().timeZone" in html
