@@ -213,6 +213,13 @@ def test_flag_off_worker_builds_every_zone_for_the_utc_date_with_todays_window(
             ("kir", "Pacific/Kiritimati"),
         )
     ]
+    # Started a day apart, so the longest wait is the lowest id (EAR-B39), not a hash tie.
+    with engine.begin() as conn:
+        for n, listener in enumerate(others):
+            conn.execute(
+                text("UPDATE listeners SET started_at = :s WHERE id = :l"),
+                {"s": dt.datetime(2026, 1, 1 + n, 12, tzinfo=UTC), "l": listener},
+            )
     start_morning(monkeypatch, config, day=today)
     calls = tick_calls(monkeypatch)
     monkeypatch.setattr(delivery, "due_listeners", lambda *_: pytest.fail("a tick ran"))

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick your topics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1D1A45}a:hover{color:#4A3FC4}
+button{font-family:inherit}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #4A3FC4;outline-offset:3px}
+</style>
+</helmet>
+<div style="font-family: 'Schibsted Grotesk', sans-serif; color: #1D1A45; background: #FFFFFF; font-size: 17px; line-height: 1.5; min-height: 900px">
+  <header style="max-width: 1216px; margin: 0 auto; padding: 16px 32px; display: flex; align-items: center; justify-content: space-between">
+    <a href="Main.dc.html" style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; text-decoration: none; padding: 6px 0">Earbrief</a>
+    <p style="margin: 0; font-size: 16px">Step 1 of 2</p>
+  </header>
+  <main style="max-width: 1280px; box-sizing: border-box; margin: 0 auto; padding: 32px 32px 72px; display: flex; flex-wrap: wrap; gap: 48px 64px; align-items: flex-start">
+    <div style="flex: 2 1 560px; min-width: 0">
+      <h1 style="margin: 0 0 8px; font-size: clamp(36px, 4.4vw, 56px); line-height: 1.02; letter-spacing: -0.04em; font-weight: 800">What do you want to hear about?</h1>
+      <p style="margin: 0 0 32px; font-size: 19px; color: #4C4972">Pick at least one. You can change this any time.</p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px">
+        <sc-for list="{{ topics }}" as="t" hint-placeholder-count="9">
+          <button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="min-height: 116px; padding: 16px; border: 2px solid {{ t.line }}; border-radius: 14px; background: {{ t.bg }}; color: #1D1A45; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; gap: 14px; text-align: left; cursor: pointer">
+            <span style="display: flex; justify-content: space-between; gap: 8px; align-items: flex-start">
+              <span style="font-size: 19px; line-height: 1.15; font-weight: 700; letter-spacing: -0.015em">{{ t.name }}</span>
+              <sc-if value="{{ t.on }}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="12" fill="#1D1A45"></circle><path d="M7 12.5l3.4 3.4L17.2 9" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+            </span>
+            <span style="font-size: 15px; line-height: 1.35">{{ t.about }}</span>
+          </button>
+        </sc-for>
+      </div>
+      <div style="margin-top: 32px; display: flex; flex-direction: column; gap: 8px">
+        <label for="own" style="font-size: 19px; font-weight: 700">Anything more specific?</label>
+        <textarea id="own" rows="2" placeholder="More about batteries. Less celebrity news." style="box-sizing: border-box; width: 100%; padding: 14px 16px; border: 2px solid #1D1A45; border-radius: 10px; font: inherit; color: #1D1A45; resize: vertical"></textarea>
+      </div>
+    </div>
+    <aside aria-label="Your episode so far" style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; background: #FFC633; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 20px">
+      <div>
+        <h2 style="margin: 0 0 4px; font-size: 26px; line-height: 1.15; letter-spacing: -0.03em">Your first episode</h2>
+        <p style="margin: 0" aria-live="polite">{{ summary }}</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px; height: 356px; border-radius: 12px; overflow: hidden; background: #F0B31E">
+        <sc-for list="{{ chosen }}" as="c" hint-placeholder-count="3">
+          <div style="flex: 1 1 0; min-height: 0; display: flex; align-items: center; padding: 0 18px; background: {{ c.color }}; font-size: 18px; font-weight: 700">{{ c.name }}</div>
+        </sc-for>
+      </div>
+      <a href="Today.dc.html" style="display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 10px; background: #1D1A45; color: #FFFFFF; font-size: 18px; font-weight: 700; text-decoration: none">Make my episode</a>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { on: { World: true, Technology: true, Science: true } }; }
+  renderVals() {
+    const all = [
+      ['World', 'World news', 'The biggest stories overnight', '#8FD0F5'],
+      ['Business', 'Business and markets', 'Markets, earnings, the Fed', '#9FE0B8'],
+      ['Technology', 'Technology', 'Big tech, products, regulation', '#C9C0FF'],
+      ['AI', 'Artificial intelligence', 'What shipped and what it can do', '#C9C0FF'],
+      ['Software', 'Software and cloud', 'News for developers', '#C9C0FF'],
+      ['Science', 'Science', 'Research, explained plainly', '#F5B6DA'],
+      ['Health', 'Health and medicine', 'Drug approvals, public health', '#F5B6DA'],
+      ['MLB', 'MLB', 'Orioles news for now', '#FFA58B'],
+      ['DC', 'DC traffic and weather', 'This morning in Washington', '#CDD3E4']
+    ];
+    const on = this.state.on;
+    const picked = all.filter((t) => on[t[0]]);
+    return {
+      topics: all.map((t) => ({ name: t[1], about: t[2], on: !!on[t[0]], bg: on[t[0]] ? t[3] : '#FFFFFF',
+        line: on[t[0]] ? '#1D1A45' : '#8582A6', pick: () => this.setState({ on: { ...on, [t[0]]: !on[t[0]] } }) })),
+      chosen: picked.map((t) => ({ name: t[1], color: t[3] })),
+      summary: picked.length ? 'About six minutes, ready soon after you sign up.' : 'Pick a topic to start building it.'
+    };
+  }
+}
+</script>
+</body>
+</html>

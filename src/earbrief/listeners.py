@@ -9,8 +9,11 @@ is taken.
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import re
 import zoneinfo
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Connection, text
@@ -56,7 +59,8 @@ def create(conn: Connection, name: str) -> Listener:
 
 
 def all_listeners(conn: Connection) -> list[Listener]:
-    """Every started listener, primary first: the order the daily run makes episodes in.
+    """Every started listener, in id order (primary first). A run builds them in
+    :func:`build_order`.
 
     A listener made by activation is unstarted (``started_at`` NULL) until onboarding finishes
     (EAR-55, decision 0007), and the run builds nothing for them.
@@ -67,6 +71,39 @@ def all_listeners(conn: Connection) -> list[Listener]:
             text("SELECT id, name FROM listeners WHERE started_at IS NOT NULL ORDER BY id")
         ).all()
     ]
+
+
+def build_order(conn: Connection, items: Sequence[tuple[Listener, dt.date]]) -> list[Listener]:
+    """The order a run builds these listeners in, each with the date being built for them.
+
+    The global spend cap can stop a morning part-way, so whoever has waited longest goes first
+    (EAR-B39, decision 0028): after the primary, by the date of their last episode published
+    before the date being built (else the UTC date they started), then by a hash of the date and
+    their id, which rotates ties daily. Episodes from that date on are ignored, so a rerun keeps
+    the order (EI-6). One query for everyone.
+    """
+    rows = conn.execute(
+        text("""
+            SELECT w.id, COALESCE(
+                (SELECT max(e.episode_date) FROM episodes e
+                 WHERE e.listener_id = w.id AND e.status = 'published'
+                   AND e.episode_date < w.day),
+                (l.started_at AT TIME ZONE 'UTC')::date
+            ) AS since
+            FROM unnest(CAST(:ids AS bigint[]), CAST(:days AS date[])) AS w(id, day)
+            JOIN listeners l ON l.id = w.id
+        """),
+        {"ids": [who.id for who, _ in items], "days": [day for _, day in items]},
+    ).all()
+    since = {row.id: row.since for row in rows}
+
+    def place(item: tuple[Listener, dt.date]) -> tuple[bool, dt.date, bytes, int]:
+        who, day = item
+        tie = hashlib.sha256(f"{day.isoformat()}:{who.id}".encode()).digest()
+        # A row gone or unstarted since the list was read has waited for nothing.
+        return who.id != PRIMARY, since.get(who.id) or day, tie, who.id
+
+    return [who for who, _ in sorted(items, key=place)]
 
 
 def by_name(conn: Connection, name: str) -> Listener:

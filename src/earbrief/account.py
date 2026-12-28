@@ -5,8 +5,9 @@ SQL or business logic, so the iOS API (EAR-B26) can call the same functions. Eac
 ``listener_id`` of the signed-in user and touches only that listener's rows (EI-4).
 
 ``delete_account`` removes every row of one listener and user (design 18.9, EAR-60b,
-``docs/specs/account-deletion.md``, decision 0013); the audio files go through a queue the worker
-drains (:mod:`earbrief.audio_deletions`).
+``docs/specs/account-deletion.md``, decision 0013); the audio files, the voiced texts in the cache
+among them (EAR-B40, decision 0029), go through queues the worker drains
+(:mod:`earbrief.audio_deletions`).
 
 Topics reuse :mod:`earbrief.onboarding` unchanged. Nothing here logs typed text, an email, a
 token or a feed URL (EI-8).
@@ -27,6 +28,7 @@ from sqlalchemy import Connection, text
 
 from earbrief import feed_tokens, jobs, listeners, preferences
 from earbrief.llm import LLMClient, TokenBudget
+from earbrief.tts import TTSConfig
 
 log = logging.getLogger(__name__)
 
@@ -225,6 +227,35 @@ _RETIRE_SPEND = text("""
 """)
 
 
+def _queue_cache_keys(conn: Connection, listener: int) -> None:
+    """Queue the voice-cache keys of the listener's segments, while the segments still exist.
+
+    The queue holds hashes only (EI-8). With voice settings the keys cannot be worked out from,
+    the account is deleted all the same: the cache cleanup removes the files within days.
+    """
+    rows = conn.execute(
+        text("""
+            SELECT s.kind, s.script_text, e.episode_date FROM segments s
+            JOIN episodes e ON e.id = s.episode_id
+            WHERE e.listener_id = :l
+        """),
+        {"l": listener},
+    ).all()
+    try:
+        keys = TTSConfig.from_env().segment_cache_keys(rows)
+    except Exception as exc:  # the type only: the message could quote a script
+        log.warning("account deletion: voice cache not queued: %s", type(exc).__name__)
+        return
+    if keys:
+        conn.execute(
+            text(
+                "INSERT INTO cache_deletions (cache_key) VALUES (:k) "
+                "ON CONFLICT (cache_key) DO NOTHING"
+            ),
+            [{"k": k} for k in sorted(keys)],
+        )
+
+
 def delete_account(conn: Connection, user_id: int, *, now: dt.datetime) -> None:
     """Delete the user's listener and everything keyed by it, in the caller's transaction.
 
@@ -286,6 +317,7 @@ def _delete_rows(conn: Connection, user_id: int) -> tuple[int, int]:
     )
     conn.execute(text(f"DELETE FROM listen_events WHERE episode_id IN ({mine})"), p)
     conn.execute(text("DELETE FROM app_listen_events WHERE listener_id = :l"), p)
+    _queue_cache_keys(conn, listener)
     conn.execute(text(f"DELETE FROM segments WHERE episode_id IN ({mine})"), p)
     for table in _LISTENER_TABLES:
         conn.execute(text(f"DELETE FROM {table} WHERE listener_id = :l"), p)

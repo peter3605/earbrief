@@ -4,7 +4,8 @@ Covers ``docs/specs/run-concurrency.md``:
 
 - **Settings** -- ``LISTENER_CONCURRENCY`` and ``GLOBAL_DAILY_SPEND_CENTS``: unset or bad
   values mean today's run, a bad one logs a warning.
-- **Order** -- unset means one run after another in id order; with concurrency the
+- **Order** -- unset means one run after another in build order (id order here:
+  ``add_listeners`` starts guests a day apart); with concurrency the
   primary runs alone first, the stories are built before anything runs in parallel, and
   never more than the limit is in flight.
 - **Rerun and isolation** -- one episode per listener and the same audio on a rerun
@@ -278,8 +279,16 @@ def start_morning(
 
 
 def add_listeners(engine: Engine, count: int) -> list[int]:
+    """Guests who started a day apart, in id order: with no episode yet, a run builds the longest
+    wait first (EAR-B39), so these tests' runs are in id order whatever the date's tie-break."""
     with engine.begin() as conn:
-        return [create(conn, f"guest{n}").id for n in range(1, count + 1)]
+        ids = [create(conn, f"guest{n}").id for n in range(1, count + 1)]
+        for n, listener in enumerate(ids):
+            conn.execute(
+                text("UPDATE listeners SET started_at = :s WHERE id = :l"),
+                {"s": dt.datetime(2020, 1, 1 + n, 12, tzinfo=dt.UTC), "l": listener},
+            )
+    return ids
 
 
 def episode_rows(engine: Engine, day: dt.date = DAY) -> dict[int, tuple[str, str | None]]:

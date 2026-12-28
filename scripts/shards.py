@@ -16,7 +16,7 @@ from pathlib import Path
 
 # The smallest M for which every shard's recorded total is at most 240 s, 2.5x headroom under the
 # 10-minute cap (decision 0021, EAR-69b). Shard 1's total includes SHARD1_EXTRA_S.
-DEFAULT_SHARDS = 9
+DEFAULT_SHARDS = 12
 # Seconds for shard 1's extra steps (ruff, the format check, alembic upgrade, the Worker tests):
 # about 7 s measured outside pytest on 2026-12-06, rounded up to the next 10 s.
 SHARD1_EXTRA_S = 10.0

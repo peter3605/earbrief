@@ -257,6 +257,7 @@ async def run_pipeline(
     shared: bool = True,
     topics: Sequence[Topic] | None = None,
     window_end: dt.datetime | None = None,
+    result: PipelineResult | None = None,
 ) -> PipelineResult:
     """Run ``episode_date``'s pipeline from wherever its last run stopped.
 
@@ -272,9 +273,14 @@ async def run_pipeline(
 
     ``window_end`` (EAR-B32b): a delivery tick's cutoff. The stories normalize, cluster and the
     script use end there (:func:`earbrief.script.window`); None keeps the day's own window.
+
+    ``result`` (EAR-B38): a result for this listener and date to fill in and return, so that a
+    caller still has what the run did when something other than a :class:`PipelineError` ends it.
     """
     status = episode_status(conn, episode_date, listener_id=listener_id)
-    result = PipelineResult(episode_date=episode_date, listener_id=listener_id, started_from=status)
+    if result is None:
+        result = PipelineResult(episode_date=episode_date, listener_id=listener_id)
+    result.started_from = status
     if status not in RESUME_AT:
         raise ValueError(f"episode {episode_date} has unknown status {status!r}")
     start = RESUME_AT[status]
@@ -366,8 +372,10 @@ async def run_pipeline(
             result.cluster = cluster(
                 conn, episode_date=episode_date, config=config.cluster, window_end=window_end
             )
-            result.stages_run.append("cluster")
             checkpoint()
+            # Listed only once committed: the next listener builds the stories otherwise
+            # (EAR-B38).
+            result.stages_run.append("cluster")
         log.info(
             "cluster: %d new stories, %d items joined existing ones",
             result.cluster.stories_created,

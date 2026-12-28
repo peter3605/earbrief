@@ -19,7 +19,8 @@ episode, open and sign-off included, into
 
 - **Cached by text hash.** The key is ``sha256`` of the text, voice, settings
   and model. The cache is files under ``$AUDIO_DIR/cache/``, so a run that
-  dies halfway keeps what it paid for, and a re-run makes no calls.
+  dies halfway keeps what it paid for, and a re-run makes no calls. A hit
+  sets the file's modified time, which the cache cleanup goes by (EAR-B40).
 - **CBR only.** v1 listening data maps byte offsets to time, which only works
   at a constant bitrate (section 8). Audio that is not CBR is re-encoded.
 - **One bad story segment does not sink the episode.** It is dropped and the
@@ -43,14 +44,16 @@ on every run.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -86,6 +89,9 @@ DATED_KINDS = frozenset({"local"})
 DROPPABLE_KINDS = frozenset({"story", "local"})
 
 DEFAULT_AUDIO_DIR = Path(__file__).resolve().parents[2] / "var" / "audio"
+
+#: What a cache key looks like. Anything else is never turned into a path, or removed (EAR-B40).
+CACHE_KEY = re.compile(r"[0-9a-f]{64}")
 
 
 # ── The boundary ───────────────────────────────────────────────────────────
@@ -394,6 +400,10 @@ class TTSConfig:
         """The cache key of one segment of ``episode_date``'s episode."""
         return self.cache_key(script_text, day=episode_date if kind in DATED_KINDS else None)
 
+    def segment_cache_keys(self, segments: Iterable[tuple[str, str, dt.date]]) -> set[str]:
+        """The cache keys of ``(kind, script_text, episode_date)`` rows."""
+        return {self.segment_cache_key(kind, script, date) for kind, script, date in segments}
+
     def cache_path(self, key: str) -> Path:
         return self.audio_dir / "cache" / f"{key}.mp3"
 
@@ -470,6 +480,10 @@ async def _voice(
     path = config.cache_path(config.segment_cache_key(row.kind, row.script_text, episode_date))
     if path.is_file():
         report.cache_hits += 1
+        # The modified time is when the file was last used, which the cleanup goes by
+        # (EAR-B40). Failing to set it must not stop the voicing (EI-11).
+        with contextlib.suppress(OSError):
+            os.utime(path)
         return path
     budget.check()
     speech = await client.synthesize(config.request(row.script_text))

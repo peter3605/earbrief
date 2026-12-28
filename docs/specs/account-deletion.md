@@ -78,9 +78,29 @@ removal runs:
 
 One function, best effort: a path that cannot be removed stays queued and is retried next time; any
 error is logged as one line and never fails the job tick or the morning run. Only names that are an
-id from `audio_deletions` are touched; never `cache/`, never anything outside `episodes/` and
-`segments/`. This is the only exception to audio cleanup's "an episode id with a row in `episodes`"
+id from `audio_deletions` are touched, never anything outside `episodes/` and `segments/`; `cache/`
+has its own rules, below. This is the only exception to audio cleanup's "an episode id with a row in `episodes`"
 rule.
+
+### The voice cache (EAR-B40, decision 0029)
+The cache holds the listener's voiced texts under a hash of the text, so the keys must be worked out
+before the segments go.
+
+- **Table** `cache_deletions (cache_key text PRIMARY KEY, queued_at timestamptz NOT NULL DEFAULT
+  now())`, migration 0033, additive (EI-10). It holds hashes only, and no listener or user column.
+- **Queue:** `_delete_rows`, before it deletes `segments`, works out `segment_cache_key` for every
+  segment of the listener's episodes and inserts the keys (`ON CONFLICT DO NOTHING`). Web and worker
+  share the voice settings in `box/docker-compose.box.yml`, so the keys match. If they cannot be
+  worked out (a bad `TTS_SETTINGS`), log one line (exception type only), queue none and delete the
+  account all the same: the 7-day cleanup removes the files.
+- **Drain:** in `audio_deletions.drain`, after the episode files and in a transaction of its own, so
+  neither part can stop the other. For each queued key: if any remaining segment has that key,
+  keep the file and drop the row; otherwise remove `cache/<key>.mp3`, a missing one counting as
+  removed, and drop the row. A file that cannot be removed keeps its row. A key that is not 64
+  lowercase hex characters is never turned into a path. With an empty queue, `segments` is not read.
+- It runs whether or not `AUDIO_CLEANUP` is set, as the rest of the drain does.
+- Texts no segment holds any more (a script written twice, a story dropped at voicing) cannot be
+  queued. The 7-day cleanup removes them.
 
 **S3:** the host's audio sync copies with no `--delete`. `docs/checklists/apps-infra/EAR-60b.md`
 adds `--delete`, so an object goes from S3 within an hour of its file leaving the box. Until Peter
@@ -126,6 +146,6 @@ applies it, S3 copies go when the EAR-65 lifecycle rule expires them.
 - **Audio:** after deletion and one `run-next` tick (and separately, the morning run's step, with
   `AUDIO_CLEANUP` unset), the
   files are gone and `audio_deletions` is empty; a file that cannot be removed stays queued; another
-  listener's files and `cache/` are untouched.
+  listener's files, and cache files no queued key names, are untouched.
 - **Migration 0027** upgrades and downgrades with rows.
 - **EI-8:** the log line has no email or token.

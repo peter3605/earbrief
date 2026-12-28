@@ -5,6 +5,10 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### CLAUDE.md rule 14 names the old shard count (2026-12-24, from EAR-B39)
+`DEFAULT_SHARDS` is now 12; rule 14 still says "now 9". Nothing breaks, since the rule points to
+`scripts/shards.py`. Please change the number, or drop it.
+
 ### GitHub Actions refused to start: billing (2026-12-10, eleventh run)
 
 CI, image and ci-gate on b9b232f (EAR-47d) and 7db3309 (the eleventh run's summary) failed in

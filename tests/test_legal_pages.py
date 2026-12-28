@@ -21,6 +21,7 @@ from sqlalchemy import Connection, text
 
 from conftest import NewSource
 from earbrief import accounts, opening
+from earbrief.audio_cleanup import CACHE_KEEP_DAYS
 from earbrief.judge import CRITERIA, JudgeConfig
 from earbrief.llm import FakeLLMClient
 from earbrief.web import create_app
@@ -70,6 +71,10 @@ PRIVACY_CLAIMS = {
     "no selling": "do not sell or share your data with anyone else",
     "retention": "Database backups are deleted within 100 days",
     "audio retention": "We keep the audio of your latest 50 episodes",
+    "clip retention": "The recorded clips we make them from are deleted within 8 days of their "
+    "last use, unless an unfinished episode still needs them",
+    "clips after deletion": "A recorded clip that also appears in someone else's episode stays, "
+    "and any other leftover clips are deleted within 8 days of their last use",
     "deletion": "You can delete your account from your account page",
     "ai": "Episodes are written and read by AI",
     "what deletion leaves": "What is left does not identify you",
@@ -129,6 +134,8 @@ def test_the_periods_on_the_privacy_page_match_the_code(client: TestClient) -> N
 
     assert f"your latest {FEED_LIMIT} episodes" in text
     assert f"It lasts {accounts.SESSION_TTL.days} days" in text
+    # The cleanup runs once a day, so a clip can outlive its keep period by one day.
+    assert text.count(f"within {CACHE_KEEP_DAYS + 1} days of their last use") == 2
 
 
 def test_the_privacy_page_does_not_offer_newsletter_forwarding(client: TestClient) -> None:
@@ -498,7 +505,8 @@ def test_the_retention_section_states_only_the_confirmed_periods(client: TestCli
     section = re.sub(r"<[^>]*>", " ", section)  # the words only, not the closing </h2>
 
     assert "Database backups are deleted within 100 days" in section
-    assert re.findall(r"\d+", section) == [str(FEED_LIMIT), "100"]
+    assert "within 8 days of their last use, unless an unfinished episode" in section
+    assert re.findall(r"\d+", section) == [str(FEED_LIMIT), str(CACHE_KEEP_DAYS + 1), "100"]
 
 
 def test_the_box_sets_the_contact_address_for_web_only() -> None:
