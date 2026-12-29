@@ -180,7 +180,7 @@ no logic beyond binding.
   `overcast://x-callback-url/add?url=` + the URL percent-encoded with no safe characters; Pocket
   Casts `pktc://subscribe/` + URL without scheme), tested with the same vectors as the Python
   tests. Say once that the link is shown only now and a new one can be made in Settings. With
-  `feed_url` null: "Your episodes will appear in the Episodes tab." Either way, "Done" goes to
+  `feed_url` null: "Your episodes will appear in the Today tab." Either way, "Done" goes to
   `.firstEpisode`.
 - **First episode.** `FirstEpisodeModel` calls `firstEpisode()` and shows `message` as the server
   sends it. While `state` is `queued` or `running` it polls every 10 s, for at most 15 minutes,
@@ -196,7 +196,8 @@ no logic beyond binding.
 
 ### Home (`listener.started == true`)
 
-A `TabView` with Episodes, Topics, Rules and Settings.
+A `TabView` with Episodes, Topics, Rules and Settings. (EAR-B49 replaces these with Today, Earlier and Your mix; see "The redesign's shell".
+What each list or form does with the API below still holds.)
 
 - **Episodes.** `GET /episodes`, newest first as served: title and date per row. Pull to refresh.
   Empty: "No episodes yet. Your first one will appear here when it’s ready." Rows do not open anything until
@@ -211,7 +212,7 @@ A `TabView` with Episodes, Topics, Rules and Settings.
   429 the table's sentence. After an add, reload.
 - **Settings.** B27a's settings plus "New feed link" (`POST /me/feed-link`): confirm first ("Your
   old link keeps working for 7 days"), then show the URL with Copy and the three app links. A 404
-  means the feed is off: "This server doesn't serve a feed. Listen in the Episodes tab."
+  means the feed is off: "This server doesn't serve a feed. Listen in the Today tab."
 
 ### Carried from B27a's review
 
@@ -224,3 +225,46 @@ tested with `.canceled` and `.failed`.
 The app must not write a delivery time of its own: no "6am", "tomorrow morning" or "due in the morning", whatever a design picture
 shows. To say when an episode comes, show the server's sentence as it is: `listener.delivery` from `GET /api/v1/me`, or the
 first-episode `message`. If it is missing, say nothing about time. The words live in `docs/specs/delivery-words.md`.
+
+## The redesign's shell (EAR-B49)
+
+Decision 0038. Look: `docs/design/redesign/README.md` and its `App*` pictures. Later stories fill the tabs: B50 Today and Earlier,
+B51 Now playing, B52 Your mix and Settings, B53 sign-in and sign-up.
+
+### Theme (`Views/Theme.swift`)
+
+- **Colours by role,** each with a light and a dark value equal to the web token of the same role in
+  `src/earbrief/web/static/earbrief.css`: background, surface, panel (`--stage`), text, muted, faint, rule, control, primary and
+  on-primary, signal and on-signal, hero and on-hero, player background (`--closing`), player idle, button and muted, danger, on-section.
+- **Section colours** by the API's section key (`world`, `business`, `tech`, `science`, `sports`). `politics`, `local`, null and any key the app
+  does not know get the neutral one. Text on a section colour is always on-section ink. The same in light and dark.
+- **Type** by role (display, title, heading, story, body, label, time...), all in Schibsted Grotesk, all scaling with Dynamic Type
+  (`relativeTo:`), headlines 800 with tight tracking, story titles 700, times in tabular figures. If the font is missing, the system font.
+- **Spacing**: page margin 20, gap between story blocks 3, corner radii, minimum target 44, button height 56.
+- Font file, licence: `ios/Earbrief/Fonts/`. `UIAppFonts` in `project.yml`.
+
+### Tabs and players
+
+- Tabs: Today, Earlier, Your mix, in that order, starting on Today. Each keeps its own navigation while another is shown.
+- Our tab bar: surface background, icon over label, selected in text colour and others in faint; selection shows by trait and not only by
+  colour. Labels stop growing at a size where all three fit; the large content viewer covers larger ones.
+- Mini player: above the tab bar on every tab and every screen pushed in one, whenever an episode is loaded and Now playing is not
+  shown. Ink, radius 14, at least 60 high: a bar in the current story's section colour, the current chapter's title on one line, a 40-point signal
+  play or pause button in a 44-point target. Tapping the rest opens Now playing. Content scrolls clear of it.
+- Now playing: a full-screen cover with a close button; the VoiceOver escape gesture closes it too.
+- `PlayerServices` is observable: the current player, whether Now playing is shown, `open(episodeID:)` (makes or reuses the player, shows Now
+  playing, starts a new one), `closeCurrent()`. When a session ends the cover goes as well.
+- **A stream that fails after a good load** (EAR-B49): the player stays loaded and shows its error sentence. The next play, from the button, the mini
+  player or the lock screen, fetches the episode again first, because the signed `audio_url` may have expired, prepares the new URL (or the downloaded
+  file), goes to the kept position and plays. The fetch failing leaves the same state with its sentence, and play can be tried again. It is
+  the same listen: no `start` or `stop` beyond what a pause and a resume send. Opening the current episode again after such a failure does the same.
+- `Segment.section` is an optional `{key, label}`; missing or null decodes as nil.
+
+### Sample screens (Debug only)
+
+- `-sample <scenario>` launches on made-up data: fake API, in-memory token, silent player whose clock moves only while playing,
+  temporary directories. `-screen <name>` opens a given screen. Unknown names stop with a clear message.
+- `scripts/ios-screens.sh <story id> <scenario>:<screen> ...` builds Debug, then for each pair saves
+  `docs/screens/<story id>/<scenario>-<screen>-<device>-<variant>.png`. Devices: its own simulators, `EAR-loop 17e` (390 by 844, the
+  pictures' size), `EAR-loop SE` and `EAR-loop Pro Max`, made when missing. Variants: light, dark and the largest accessibility text. It shuts
+  down only what it booted.

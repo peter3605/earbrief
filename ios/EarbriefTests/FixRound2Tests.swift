@@ -122,20 +122,15 @@ final class FixRound2Tests: XCTestCase {
     // MARK: services and system pauses
 
     func testClosingCurrentWorksAfterTheModelWouldHaveBeenFreed() async {
-        let player = FakeAudioPlayer()
-        let nowPlaying = FakeNowPlaying()
         let api = FakeAPI()
+        api.episodeResult = .success(sampleDetail())
         let queue = ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json"))
-        let services = PlayerServices(
-            api: api, queue: queue, downloads: DownloadStore(directory: dir.appendingPathComponent("E")))
-        do {
-            let m = model(player: player, nowPlaying: nowPlaying)
-            services.activate(m)
-            await m.open()
-        }
+        let ports = ShellPorts()
+        let services = ports.services(api: api, queue: queue, directory: dir)
+        await services.open(episodeID: 5).value  // nothing else holds the model
         services.closeCurrent()
-        XCTAssertTrue(player.calls.contains("stop"))
-        XCTAssertEqual(nowPlaying.cleared, 1)
+        XCTAssertTrue(ports.players[0].calls.contains("stop"))
+        XCTAssertEqual(ports.nowPlaying[0].cleared, 1)
     }
 
     func testARouteChangePauseIsNotResumedBySystemResume() async {

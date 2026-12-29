@@ -5,6 +5,22 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### PR #3 conflicts with `main`, so CI does not run on it (2026-12-29)
+
+Your two merges were squashes, so git sees the same work twice: any file edited here since then conflicts, and GitHub starts no pull request checks
+while a PR conflicts. 28b2975 and everything after it has had no CI run. The loop may not merge. `main` at 307ee37 has exactly the
+files of 7bd7a5a, which this branch already holds, so nothing from `main` can be lost by keeping this branch's side. **Needs you,** in
+`~/Repos/earbrief-loop`, when no run is going:
+
+    git fetch origin && git diff --stat 7bd7a5a origin/main    # must print nothing
+    git merge -s ours origin/main -m "Merge main (squashes of this branch)" && git push origin loop/public
+
+If the first command prints anything, `main` has other work and needs an ordinary merge instead. The same will happen after each squash merge; a merge commit
+avoids it. **Until then** the loop runs the full suite locally, in shards, in place of CI (`CLAUDE.md`, rule 14).
+
+### Reading saved tool output was refused again (2026-12-29, EAR-B49's review)
+Two shell reads under `~/.claude/projects/` were denied to the reviewer. It did not retry; it read the source files from the repo. Nothing was lost.
+
 ### `main` has a red CI run; the fix is in this branch (2026-12-29, from EAR-B57)
 
 CI failed on 7bd7a5a and on `main` (307ee37, your merge of #15) with one failing test, about the podcast import page. The fault is in

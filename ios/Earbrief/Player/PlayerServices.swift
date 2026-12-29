@@ -1,37 +1,68 @@
 import Foundation
+import Observation
 
-/// The app-wide pieces the player needs, made once in EarbriefApp.
+/// The app-wide pieces the player needs, made once in EarbriefApp, and the one current player
+/// (EAR-B49, decision 0038): it belongs to the app, not to a screen.
 @MainActor
+@Observable
 final class PlayerServices {
     let api: any EarbriefAPI
     let queue: ListenQueue
     let downloads: DownloadStore
+    /// What HomeView hands to `sessionBegan`; nil where nothing must touch the network.
+    let reachability: (any Reachability)?
 
-    init(api: any EarbriefAPI, queue: ListenQueue, downloads: DownloadStore) {
+    private let makeAudioPlayer: @MainActor () -> any AudioPlayer
+    private let makeNowPlaying: @MainActor () -> any NowPlaying
+    private let makeRemote: @MainActor () -> any RemoteCommands
+
+    init(
+        api: any EarbriefAPI, queue: ListenQueue, downloads: DownloadStore,
+        reachability: (any Reachability)? = NetworkReachability(),
+        makeAudioPlayer: @escaping @MainActor () -> any AudioPlayer = { AVPlayerAdapter() },
+        makeNowPlaying: @escaping @MainActor () -> any NowPlaying = { SystemNowPlaying() },
+        makeRemote: @escaping @MainActor () -> any RemoteCommands = { SystemRemoteCommands() }
+    ) {
         self.api = api
         self.queue = queue
         self.downloads = downloads
+        self.reachability = reachability
+        self.makeAudioPlayer = makeAudioPlayer
+        self.makeNowPlaying = makeNowPlaying
+        self.makeRemote = makeRemote
     }
 
-    /// The player that is open now, if any; one at a time.
-    private var current: PlayerModel?
+    /// The loaded or loading player, if any; one at a time, held until it is closed.
+    private(set) var current: PlayerModel?
+    /// Whether the Now playing cover is up.
+    var isNowPlayingShown = false
 
-    /// The player screen appeared: it becomes the current player, replacing (closing) any other.
-    func activate(_ model: PlayerModel) {
-        if let current, current !== model { current.close() }
+    /// Shows Now playing for an episode. The current episode keeps its player as it is (and loads
+    /// again if its first load failed); any other closes the current one and starts a new one.
+    /// The returned task is the load, for tests to wait on.
+    @discardableResult
+    func open(episodeID: Int) -> Task<Void, Never> {
+        isNowPlayingShown = true
+        if let current, current.episodeID == episodeID {
+            return Task { await current.open() }
+        }
+        current?.close()
+        let model = makeModel(episodeID: episodeID)
         current = model
+        return Task { await model.open() }
     }
 
-    /// The player screen was popped off the stack.
+    /// Ends the current player: its `stop` is sent and every control of it goes dead.
     func closeCurrent() {
         current?.close()
         current = nil
+        isNowPlayingShown = false
     }
 
-    func makeModel(episodeID: Int) -> PlayerModel {
+    private func makeModel(episodeID: Int) -> PlayerModel {
         PlayerModel(
-            episodeID: episodeID, api: api, player: AVPlayerAdapter(), sink: queue,
-            downloads: downloads, nowPlaying: SystemNowPlaying(), remote: SystemRemoteCommands(),
+            episodeID: episodeID, api: api, player: makeAudioPlayer(), sink: queue,
+            downloads: downloads, nowPlaying: makeNowPlaying(), remote: makeRemote(),
             makeTracker: { detail in
                 ListenTracker(
                     chapters: detail.segments.map { ($0.start, $0.end) }, episodeID: detail.id,
@@ -46,7 +77,7 @@ final class PlayerServices {
         if let reachability { queue.monitor(reachability) }
         queue.didLaunch()
     }
-    private var began = false
+    @ObservationIgnored private var began = false
 
     /// Sign-out and account deletion: the queue and every download go.
     /// The open player closes first, so the events it makes are cleared with the rest.

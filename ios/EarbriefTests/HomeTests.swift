@@ -128,7 +128,7 @@ final class HomeTests: XCTestCase {
         let model = FeedLinkModel(api: api)
         await model.confirm()
         XCTAssertNil(model.feedURL)
-        XCTAssertEqual(model.message, "This server doesn't serve a feed. Listen in the Episodes tab.")
+        XCTAssertEqual(model.message, "This server doesn't serve a feed. Listen in the Today tab.")
     }
 
     func testAppleCancelIsNotAFailure() {

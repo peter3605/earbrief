@@ -425,13 +425,19 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-28: fifteenth run finished. Nothing in progress. Next: Phase L (run 16), when Peter starts it; check CI first.
-Next free decision number: 0038; next migration 0035.
-Agents prefix test runs with `caffeinate -i`, one to three files at a time; `FRESH_DB=1` clears rows a killed run
-left. Screenshots: render with `scripts/render-pages.py`, serve locally, shoot with headless Chrome through an iframe of the target width.
+2026-12-28: sixteenth run, Phase L only (EAR-B49 to EAR-B53, the iPhone app), then stop. In progress: **EAR-B49**.
+Peter squash-merged run 13 to 15 as #14 (344d040) and #15 (307ee37); at 15:41 main's files were identical to 7bd7a5a. `loop/public`
+lacks only those two commits. Never merge or rebase them here.
+Next free decision number: 0038; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
+Agents prefix test runs with `caffeinate -i`.
 
 ## Log
 
+- 2026-12-29 EAR-B49 done, no fix rounds (one follow-up: a failed stream can be played again). Decision 0038. 276 iOS tests, tester and review
+  PASS, pictures compared. The review's `HomeView` point goes to EAR-B50, its sign-in form rows to EAR-B53.
+- 2026-12-29 EAR-B57-ci: CI was red on 7bd7a5a and `main` (page render script only). Fixed in 28b2975. PR #3 now conflicts with `main`
+  (squash merges), so no CI runs here until Peter merges `main` in (`BLOCKED.md`); full local shards at the end of the run instead.
+- 2026-12-28 sixteenth run started: Phase L. "Made for you each morning" stays (Peter).
 - 2026-12-28 fifteenth run started: Phase K.
 - EAR-B55 done after two fix rounds (undoing a flip lost an older change; a save waited for a script being written). Narrowed suites
   green, CI stands in for the full run. One comment line (`onboarding.py:8`) moved to EAR-B57.

@@ -30,6 +30,8 @@ targets:
         CFBundleName: Earbrief
         EarbriefAPIBaseURL: $(EARBRIEF_API_BASE_URL)
         UILaunchScreen: {}
+        UIAppFonts:
+          - SchibstedGrotesk.ttf
         UIBackgroundModes:
           - audio
         UISupportedInterfaceOrientations:
@@ -55,6 +57,8 @@ targets:
     sources:
       - path: EarbriefTests
       - path: ../docs/api/openapi.json
+        buildPhase: resources
+      - path: ../src/earbrief/web/static/earbrief.css
         buildPhase: resources
     dependencies:
       - target: Earbrief

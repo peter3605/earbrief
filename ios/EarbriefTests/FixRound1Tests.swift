@@ -69,34 +69,31 @@ final class FixRound1Tests: XCTestCase {
 
     func testClearLocalDataClosesThePlayerFirstSoNoEventSurvives() async {
         let api = FakeAPI()
+        api.episodeResult = .success(sampleDetail())
         let queue = ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json"))
-        let m = model(api: api, sink: queue)
-        let services = PlayerServices(
-            api: api, queue: queue, downloads: DownloadStore(directory: dir.appendingPathComponent("E")))
-        services.activate(m)
-        await m.open()
-        m.timeUpdated(0.5)
+        let services = ShellPorts().services(api: api, queue: queue, directory: dir)
+        await services.open(episodeID: 5).value
+        let m = services.current
+        m?.timeUpdated(0.5)
         XCTAssertFalse(queue.pending.isEmpty)
         services.clearLocalData()
-        m.close()  // what a disappearing view would do afterwards
+        m?.close()  // a late close changes nothing
         XCTAssertEqual(queue.pending, [])
     }
 
-    func testActivatingANewEpisodeClosesThePrevious() async {
-        let sink = RecordingSink()
-        let first = model(sink: sink)
-        let second = model(sink: RecordingSink())
+    func testOpeningANewEpisodeClosesThePrevious() async {
         let api = FakeAPI()
-        let services = PlayerServices(
-            api: api, queue: ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json")),
-            downloads: DownloadStore(directory: dir.appendingPathComponent("E")))
-        services.activate(first)
-        await first.open()
-        services.activate(second)
-        XCTAssertTrue(sink.events.contains { $0.kind == .stop })
-        let calls = sink.events.count
-        first.play()
-        XCTAssertEqual(sink.events.count, calls)
+        api.episodeResult = .success(sampleDetail())
+        api.listenResults = [.failure(APIError.transport)]  // the queue keeps every event
+        let queue = ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json"))
+        let services = ShellPorts().services(api: api, queue: queue, directory: dir)
+        await services.open(episodeID: 5).value
+        let first = services.current
+        await services.open(episodeID: 6).value
+        XCTAssertTrue(queue.pending.contains { $0.kind == .stop })
+        let calls = queue.pending.count
+        first?.play()
+        XCTAssertEqual(queue.pending.count, calls)
     }
 
     // MARK: interruptions and failures

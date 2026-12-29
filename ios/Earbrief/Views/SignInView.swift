@@ -28,7 +28,7 @@ struct SignInView: View {
                         .disabled(email.isEmpty || auth.isWorking)
                     if auth.linkRequested {
                         Text("If that address has an invite, a link is on its way.")
-                            .font(.footnote)
+                            .themeFont(.footnote)
                     }
                 }
                 Section("Paste the link from your email") {
@@ -39,9 +39,10 @@ struct SignInView: View {
                         .disabled(pasted.isEmpty || auth.isWorking)
                 }
                 if let message = auth.message {
-                    Section { Text(message).foregroundStyle(.red) }
+                    Section { Text(message).foregroundStyle(Theme.danger) }
                 }
             }
+            .themedScreen()
             .navigationTitle("Earbrief")
         }
     }

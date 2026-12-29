@@ -104,7 +104,7 @@ struct ListenTracker: Sendable {
         return [emit(.complete, finalChapter, last)]
     }
 
-    /// The player screen was left with playback stopped, or a new episode replaced this one.
+    /// A new episode replaced this one, or the login ended.
     mutating func closed(at position: Double) -> [ListenEvent] {
         playing = false
         last = position

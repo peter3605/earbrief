@@ -22,8 +22,17 @@ struct RootView: View {
     let auth: AuthModel
     let api: any EarbriefAPI
     let services: PlayerServices
+    var initialTab: AppTab = .today
 
     var body: some View {
+        screen
+            .themeFont(.body)
+            .foregroundStyle(Theme.text)
+            .tint(Theme.primary)
+    }
+
+    @ViewBuilder
+    private var screen: some View {
         switch AppRoute.for(auth.state) {
         case .checking:
             VStack(spacing: 16) {
@@ -51,35 +60,8 @@ struct RootView: View {
             OnboardingView(auth: auth, api: api)
         case .home:
             if case .signedIn(let me) = auth.state {
-                HomeView(auth: auth, api: api, services: services, me: me)
+                HomeView(auth: auth, api: api, services: services, me: me, tabs: AppTabs(initialTab))
             }
         }
-    }
-}
-
-struct HomeView: View {
-    let auth: AuthModel
-    let api: any EarbriefAPI
-    let services: PlayerServices
-    let me: Me
-    /// The Episodes stack; the player closes when its screen is popped off it.
-    @State private var episodesPath: [Episode] = []
-
-    var body: some View {
-        TabView {
-            NavigationStack(path: $episodesPath) { EpisodesView(model: EpisodesModel(api: api), services: services) }
-                .onChange(of: episodesPath) { _, path in
-                    if path.isEmpty { services.closeCurrent() }
-                }
-                .tabItem { Label("Episodes", systemImage: "headphones") }
-            NavigationStack { TopicsView(model: TopicsModel(api: api)) }
-                .tabItem { Label("Topics", systemImage: "list.bullet") }
-            NavigationStack { RulesView(model: RulesModel(api: api)) }
-                .tabItem { Label("Rules", systemImage: "slider.horizontal.3") }
-            NavigationStack { SettingsView(auth: auth, api: api, me: me) }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-        }
-        // A session is live here: flush what is waiting, and again whenever the network returns.
-        .task { services.sessionBegan(reachability: NetworkReachability()) }
     }
 }

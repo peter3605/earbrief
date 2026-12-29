@@ -1,0 +1,61 @@
+// The app put together on sample data, and the step that opens the asked-for screen.
+#if DEBUG
+import SwiftUI
+
+@MainActor
+struct SampleApp {
+    let request: SampleRequest
+    let api: any EarbriefAPI
+    let services: PlayerServices
+    let auth: AuthModel
+
+    init(request: SampleRequest) {
+        self.request = request
+        let api = SampleAPI(data: SampleData(scenario: request.scenario))
+        self.api = api
+        // A new temporary directory each launch, so nothing is read from an earlier one.
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sample-\(UUID().uuidString)")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NoNetworkProtocol.self]
+        let services = PlayerServices(
+            api: api,
+            queue: ListenQueue(api: api, fileURL: directory.appendingPathComponent("listen-queue.json")),
+            downloads: DownloadStore(
+                directory: directory.appendingPathComponent("audio"),
+                session: URLSession(configuration: configuration)),
+            reachability: nil,
+            makeAudioPlayer: { SilentAudioPlayer() },
+            makeNowPlaying: { SilentNowPlaying() },
+            makeRemote: { SilentRemoteCommands() })
+        self.services = services
+        let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "sample"))
+        auth.onSessionEnd = { services.clearLocalData() }
+        self.auth = auth
+    }
+
+    /// Starts the newest episode for the screens that need one, in its second chapter so the mini
+    /// player has a section colour.
+    func showScreen() async {
+        guard request.screen.plays, let newest = try? await api.episodes().first else { return }
+        // Let the tabs appear first, or the cover has nothing to come up over.
+        try? await Task.sleep(for: .milliseconds(600))
+        let load = services.open(episodeID: newest.id)
+        if request.screen == .mini { services.isNowPlayingShown = false }
+        await load.value
+        services.current?.jump(toChapter: 1)
+    }
+}
+
+struct SampleRootView: View {
+    let sample: SampleApp
+
+    var body: some View {
+        RootView(
+            auth: sample.auth, api: sample.api, services: sample.services,
+            initialTab: sample.request.screen.tab
+        )
+        .task { await sample.showScreen() }
+    }
+}
+#endif

@@ -1,41 +1,42 @@
 import SwiftUI
 
 struct PlayerView: View {
-    @State var model: PlayerModel
-    let services: PlayerServices
+    let model: PlayerModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var scrubbing: Double?
     @State private var whySegment: Segment?
 
     var body: some View {
         List {
-            if model.isLoading { ProgressView() }
+            if model.isLoading { ProgressView().themedRows() }
             if let detail = model.detail {
                 Section {
-                    Text(detail.title).font(.headline)
+                    Text(detail.title).themeFont(.heading)
                     scrubber
                     controls
                     speeds
                 }
+                .themedRows()
                 Section("Chapters") {
                     ForEach(Array(model.segments.enumerated()), id: \.offset) { index, segment in
                         chapterRow(index, segment)
                     }
                 }
+                .themedRows()
                 Section("Offline") { downloadRow(detail) }
+                    .themedRows()
             }
             if let message = model.message {
-                Section { Text(message).foregroundStyle(.red) }
+                Section { Text(message).foregroundStyle(Theme.danger) }
+                    .themedRows()
             }
         }
+        .themedScreen()
         .sheet(item: $whySegment) { segment in
             if let why = segment.why { SegmentWhyView(title: segment.title, content: WhyContent(why)) }
         }
         .navigationTitle("Now playing")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            services.activate(model)
-            await model.open()
-        }
     }
 
     private var scrubber: some View {
@@ -54,29 +55,39 @@ struct PlayerView: View {
                 Spacer()
                 Text(Self.clock(model.duration))
             }
-            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            .themeFont(.time).foregroundStyle(Theme.muted)
         }
     }
 
     private var controls: some View {
-        HStack(spacing: 24) {
-            Spacer()
-            Button { model.previousChapter() } label: { Image(systemName: "backward.end.fill") }
-                .accessibilityLabel("Previous chapter")
-            Button { model.skipBack() } label: { Image(systemName: "gobackward.15") }
-                .accessibilityLabel("Back 15 seconds")
-            Button { model.togglePlay() } label: {
-                Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.largeTitle)
-            }
-            .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-            Button { model.skipForward() } label: { Image(systemName: "goforward.30") }
-                .accessibilityLabel("Forward 30 seconds")
-            Button { model.nextChapter() } label: { Image(systemName: "forward.end.fill") }
-                .accessibilityLabel("Next chapter")
-            Spacer()
+        HStack(spacing: 12) {
+            Spacer(minLength: 0)
+            transport("backward.end.fill", "Previous chapter") { model.previousChapter() }
+            transport("gobackward.15", "Back 15 seconds") { model.skipBack() }
+            transport(
+                model.isPlaying ? "pause.circle.fill" : "play.circle.fill",
+                model.isPlaying ? "Pause" : "Play", font: .largeTitle
+            ) { model.togglePlay() }
+            transport("goforward.30", "Forward 30 seconds") { model.skipForward() }
+            transport("forward.end.fill", "Next chapter") { model.nextChapter() }
+            Spacer(minLength: 0)
         }
         .buttonStyle(.borderless)
-        .font(.title2)
+        // Five buttons stay on one line on the SE; the large content viewer covers larger sizes.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private func transport(
+        _ symbol: String, _ label: String, font: Font = .title2, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(font)
+                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
     }
 
     private var speeds: some View {
@@ -86,35 +97,66 @@ struct PlayerView: View {
         .pickerStyle(.segmented)
     }
 
+    /// At accessibility sizes the title takes its own line and the buttons sit under it.
     private func chapterRow(_ index: Int, _ segment: Segment) -> some View {
-        HStack {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Button { model.jump(toChapter: index) } label: {
                 HStack {
                     Image(systemName: index == model.currentChapter ? "speaker.wave.2.fill" : "circle")
-                        .foregroundStyle(.secondary)
-                    Text(segment.title).foregroundStyle(.primary)
-                    Spacer()
-                    Text(Self.clock(segment.start)).font(.footnote).foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
+                    // The time goes under the title when the text is large, or words would break.
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 4) {
+                            chapterTitle(segment)
+                            chapterTime(segment)
+                        }
+                        Spacer(minLength: 0)
+                    } else {
+                        chapterTitle(segment)
+                        Spacer(minLength: 4)
+                        chapterTime(segment)
+                    }
                 }
+                .frame(minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            if model.hasWhy(chapter: index) {
-                Button { whySegment = segment } label: { Image(systemName: "info.circle") }
-                    .accessibilityLabel("Sources and why: \(segment.title)")
-            }
-            if model.canRate(chapter: index) {
-                let rating = model.rating(ofChapter: index)
-                Button { Task { await model.rate(chapter: index, value: 1) } } label: {
-                    Image(systemName: rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
+            HStack(spacing: 4) {
+                if model.hasWhy(chapter: index) {
+                    icon("info.circle", "Sources and why: \(segment.title)") { whySegment = segment }
                 }
-                .accessibilityLabel("Thumbs up")
-                Button { Task { await model.rate(chapter: index, value: -1) } } label: {
-                    Image(systemName: rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                if model.canRate(chapter: index) {
+                    let rating = model.rating(ofChapter: index)
+                    icon(rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup", "Thumbs up") {
+                        Task { await model.rate(chapter: index, value: 1) }
+                    }
+                    icon(rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown", "Thumbs down") {
+                        Task { await model.rate(chapter: index, value: -1) }
+                    }
                 }
-                .accessibilityLabel("Thumbs down")
             }
         }
         .buttonStyle(.borderless)
+    }
+
+    private func chapterTitle(_ segment: Segment) -> some View {
+        Text(segment.title).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+    }
+
+    private func chapterTime(_ segment: Segment) -> some View {
+        Text(Self.clock(segment.start)).themeFont(.time).foregroundStyle(Theme.muted)
+    }
+
+    private func icon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 
     @ViewBuilder
@@ -125,10 +167,10 @@ struct PlayerView: View {
         case .downloading(let fraction):
             ProgressView(value: fraction) { Text("Downloading") }
         case .downloaded:
-            Text("Downloaded").foregroundStyle(.secondary)
+            Text("Downloaded").foregroundStyle(Theme.muted)
             Button("Remove download", role: .destructive) { model.removeDownload() }
         case .failed(let sentence):
-            Text(sentence).foregroundStyle(.red)
+            Text(sentence).foregroundStyle(Theme.danger)
             Button("Try again") { Task { await model.download() } }
         }
     }

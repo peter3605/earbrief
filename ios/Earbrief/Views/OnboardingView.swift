@@ -28,12 +28,13 @@ private struct TopicsStep: View {
     var body: some View {
         Form {
             Section("What should your daily briefing cover?") { TopicList(model: model.topics) }
-            if let message = model.shownMessage { Section { Text(message).foregroundStyle(.red) } }
+            if let message = model.shownMessage { Section { Text(message).foregroundStyle(Theme.danger) } }
             Section {
                 Button("Next") { Task { await model.nextFromTopics() } }
                     .disabled(!model.topics.canSave)
             }
         }
+        .themedScreen()
         .navigationTitle("Topics")
         .task { await model.loadTopics() }
     }
@@ -65,11 +66,12 @@ private struct AboutStep: View {
                     ForEach(model.zones, id: \.self) { Text($0).tag($0) }
                 }
             }
-            if let message = model.shownMessage { Section { Text(message).foregroundStyle(.red) } }
+            if let message = model.shownMessage { Section { Text(message).foregroundStyle(Theme.danger) } }
             Section {
                 Button("Next") { Task { await model.nextFromAbout() } }.disabled(model.isWorking)
             }
         }
+        .themedScreen()
         .navigationTitle("About you")
         .fileImporter(isPresented: $picking, allowedContentTypes: types) { result in
             guard case .success(let url) = result else { return }
@@ -87,10 +89,10 @@ private struct SubscribeStep: View {
         Form {
             if let feed = model.feedURL {
                 Section("Your private feed") {
-                    Text(feed).font(.footnote).textSelection(.enabled)
+                    Text(feed).themeFont(.footnote).textSelection(.enabled)
                     Button("Copy") { UIPasteboard.general.string = feed }
                     Text("This link is shown only now. You can make a new one in Settings.")
-                        .font(.footnote)
+                        .themeFont(.footnote)
                 }
                 Section("Open in a podcast app") {
                     ForEach(SubscribeLinks.make(feedURL: feed), id: \.name) { link in
@@ -98,10 +100,11 @@ private struct SubscribeStep: View {
                     }
                 }
             } else {
-                Section { Text("Your episodes will appear in the Episodes tab.") }
+                Section { Text("Your episodes will appear in the Today tab.") }
             }
             Section { Button("Done") { model.doneSubscribing() } }
         }
+        .themedScreen()
         .navigationTitle("Listen")
     }
 }
@@ -119,11 +122,12 @@ struct FirstEpisodeView: View {
         Form {
             Section {
                 if let message = first.message { Text(message) } else if first.error == nil { ProgressView() }
-                if let error = first.error { Text(error).foregroundStyle(.red) }
-                if let message = model.message { Text(message).foregroundStyle(.red) }
+                if let error = first.error { Text(error).foregroundStyle(Theme.danger) }
+                if let message = model.message { Text(message).foregroundStyle(Theme.danger) }
             }
             Section { Button("Go to my episodes") { Task { await model.finish() } } }
         }
+        .themedScreen()
         .navigationTitle("Your first episode")
         .task { await first.run() }
     }

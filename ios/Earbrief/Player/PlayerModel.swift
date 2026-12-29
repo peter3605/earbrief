@@ -38,6 +38,12 @@ final class PlayerModel {
     private var closed = false
     /// The system paused playback (an interruption or unplugged headphones), so it may resume.
     private var pausedBySystem = false
+    /// The stream failed after a good load: the next play fetches the episode again.
+    private var needsReload = false
+    /// Whether the reload should play when it lands; a pause meanwhile says no.
+    private var playAfterReload = false
+    /// The reload in flight, for tests to wait on.
+    private(set) var reloading: Task<Void, Never>?
     /// An update the jump guard dropped, kept so a second one that agrees with it resyncs.
     private var droppedUpdate: Double?
 
@@ -71,8 +77,13 @@ final class PlayerModel {
 
     /// Loads the episode and starts it, from the downloaded file when there is one.
     func open() async {
+        if needsReload {
+            await reload().value
+            return
+        }
         guard detail == nil, !isLoading else { return }
         isLoading = true
+        message = nil
         defer { isLoading = false }
         let loaded: EpisodeDetail
         do {
@@ -82,17 +93,7 @@ final class PlayerModel {
             return
         }
         guard !closed else { return }
-        let source: URL
-        if let local = downloads.localURL(for: loaded.id) {
-            source = local
-            playingLocalFile = true
-        } else if let streamed = URL(string: loaded.audioURL) {
-            source = streamed
-            playingLocalFile = false
-        } else {
-            message = AuthModel.sentence(for: APIError.decoding)
-            return
-        }
+        guard let source = source(for: loaded) else { return }
         detail = loaded
         tracker = makeTracker(loaded)
         for segment in loaded.segments {
@@ -104,12 +105,62 @@ final class PlayerModel {
         play()
     }
 
+    /// The downloaded file when there is one, else the stream.
+    private func source(for loaded: EpisodeDetail) -> URL? {
+        if let local = downloads.localURL(for: loaded.id) {
+            playingLocalFile = true
+            return local
+        }
+        if let streamed = URL(string: loaded.audioURL) {
+            playingLocalFile = false
+            return streamed
+        }
+        message = AuthModel.sentence(for: APIError.decoding)
+        return nil
+    }
+
+    /// The signed audio URL may have expired, so a failed stream starts over from a fresh fetch.
+    /// The tracker is kept: it is the same listen.
+    @discardableResult
+    private func reload() -> Task<Void, Never> {
+        playAfterReload = true
+        if let reloading { return reloading }
+        isLoading = true
+        message = nil
+        let task = Task { await self.fetchAgain() }
+        reloading = task
+        return task
+    }
+
+    private func fetchAgain() async {
+        defer {
+            isLoading = false
+            reloading = nil
+        }
+        let loaded: EpisodeDetail
+        do {
+            loaded = try await api.episode(id: episodeID)
+        } catch {
+            message = AuthModel.sentence(for: error)
+            return
+        }
+        guard !closed, let source = source(for: loaded) else { return }
+        detail = loaded
+        needsReload = false
+        player.load(source)
+        player.setRate(rate)
+        player.seek(to: position)
+        if playAfterReload { play() }
+    }
+
     private func wire() {
         player.onTime = { [weak self] seconds in self?.timeUpdated(seconds) }
         player.onEnded = { [weak self] in self?.itemEnded() }
         player.onFailed = { [weak self] in self?.playbackFailed() }
         player.onSystemPause = { [weak self] resumable in
-            guard let self, self.isPlaying else { return }
+            guard let self else { return }
+            self.playAfterReload = false
+            guard self.isPlaying else { return }
             self.pause()
             self.pausedBySystem = resumable
         }
@@ -124,6 +175,10 @@ final class PlayerModel {
 
     func play() {
         guard detail != nil, !isPlaying, !closed else { return }
+        if needsReload {
+            reload()
+            return
+        }
         pausedBySystem = false
         droppedUpdate = nil
         if duration > 0, position >= duration {
@@ -138,6 +193,7 @@ final class PlayerModel {
     }
 
     func pause() {
+        playAfterReload = false
         guard isPlaying, !closed else { return }
         pausedBySystem = false
         droppedUpdate = nil
@@ -205,7 +261,7 @@ final class PlayerModel {
         }
     }
 
-    /// The player screen was left, or another episode replaced this one.
+    /// Another episode replaced this one, or the login ended.
     func close() {
         guard !closed else { return }
         closed = true
@@ -222,7 +278,8 @@ final class PlayerModel {
     // MARK: from the player
 
     func timeUpdated(_ seconds: Double) {
-        guard !closed else { return }
+        // A failed item's clock says nothing about where the listener is.
+        guard !closed, !needsReload else { return }
         let limit = 0.5 * rate + 1
         if abs(seconds - position) <= limit {
             droppedUpdate = nil
@@ -259,6 +316,7 @@ final class PlayerModel {
     func playbackFailed() {
         guard !closed else { return }
         if isPlaying { pause() }
+        needsReload = true
         message = AuthModel.sentence(for: APIError.transport)
     }
 

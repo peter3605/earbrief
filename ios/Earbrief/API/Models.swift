@@ -107,6 +107,12 @@ struct SegmentWhy: Codable, Equatable, Sendable {
     }
 }
 
+/// A story's section, as the API names it (`Theme.sectionRole` picks its colour).
+struct SectionTag: Codable, Equatable, Sendable {
+    let key: String
+    let label: String
+}
+
 struct Segment: Codable, Equatable, Sendable {
     let segmentID: Int?
     let title: String
@@ -116,16 +122,18 @@ struct Segment: Codable, Equatable, Sendable {
     let source: SegmentSource?
     /// Nil for a null or missing `why`, so older or cached replies still decode.
     let why: SegmentWhy?
+    /// Nil for a null or missing `section`.
+    let section: SectionTag?
 
     enum CodingKeys: String, CodingKey {
-        case title, rating, source, why
+        case title, rating, source, why, section
         case segmentID = "segment_id"
         case start = "start_s"
         case end = "end_s"
     }
 
     init(segmentID: Int?, title: String, start: Double, end: Double, rating: Int?,
-         source: SegmentSource?, why: SegmentWhy? = nil) {
+         source: SegmentSource?, why: SegmentWhy? = nil, section: SectionTag? = nil) {
         self.segmentID = segmentID
         self.title = title
         self.start = start
@@ -133,6 +141,7 @@ struct Segment: Codable, Equatable, Sendable {
         self.rating = rating
         self.source = source
         self.why = why
+        self.section = section
     }
 
     init(from decoder: Decoder) throws {
@@ -144,6 +153,7 @@ struct Segment: Codable, Equatable, Sendable {
         rating = try c.decodeIfPresent(Int.self, forKey: .rating)
         source = try c.decodeIfPresent(SegmentSource.self, forKey: .source)
         why = try c.decodeIfPresent(SegmentWhy.self, forKey: .why)
+        section = try c.decodeIfPresent(SectionTag.self, forKey: .section)
     }
 }
 

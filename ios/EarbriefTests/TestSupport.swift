@@ -119,12 +119,19 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         await setRuleHook?()
         try setRuleResult.get()
     }
-    func episodes() async throws -> [Episode] { try episodesResult.get() }
+    var episodesCalls = 0
+    func episodes() async throws -> [Episode] { episodesCalls += 1; return try episodesResult.get() }
     var episodeResult: Result<EpisodeDetail, Error> = .failure(APIError.notFound)
     var episodeCalls: [Int] = []
+    /// Per-episode replies, ahead of `episodeResult`.
+    var episodeResults: [Int: Result<EpisodeDetail, Error>] = [:]
+    /// Runs before a load returns, so a test can hold it.
+    var episodeHook: ((Int) async -> Void)?
     func episode(id: Int) async throws -> EpisodeDetail {
         episodeCalls.append(id)
-        return try episodeResult.get()
+        let result = episodeResults[id] ?? episodeResult
+        await episodeHook?(id)
+        return try result.get()
     }
     var rateResult: Result<Void, Error> = .success(())
     var rateSent: [(episodeID: Int, segmentID: Int, rating: Int)] = []
@@ -171,3 +178,20 @@ func ruleGroup(id: Int = 1, rules: [(Int, Bool)] = [(0, true), (1, false)]) -> R
 let sampleMe = Me(
     email: "a@example.com", status: "active", appleLinked: false,
     listener: ListenerInfo(name: "A", started: true, timeZone: "America/New_York"))
+
+/// A `PlayerServices` on fakes, keeping every port it made, one of each per player.
+@MainActor
+final class ShellPorts {
+    private(set) var players: [FakeAudioPlayer] = []
+    private(set) var nowPlaying: [FakeNowPlaying] = []
+    private(set) var remotes: [FakeRemote] = []
+
+    func services(api: FakeAPI, queue: ListenQueue, directory: URL) -> PlayerServices {
+        PlayerServices(
+            api: api, queue: queue,
+            downloads: DownloadStore(directory: directory.appendingPathComponent("E")), reachability: nil,
+            makeAudioPlayer: { let made = FakeAudioPlayer(); self.players.append(made); return made },
+            makeNowPlaying: { let made = FakeNowPlaying(); self.nowPlaying.append(made); return made },
+            makeRemote: { let made = FakeRemote(); self.remotes.append(made); return made })
+    }
+}

@@ -17,40 +17,44 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Signed in as") { Text(me.email) }
-            if !me.appleLinked {
-                Section {
-                    SignInWithAppleButton(.continue) { request in
-                        rawNonce = AppleSignIn.configure(request)
-                    } onCompletion: { result in
-                        handleApple(result)
-                    }
-                    .frame(height: 44)
-                } header: {
-                    Text("Link Sign in with Apple")
-                }
+            Group {
+              Section("Signed in as") { Text(me.email) }
+              if !me.appleLinked {
+                  Section {
+                      SignInWithAppleButton(.continue) { request in
+                          rawNonce = AppleSignIn.configure(request)
+                      } onCompletion: { result in
+                          handleApple(result)
+                      }
+                      .frame(height: 44)
+                  } header: {
+                      Text("Link Sign in with Apple")
+                  }
+              }
+              Section("Feed link") {
+                  Button("New feed link") { feed.ask() }.disabled(feed.isWorking)
+                  if let url = feed.feedURL {
+                      Text(url).themeFont(.footnote).textSelection(.enabled)
+                      Button("Copy") { UIPasteboard.general.string = url }
+                      ForEach(feed.links, id: \.name) { link in Link(link.name, destination: link.url) }
+                      Text("This link is shown only now.").themeFont(.footnote)
+                  }
+                  if let message = feed.message { Text(message).themeFont(.footnote) }
+              }
+              Section {
+                  Button("Sign out") { Task { await auth.signOut() } }
+                  Button("Delete account", role: .destructive) {
+                      typed = ""
+                      confirmingDelete = true
+                  }
+              }
+              if let message = auth.message {
+                  Section { Text(message).foregroundStyle(Theme.danger) }
+              }
             }
-            Section("Feed link") {
-                Button("New feed link") { feed.ask() }.disabled(feed.isWorking)
-                if let url = feed.feedURL {
-                    Text(url).font(.footnote).textSelection(.enabled)
-                    Button("Copy") { UIPasteboard.general.string = url }
-                    ForEach(feed.links, id: \.name) { link in Link(link.name, destination: link.url) }
-                    Text("This link is shown only now.").font(.footnote)
-                }
-                if let message = feed.message { Text(message).font(.footnote) }
-            }
-            Section {
-                Button("Sign out") { Task { await auth.signOut() } }
-                Button("Delete account", role: .destructive) {
-                    typed = ""
-                    confirmingDelete = true
-                }
-            }
-            if let message = auth.message {
-                Section { Text(message).foregroundStyle(.red) }
-            }
+            .themedRows()
         }
+        .themedScreen()
         .navigationTitle("Settings")
         .alert("Make a new feed link?", isPresented: Binding(
             get: { feed.confirming }, set: { if !$0 { feed.cancel() } })) {

@@ -157,3 +157,7 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       accessibility should be 95 or more.
 - [ ] EAR-B43: paste the home page's address into Messages or Slack. The preview should show the new
       yellow picture with the running order (old previews can be cached for days).
+- [ ] EAR-B49: on a phone, play an episode, close Now playing, change tabs, then lock the phone. The audio
+      should carry on each time, the mini player should show the story, and the lock-screen buttons should work.
+      Then play one that is not downloaded, turn on airplane mode until it stops with an error, turn it off and press play: it
+      should go on from the same place. Do it once more pressing play on the lock screen.

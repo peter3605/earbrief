@@ -23,7 +23,7 @@ protocol AudioPlayer: AnyObject {
     func pause()
     func seek(to seconds: Double)
     func setRate(_ rate: Double)
-    /// Stops and releases the item (the player screen closed).
+    /// Stops and releases the item (the player closed).
     func stop()
 }
 

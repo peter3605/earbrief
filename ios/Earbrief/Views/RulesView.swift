@@ -10,8 +10,9 @@ struct RulesView: View {
                 Button("Add") { Task { await model.add() } }
                     .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || model.isWorking)
-                if let message = model.message { Text(message).font(.footnote) }
+                if let message = model.message { Text(message).themeFont(.footnote) }
             }
+            .themedRows()
             ForEach(model.groups, id: \.id) { group in
                 Section(group.text) {
                     ForEach(group.rules, id: \.index) { rule in
@@ -20,9 +21,11 @@ struct RulesView: View {
                             set: { _ in Task { await model.toggle(preferenceID: group.id, index: rule.index) } }))
                     }
                 }
+                .themedRows()
             }
         }
-        .navigationTitle("Rules")
+        .themedScreen()
+        .navigationTitle("In your own words")
         .refreshable { await model.load() }
         .task { await model.load() }
     }

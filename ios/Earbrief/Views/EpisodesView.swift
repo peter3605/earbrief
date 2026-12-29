@@ -1,3 +1,4 @@
+// The Earlier tab: the episode list, until EAR-B50 draws it.
 import SwiftUI
 
 struct EpisodesView: View {
@@ -7,24 +8,26 @@ struct EpisodesView: View {
     var body: some View {
         List {
             if let empty = model.emptyMessage {
-                Text(empty)
+                Text(empty).themedRows()
             }
             ForEach(model.episodes, id: \.id) { episode in
-                NavigationLink(value: episode) {
+                Button { services.open(episodeID: episode.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(episode.title)
-                        Text(episode.date).font(.footnote).foregroundStyle(.secondary)
+                        Text(episode.title).themeFont(.story)
+                        Text(episode.date).themeFont(.footnote).foregroundStyle(Theme.muted)
                     }
+                    .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .themedRows()
             }
             if let message = model.message {
-                Text(message).foregroundStyle(.red)
+                Text(message).foregroundStyle(Theme.danger).themedRows()
             }
         }
-        .navigationTitle("Episodes")
-        .navigationDestination(for: Episode.self) { episode in
-            PlayerView(model: services.makeModel(episodeID: episode.id), services: services)
-        }
+        .themedScreen()
+        .navigationTitle("Earlier")
         .refreshable { await model.load() }
         .task { await model.load() }
     }

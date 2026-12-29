@@ -1554,8 +1554,12 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app.md`, decision
 0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
 Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
-OPML file, subscribe links, first-episode state), and tabs for Episodes, Topics, Rules and Settings
-(new feed link, sign out, link Apple, delete account). Tapping an episode opens the player (B28b):
+OPML file, subscribe links, first-episode state), and three tabs (EAR-B49, decision 0038): Today (the
+newest episode and Play), Earlier (every episode) and Your mix (Topics, "In your own words" and
+Settings: new feed link, sign out, link Apple, delete account). Opening an episode shows Now playing
+over the tabs (B28b); closing it or changing tab keeps it playing, with a mini player above the tab
+bar. After a stream fails, the next play fetches the episode again, because the signed audio URL may
+have expired, and carries on from the same place. It has:
 chapters, background and lock-screen audio, downloads for offline listening, thumbs, and start,
 complete, skip and stop events per chapter, queued on disk while offline and sent to
 `POST /api/v1/listen-events`. Each story chapter has an info button (`info.circle`, "Sources and why: <title>") that opens the sources-and-why sheet (`SegmentWhyView`, text from `WhyContent`): the reasons, the source count and the outlets as links, from the `why` already in the episode reply, with no network call and no change to playback. The unit tests cover the tracker, queue, model and downloads; playback
@@ -1570,6 +1574,9 @@ on a device is checked after merge.
 - **Tests:** `scripts/ios-test.sh` generates the Xcode project from `ios/project.yml` (XcodeGen),
   builds the app and runs the unit tests on the first available iPhone simulator, with no signing.
   It ends with `== ios checks passed`.
+- **Look:** colours, type and spacing are in `ios/Earbrief/Views/Theme.swift`, matched to the web's
+  `earbrief.css` by a test. `scripts/ios-screens.sh` saves screenshots of made-up sample screens,
+  which exist only in Debug builds.
 - **CI does not build it**, and neither does `scripts/test.sh`: macOS runners cost money. Run the
   script before merging a change under `ios/`.
 - **The schema check:** the tests read `docs/api/openapi.json` and fail if a route the client calls

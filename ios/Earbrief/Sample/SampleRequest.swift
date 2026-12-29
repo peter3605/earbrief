@@ -1,0 +1,62 @@
+// Sample screens (EAR-B49, docs/specs/ios-app.md): `-sample <scenario> -screen <name>` launches the
+// app on made-up data for scripts/ios-screens.sh. All of this folder is Debug only, and none of it
+// touches the Keychain, the network or a stored file.
+//
+// A new scenario is a case of `SampleScenario` and its data in SampleData; a new screen is a case
+// of `SampleScreen` here.
+#if DEBUG
+import Foundation
+
+enum SampleScenario: String, CaseIterable {
+    case ready, empty
+}
+
+enum SampleScreen: String, CaseIterable {
+    case today, earlier, mix, playing, mini
+
+    var tab: AppTab {
+        switch self {
+        case .today, .playing: .today
+        case .earlier: .earlier
+        case .mix, .mini: .mix
+        }
+    }
+
+    /// Whether the screen needs an episode playing.
+    var plays: Bool { self == .playing || self == .mini }
+}
+
+struct SampleRequest: Equatable {
+    let scenario: SampleScenario
+    let screen: SampleScreen
+
+    struct Invalid: Error, Equatable {
+        let message: String
+    }
+
+    /// Nil without `-sample`. `-screen` defaults to Today.
+    static func parse(_ arguments: [String]) throws -> SampleRequest? {
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag) else { return nil }
+            return index + 1 < arguments.count ? arguments[index + 1] : ""
+        }
+        guard let name = value(after: "-sample") else { return nil }
+        guard let scenario = SampleScenario(rawValue: name) else {
+            throw Invalid(message: "Unknown sample scenario '\(name)'. Known: \(names(SampleScenario.self)).")
+        }
+        let screenName = value(after: "-screen") ?? SampleScreen.today.rawValue
+        guard let screen = SampleScreen(rawValue: screenName) else {
+            throw Invalid(message: "Unknown sample screen '\(screenName)'. Known: \(names(SampleScreen.self)).")
+        }
+        guard !screen.plays || !SampleData(scenario: scenario).episodes.isEmpty else {
+            throw Invalid(message: "Sample screen '\(screenName)' needs an episode; '\(name)' has none.")
+        }
+        return SampleRequest(scenario: scenario, screen: screen)
+    }
+
+    private static func names<T: CaseIterable & RawRepresentable>(_: T.Type) -> String
+    where T.RawValue == String {
+        T.allCases.map(\.rawValue).joined(separator: ", ")
+    }
+}
+#endif

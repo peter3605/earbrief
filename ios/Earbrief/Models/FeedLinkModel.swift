@@ -28,7 +28,7 @@ final class FeedLinkModel {
         do {
             feedURL = try await api.newFeedLink()
         } catch APIError.notFound {
-            message = "This server doesn't serve a feed. Listen in the Episodes tab."
+            message = "This server doesn't serve a feed. Listen in the Today tab."
         } catch {
             message = AuthModel.sentence(for: error)
         }
