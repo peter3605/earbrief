@@ -5,11 +5,20 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### `main` has a red CI run; the fix is in this branch (2026-12-29, from EAR-B57)
+
+CI failed on 7bd7a5a and on `main` (307ee37, your merge of #15) with one failing test, about the podcast import page. The fault is in
+`scripts/render-pages.py`, a script that renders pages for tests: it did not hand the import its own database connection. The site does not
+use that script, so this failure is no sign of a problem with real imports. The run 15 summary should have waited for that CI run.
+**Needs you:** nothing urgent. `main` goes green when you merge the commit "EAR-B57: Give the page script the import's transactions".
+
 ### The home page says "made for you each morning" (2026-12-28, from EAR-B56)
 
 While delivery by time zone is off, the run starts at 5am New York time, which is evening in Asia. The headline and the share card
 name no time and are your approved words, so the loop left them. **Assumed:** they stay. Say if you want other words, or turn on
 delivery by time zone (EAR-B32's checklist), which makes them true everywhere.
+
+Answer (2026-12-28): it stays.
 
 ### Planning session: a guard refused a jq read of a saved Notion result (2026-12-28)
 The same refusal as on 2026-12-09: the board's road view was saved under `~/.claude/projects/` and a `jq` read of

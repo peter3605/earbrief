@@ -25,6 +25,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -37,7 +38,14 @@ from earbrief.llm import OfflineLLMClient
 from earbrief.mailer import FakeMailer
 from earbrief.preferences import RESPONDERS
 from earbrief.web import create_app
-from earbrief.web.app import SESSION_COOKIE, TEMPLATES, WebConfig, get_conn, get_tx
+from earbrief.web.app import (
+    SESSION_COOKIE,
+    TEMPLATES,
+    WebConfig,
+    get_conn,
+    get_transactions,
+    get_tx,
+)
 
 FEED = "feed-" + "f" * 30
 ADMIN = "admin-" + "a" * 30
@@ -497,6 +505,8 @@ def render(out: Path) -> list[Path]:
 
             app.dependency_overrides[get_conn] = _conn
             app.dependency_overrides[get_tx] = _conn
+            # The import opens its own short transactions (EAR-B57): they must be this one too.
+            app.dependency_overrides[get_transactions] = lambda: lambda: nullcontext(conn)
             episode = seeded["episode"]
             onboarding = {SESSION_COOKIE: seeded["onboarding_session"]}
             mine = {SESSION_COOKIE: seeded["session"]}
