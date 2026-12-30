@@ -10,7 +10,8 @@ struct HomeView: View {
     let me: Me
     @State private var tabs: AppTabs
     @State private var keyboardShown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shared = SharedEpisodes()
+    @Environment(\.scenePhase) private var scenePhase
 
     init(
         auth: AuthModel, api: any EarbriefAPI, services: PlayerServices, me: Me,
@@ -24,15 +25,20 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let episodes = shared.model(auth: auth, api: api, services: services)
         VStack(spacing: 0) {
             TabView(selection: $tabs.selected) {
-                stack(.today) { TodayView(model: EpisodesModel(api: api), services: services) }
-                stack(.earlier) { EpisodesView(model: EpisodesModel(api: api), services: services) }
+                stack(.today) {
+                    TodayView(
+                        model: episodes, services: services, api: api, me: me,
+                        changeMix: { tabs.selected = .mix })
+                }
+                stack(.earlier) { EpisodesView(model: episodes, services: services, me: me) }
                 stack(.mix) { YourMixView(auth: auth, api: api, me: me) }
             }
             // With the keyboard up the bar would ride on top of it; the system's hides behind it.
             if !keyboardShown {
-                bottomBar
+                BottomBar(services: services, selection: $tabs.selected)
             }
         }
         .background(Theme.background)
@@ -47,6 +53,11 @@ struct HomeView: View {
         }
         // A session is live here: flush what is waiting, and again whenever the network returns.
         .task { services.sessionBegan(reachability: services.reachability) }
+        // Coming to the front and the network returning each load the list again.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await episodes.load() } }
+        }
+        .onChange(of: services.networkReturns) { Task { await episodes.load() } }
     }
 
     private func stack(_ value: AppTab, @ViewBuilder content: () -> some View) -> some View {
@@ -54,13 +65,35 @@ struct HomeView: View {
             .toolbar(.hidden, for: .tabBar)
             .tag(value)
     }
+}
 
-    private var bottomBar: some View {
+/// Makes the list Today and Earlier share, once.
+@MainActor
+private final class SharedEpisodes {
+    private var made: EpisodesModel?
+
+    func model(auth: AuthModel, api: any EarbriefAPI, services: PlayerServices) -> EpisodesModel {
+        if let made { return made }
+        let model = EpisodesModel(api: api, saved: services.saved, hasNetwork: { services.hasNetwork })
+        model.beforeLoad = { await auth.recheck() }
+        made = model
+        return model
+    }
+}
+
+/// The mini player over the tab bar. A view of its own, so that what changes as an episode plays
+/// does not redraw the tabs.
+private struct BottomBar: View {
+    let services: PlayerServices
+    @Binding var selection: AppTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         let state = MiniPlayerState.make(
             detail: services.current?.detail, chapter: services.current?.currentChapter ?? 0,
             isPlaying: services.current?.isPlaying ?? false,
             nowPlayingShown: services.isNowPlayingShown)
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             if let state {
                 MiniPlayer(
                     state: state, open: { services.isNowPlayingShown = true },
@@ -68,7 +101,7 @@ struct HomeView: View {
                 )
                 .transition(.opacity)
             }
-            AppTabBar(selection: $tabs.selected)
+            AppTabBar(selection: $selection)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state != nil)
     }

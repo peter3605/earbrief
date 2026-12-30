@@ -162,6 +162,7 @@ def test_topics_are_listed_in_catalog_order_with_the_chosen_ones_marked(world: W
         "region": None,
         "region_name": None,
         "chosen": False,
+        "section": {"key": "world", "label": "World"},
     }
     assert topics[3]["region"] == "dc" and topics[3]["region_name"]
     assert world.client.put(f"{API}/topics", json={"keys": ["tech"]}, headers=world.hdr()).json()
@@ -289,7 +290,8 @@ def test_the_list_holds_this_listeners_published_episodes_newest_first(world: Wo
              "duration_s": 129, "stories": None},
             {"id": older, "date": "2026-11-05", "title": "Thursday, 5 November 2026",
              "duration_s": 61, "stories": None},
-        ]
+        ],
+        "missed": None,
     }  # fmt: skip
     mine = {e["id"] for e in world.get("/episodes", "bea").json()["episodes"]}
     assert mine.isdisjoint({newer, older}) and len(mine) == 1
@@ -454,7 +456,7 @@ async def test_a_second_listener_cannot_see_rate_or_toggle_the_firsts_things(
         f"{API}/rules/{pid}/0", json={"active": False}, headers=world.hdr("bea")
     )
     assert toggle.status_code == 404 and "www-authenticate" not in toggle.headers
-    assert world.get("/episodes", "bea").json() == {"episodes": []}
+    assert world.get("/episodes", "bea").json() == {"episodes": [], "missed": None}
     assert world.get("/rules", "bea").json() == {"groups": []}
     assert world.conn.execute(text("SELECT count(*) FROM segment_ratings")).scalar_one() == 0
     assert world.get("/rules").json()["groups"][0]["rules"][0]["active"] is True

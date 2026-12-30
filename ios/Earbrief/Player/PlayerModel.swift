@@ -33,6 +33,9 @@ final class PlayerModel {
     private let downloads: DownloadStore
     private let nowPlaying: any NowPlaying
     private let remote: any RemoteCommands
+    private let saved: SavedEpisodes?
+    /// The segment id of the story to start at, for a load still to come.
+    var startStory: Int?
     private let makeTracker: (EpisodeDetail) -> ListenTracker
     private var tracker: ListenTracker?
     private var closed = false
@@ -50,6 +53,7 @@ final class PlayerModel {
     init(
         episodeID: Int, api: any EarbriefAPI, player: any AudioPlayer, sink: any ListenEventSink,
         downloads: DownloadStore, nowPlaying: any NowPlaying, remote: any RemoteCommands,
+        saved: SavedEpisodes? = nil,
         makeTracker: @escaping (EpisodeDetail) -> ListenTracker
     ) {
         self.episodeID = episodeID
@@ -59,6 +63,7 @@ final class PlayerModel {
         self.downloads = downloads
         self.nowPlaying = nowPlaying
         self.remote = remote
+        self.saved = saved
         self.makeTracker = makeTracker
     }
 
@@ -87,13 +92,18 @@ final class PlayerModel {
         defer { isLoading = false }
         let loaded: EpisodeDetail
         do {
-            loaded = try await api.episode(id: episodeID)
+            loaded = try await fetchDetail()
         } catch {
             message = AuthModel.sentence(for: error)
+            // The tap this load was for is over: a later play starts at the usual place.
+            startStory = nil
             return
         }
         guard !closed else { return }
-        guard let source = source(for: loaded) else { return }
+        guard let source = source(for: loaded) else {
+            startStory = nil
+            return
+        }
         detail = loaded
         tracker = makeTracker(loaded)
         for segment in loaded.segments {
@@ -102,7 +112,49 @@ final class PlayerModel {
         wire()
         player.load(source)
         player.setRate(rate)
+        // Before `play()`, so the one `start` is for this story.
+        if let start = takeStartStory() {
+            position = start
+            player.seek(to: start)
+        }
         play()
+    }
+
+    /// Plays from a story: jumps there if loaded, else starts there when the load lands.
+    func playStory(_ segmentID: Int) async {
+        // Still to load, or to load again after a failed stream: the load starts there, so its one
+        // `start` is for this story and nothing is sent for the old place.
+        guard detail != nil, !needsReload else {
+            startStory = segmentID
+            await open()
+            return
+        }
+        guard let index = segments.firstIndex(where: { $0.segmentID == segmentID }) else { return }
+        jump(toChapter: index)
+        play()
+    }
+
+    /// Where the awaited story starts, if one is awaited and the episode has it; then none is.
+    private func takeStartStory() -> Double? {
+        defer { startStory = nil }
+        guard let startStory else { return nil }
+        return segments.first { $0.segmentID == startStory }?.start
+    }
+
+    /// The episode from the server, or from the saved copy when the server cannot be reached and
+    /// the episode is on this phone.
+    private func fetchDetail() async throws -> EpisodeDetail {
+        let ticket = saved?.ticket
+        do {
+            let loaded = try await api.episode(id: episodeID)
+            if let ticket { saved?.save(detail: loaded, ticket: ticket) }
+            return loaded
+        } catch let error as APIError where error.isUnreachable {
+            guard downloads.localURL(for: episodeID) != nil, let kept = saved?.detail(episodeID) else {
+                throw error
+            }
+            return kept
+        }
     }
 
     /// The downloaded file when there is one, else the stream.
@@ -139,14 +191,19 @@ final class PlayerModel {
         }
         let loaded: EpisodeDetail
         do {
-            loaded = try await api.episode(id: episodeID)
+            loaded = try await fetchDetail()
         } catch {
             message = AuthModel.sentence(for: error)
+            startStory = nil
             return
         }
-        guard !closed, let source = source(for: loaded) else { return }
+        guard !closed, let source = source(for: loaded) else {
+            startStory = nil
+            return
+        }
         detail = loaded
         needsReload = false
+        if let start = takeStartStory() { position = start }
         player.load(source)
         player.setRate(rate)
         player.seek(to: position)
@@ -357,11 +414,24 @@ final class PlayerModel {
     var downloadState: DownloadState { downloads.state(for: episodeID) }
 
     func download() async {
-        guard let detail else { return }
+        guard var detail, !closed else { return }
+        let ticket = saved?.ticket
+        let login = downloads.generation
+        // Details from the saved copy have no link: ask for one.
+        if detail.audioURL.isEmpty, let fresh = try? await api.episode(id: episodeID) {
+            self.detail = fresh
+            detail = fresh
+        }
+        // The login ended while asking: nothing of it goes to disk (EI-4).
+        guard downloads.generation == login else { return }
         await downloads.download(episodeID: detail.id, from: detail.audioURL)
+        if let ticket { saved?.save(detail: detail, ticket: ticket) }
     }
 
-    func removeDownload() { downloads.remove(episodeID: episodeID) }
+    func removeDownload() {
+        downloads.remove(episodeID: episodeID)
+        saved?.prune()
+    }
 
     // MARK: private
 

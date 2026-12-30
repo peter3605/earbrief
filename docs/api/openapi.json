@@ -195,6 +195,17 @@
             },
             "title": "Episodes",
             "type": "array"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
           }
         },
         "required": [
@@ -846,6 +857,16 @@
               }
             ],
             "title": "Region Name"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

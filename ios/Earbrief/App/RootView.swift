@@ -39,6 +39,7 @@ struct RootView: View {
                 if let error = auth.loadError {
                     Text(error).multilineTextAlignment(.center)
                     Button("Try again") { Task { await auth.start() } }
+                        .frame(minHeight: 44)
                 } else {
                     ProgressView()
                 }

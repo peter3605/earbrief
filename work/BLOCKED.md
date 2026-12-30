@@ -5,6 +5,12 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B50 split: confirm EAR-B50b and allow its fix (2026-12-29)
+B50 used both fix rounds. The last test run failed only on two small defects in the last round's own additions for a locked phone, so that part was taken out and B50
+was tested and reviewed without it. **Needs you:** confirm the split, groom EAR-B50b onto the board, and allow it to be finished (about one short task). Its tests
+left B50 with it and are in the stash. Until then: listening recorded but not yet sent can be lost if iOS starts the app before the first unlock after a restart (as before
+B50), and if the Keychain keeps failing the only way on is "Try again". Details under "Blocked tasks".
+
 ### PR #3 conflicts with `main`, so CI does not run on it (2026-12-29)
 
 Your two merges were squashes, so git sees the same work twice: any file edited here since then conflicts, and GitHub starts no pull request checks
@@ -19,7 +25,7 @@ If the first command prints anything, `main` has other work and needs an ordinar
 avoids it. **Until then** the loop runs the full suite locally, in shards, in place of CI (`CLAUDE.md`, rule 14).
 
 ### Reading saved tool output was refused again (2026-12-29, EAR-B49's review)
-Two shell reads under `~/.claude/projects/` were denied to the reviewer. It did not retry; it read the source files from the repo. Nothing was lost.
+Two shell reads under `~/.claude/projects/` were denied to the reviewer. It did not retry; it read the source files from the repo. Nothing was lost. The EAR-B50 implementer had one such read refused too (same day) and did not retry.
 
 ### `main` has a red CI run; the fix is in this branch (2026-12-29, from EAR-B57)
 
@@ -644,6 +650,14 @@ Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the
 Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
 
 ## Blocked tasks
+
+- **EAR-B50b** (2026-12-29), split from EAR-B50 after two fix rounds. Stash `EAR-B50b blocked`, 7254ff3442cf63cba3160ed738d67268a55918b2, holds the **whole** B50 tree with
+  this part in it, so do not apply it over B50. See only the part with `git diff <B50 commit> 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
+  - What it adds: `ListenQueue` never writes over a file it could not read, and merges when it can; "Sign in again" after a failed retry.
+  - What is left: (1) `ListenQueue.readIfUnread()` must save after a merge that had events in memory; (2) `offersSignInAgain` must be reset with `isTokenUnreadable`,
+    or the button can show and do nothing. A failing test for each is in the stash (`TesterB50Tests`).
+  - Small points for the same task: `TokenStore.save()` or a delete that the Keychain refuses; a late 401 while the token is unreadable; a token readable at
+    the check but not at the request does not check again by itself.
 
 ### EAR-47: no second listener in the data (2026-12-09)
 

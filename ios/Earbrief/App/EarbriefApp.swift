@@ -31,13 +31,15 @@ struct EarbriefApp: App {
         let tokens = KeychainTokenStore()
         let api = APIClient(baseURL: Self.baseURL, tokens: tokens)
         self.api = api
+        let downloads = DownloadStore(directory: DownloadStore.defaultDirectory())
+        let saved = SavedEpisodes(fileURL: SavedEpisodes.defaultFileURL(), downloads: downloads)
         let services = PlayerServices(
             api: api,
             queue: ListenQueue(
                 api: api, fileURL: ListenQueue.defaultFileURL()),
-            downloads: DownloadStore(directory: DownloadStore.defaultDirectory()))
+            downloads: downloads, saved: saved)
         self.services = services
-        let auth = AuthModel(api: api, tokens: tokens)
+        let auth = AuthModel(api: api, tokens: tokens, saved: saved)
         auth.onSessionEnd = { services.clearLocalData() }
         _auth = State(initialValue: auth)
     }

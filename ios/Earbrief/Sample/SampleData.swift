@@ -3,61 +3,109 @@
 import Foundation
 
 struct SampleData {
-    let episodes: [Episode]
-    let details: [Int: EpisodeDetail]
+    /// The date the sample screens are drawn on, a Tuesday; nothing shown depends on the real date.
+    static let today = "2026-12-29"
+    static let now = Date(timeIntervalSince1970: 1_798_552_800)  // 2026-12-29 14:00 UTC
+
+    private(set) var episodes: [Episode] = []
+    private(set) var details: [Int: EpisodeDetail] = [:]
+    /// The episodes with an audio file on the sample phone.
+    private(set) var onPhone: [Int] = []
+    private(set) var missed: String?
+    private(set) var delivery: String?
+    /// The server cannot be reached and the phone has no network.
+    private(set) var isOffline = false
+    private(set) var isMaking = false
 
     init(scenario: SampleScenario) {
         switch scenario {
         case .empty:
-            episodes = []
-            details = [:]
+            break
+        case .making:
+            isMaking = true
         case .ready:
-            let made = [
-                Self.detail(id: 3, date: "2026-12-28", title: "Harbour towns vote on a shared tide gate"),
-                Self.detail(id: 2, date: "2026-12-27", title: "A quieter week for freight"),
-                Self.detail(
-                    id: 1, date: "2026-12-26",
-                    title: "Why the valley's three libraries are lending seed, soil tests and a very long ladder this winter"),
-            ]
-            details = Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0) })
-            episodes = made.map {
-                Episode(id: $0.id, date: $0.date, title: $0.title, durationSeconds: $0.durationSeconds)
-            }
+            add(from: 0, sections: true)
+            onPhone = [4, 3]
+        case .noSections:
+            add(from: 0, sections: false)
+            onPhone = [4]
+        case .offline:
+            add(from: 0, sections: true)
+            isOffline = true
+            onPhone = [4, 3]
+        case .offlineEmpty:
+            add(from: 0, sections: true)
+            isOffline = true
+        case .missed:
+            add(from: 1, sections: true)
+            markMissed()
+            onPhone = [4]
+        case .missedEmpty:
+            add(from: 1, sections: true)
+            markMissed()
         }
     }
 
-    /// Title and section key and label; a nil key is a story with no section.
-    private static let stories: [(title: String, section: (String, String)?)] = [
-        ("Harbour towns vote on a shared tide gate", ("world", "World")),
-        ("Bakeries pool their flour orders", ("business", "Business")),
-        ("A radio chip that runs on lamp light", ("tech", "Tech")),
-        ("Old glacier cores find a new freezer", ("science", "Science")),
-        ("The rowing league adds a night race", ("sports", "Sports")),
-        ("Lantern walk returns to the old quarter", nil),
+    private mutating func markMissed() {
+        missed = Self.today
+        delivery = "The next one arrives by 6am Eastern."
+    }
+
+    /// The episodes, newest first, leaving out the first `skipped`.
+    private mutating func add(from skipped: Int, sections: Bool) {
+        let made = [
+            (5, Self.today, "Harbour towns vote on a shared tide gate"),
+            (4, "2026-12-28", "A quieter week for freight"),
+            (3, "2026-12-27", "Night trains return to the coast line"),
+            (
+                2, "2026-12-26",
+                "Why the valley's three libraries are lending seed, soil tests and a very long ladder this winter"
+            ),
+            (1, "2026-12-25", "The bell foundry takes an apprentice"),
+        ].dropFirst(skipped).map { Self.detail(id: $0.0, date: $0.1, title: $0.2, sections: sections) }
+        details = Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0) })
+        episodes = made.map { detail in
+            Episode(
+                id: detail.id, date: detail.date, title: detail.title,
+                durationSeconds: detail.durationSeconds,
+                stories: sections
+                    ? StoryBlock.from(detail).map {
+                        EpisodeStory(section: $0.section, durationSeconds: $0.seconds)
+                    } : nil)
+        }
+    }
+
+    /// Title, seconds and section key and label; a nil key is a story with no section.
+    private static let stories: [(title: String, seconds: Double, section: (String, String)?)] = [
+        ("Harbour towns vote on a shared tide gate", 60, ("world", "World")),
+        ("Bakeries pool their flour orders", 74, ("business", "Business")),
+        ("A radio chip that runs on lamp light", 60, ("tech", "Tech")),
+        ("Old glacier cores find a new freezer", 65, ("science", "Science")),
+        ("The rowing league adds a night race", 56, ("sports", "Sports")),
+        ("Lantern walk returns to the old quarter", 54, nil),
     ]
 
-    private static func detail(id: Int, date: String, title: String) -> EpisodeDetail {
-        let storySeconds = 90.0
+    private static func detail(id: Int, date: String, title: String, sections: Bool) -> EpisodeDetail {
         var segments = [
-            Segment(segmentID: nil, title: "Good morning", start: 0, end: 20, rating: nil, source: nil)
+            Segment(segmentID: nil, title: "Good morning", start: 0, end: 10, rating: nil, source: nil)
         ]
+        var start = 10.0
         for (number, story) in stories.enumerated() {
-            let start = 20 + Double(number) * storySeconds
             segments.append(
                 Segment(
-                    segmentID: id * 100 + number, title: story.title, start: start, end: start + storySeconds,
-                    rating: nil,
+                    segmentID: id * 100 + number, title: story.title, start: start,
+                    end: start + story.seconds, rating: nil,
                     source: SegmentSource(title: "Example Courier", url: "https://example.com/story"),
                     why: SegmentWhy(
                         outlets: [WhyOutlet(name: "Example Courier", url: "https://example.com/story")],
                         independentSources: 2, exploration: false, reasons: ["You follow this topic."],
                         recorded: true),
-                    section: story.section.map { SectionTag(key: $0.0, label: $0.1) }))
+                    section: sections ? story.section.map { SectionTag(key: $0.0, label: $0.1) } : nil))
+            start += story.seconds
         }
-        let end = 20 + Double(stories.count) * storySeconds
         segments.append(
-            Segment(segmentID: nil, title: "That's all", start: end, end: end + 20, rating: nil, source: nil))
-        let duration = Int(end) + 20
+            Segment(segmentID: nil, title: "That's all", start: start, end: start + 10, rating: nil, source: nil))
+        let duration = Int(start) + 10
         return EpisodeDetail(
             id: id, date: date, title: title, durationSeconds: duration,
             // The silent player reads the length from the query; nothing fetches this.

@@ -97,6 +97,8 @@ protocol EarbriefAPI: Sendable {
     func setRule(preferenceID: Int, index: Int, active: Bool) async throws
 
     func episodes() async throws -> [Episode]
+    /// The episodes and the missed date, from the same route as `episodes()`.
+    func episodeList() async throws -> EpisodeList
     func episode(id: Int) async throws -> EpisodeDetail
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply
     func newFeedLink() async throws -> String
@@ -104,6 +106,10 @@ protocol EarbriefAPI: Sendable {
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String?
     func firstEpisode() async throws -> FirstEpisodeState
+}
+
+extension EarbriefAPI {
+    func episodeList() async throws -> EpisodeList { EpisodeList(episodes: try await episodes()) }
 }
 
 struct APIClient: EarbriefAPI {
@@ -194,10 +200,9 @@ struct APIClient: EarbriefAPI {
 
     // MARK: episodes
 
-    func episodes() async throws -> [Episode] {
-        let reply: EpisodesReply = try await fetch(.episodes)
-        return reply.episodes
-    }
+    func episodes() async throws -> [Episode] { try await episodeList().episodes }
+
+    func episodeList() async throws -> EpisodeList { try await fetch(.episodes) }
 
     func episode(id: Int) async throws -> EpisodeDetail {
         try await fetch(.episode, params: ["episode_id": id])
@@ -249,8 +254,11 @@ struct APIClient: EarbriefAPI {
     private func perform(_ route: Route, params: [String: Int], body: (any Encodable)?) async throws -> Data {
         var token: String?
         if route.needsBearer {
-            guard let held = tokens.load() else { throw APIError.notSignedIn }
-            token = held
+            switch tokens.lookup() {
+            case .token(let held): token = held
+            case .missing: throw APIError.notSignedIn
+            case .locked: throw APIError.tokenUnreadable
+            }
         }
         guard let url = URL(string: baseURL.absoluteString.trimmingSuffix("/") + route.path(params)) else {
             throw APIError.transport
@@ -277,7 +285,9 @@ struct APIClient: EarbriefAPI {
             let error = APIError.from(status: http.statusCode, code: code)
             // A bearer the server no longer accepts: forget it and tell the app, whatever the call
             // was. `invalid_token` and `invalid_link` mean the submitted token failed, not the session.
-            if route.needsBearer, error == .unauthorized("unauthenticated") {
+            // A late refusal of an earlier login's bearer must not end the one held now.
+            let held = tokens.load()
+            if route.needsBearer, error == .unauthorized("unauthenticated"), held == nil || held == token {
                 tokens.clear()
                 await unauthenticated.fire()
             }

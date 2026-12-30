@@ -18,7 +18,9 @@ final class SilentAudioPlayer: AudioPlayer {
 
     func load(_ url: URL) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-        duration = items?.first { $0.name == "seconds" }?.value.flatMap(Double.init) ?? 0
+        // A downloaded sample file has no query: let it seek anywhere.
+        duration =
+            items?.first { $0.name == "seconds" }?.value.flatMap(Double.init) ?? (url.isFileURL ? .infinity : 0)
         position = 0
     }
 
@@ -64,6 +66,12 @@ final class SilentNowPlaying: NowPlaying {
 final class SilentRemoteCommands: RemoteCommands {
     func install(_ handler: @escaping (RemoteCommand) -> Void) {}
     func remove() {}
+}
+
+/// The phone with no network.
+struct NoNetwork: Reachability {
+    var isReachable: Bool { false }
+    func start(_ onReachable: @escaping @Sendable () -> Void) {}
 }
 
 /// Fails every request, so a download from a sample screen goes nowhere.

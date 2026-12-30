@@ -262,7 +262,7 @@ async def test_another_listeners_list_has_none_of_it(world: World, new_source: N
     eid = await story_episode(world, new_source)
     set_topics(world.conn)
 
-    assert world.get("/episodes", "bea").json() == {"episodes": []}
+    assert world.get("/episodes", "bea").json() == {"episodes": [], "missed": None}
     assert world.get(f"/episodes/{eid}", "bea").status_code == 404
     assert episodes.story_sections(world.conn, listener_id=world.bea, episode_ids=[eid]) == {}
 

@@ -232,6 +232,70 @@ extension View {
     func themedRows() -> some View { listRowBackground(Theme.panel) }
 }
 
+/// A screen's heading with its lines as close as the drawings have them. `Text` cannot set lines
+/// closer than the font's own, so each word is a view and the layout places the lines. VoiceOver
+/// reads it as one heading.
+struct HeadingText: View {
+    let text: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size = Theme.TextRole.display.spec.size
+
+    var body: some View {
+        HeadingLines(lineHeight: size * 1.05, space: size * 0.2) {
+            ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { _, word in
+                Text(word).themeFont(.display)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Words in lines `lineHeight` apart. The first and last lines keep the font's full height, so no
+/// glyph leaves the frame.
+private struct HeadingLines: Layout {
+    let lineHeight: CGFloat
+    let space: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, arrange(width: bounds.width, subviews).frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var extra: CGFloat = 0  // of a word too long for one line, which wraps by itself
+        var size = CGSize.zero
+        for subview in subviews {
+            let natural = subview.sizeThatFits(.unspecified)
+            let fitted =
+                natural.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : natural
+            if x > 0, x + space + fitted.width > width {
+                y += lineHeight + extra
+                x = 0
+                extra = 0
+            } else if x > 0 {
+                x += space
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: fitted))
+            x += fitted.width
+            extra = max(extra, fitted.height - natural.height)
+            size.width = max(size.width, x)
+            size.height = max(size.height, y + fitted.height)
+        }
+        return (frames, size)
+    }
+}
+
 /// The full-width filled button.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

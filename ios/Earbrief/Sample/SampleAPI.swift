@@ -13,17 +13,28 @@ struct SampleAPI: EarbriefAPI {
     func me() async throws -> Me {
         Me(
             email: "sample@example.com", status: "active", appleLinked: true,
-            listener: ListenerInfo(name: "Sample", started: true, timeZone: "America/New_York"))
+            listener: ListenerInfo(
+                name: "Sample", started: true, timeZone: "America/New_York", delivery: data.delivery))
     }
     func linkApple(identityToken: String, nonce: String) async throws {}
     func deleteAccount() async throws {}
 
     func topics() async throws -> [Topic] {
-        ["World", "Business", "Tech", "Science", "Sports"].map {
+        try reach()
+        return [
+            ("world", "World news", "World"), ("business", "Business", "Business"),
+            ("tech", "Technology", "Tech"), ("science", "Science", "Science"), ("sports", "Sports", "Sports"),
+        ].map { key, name, label in
             Topic(
-                key: $0.lowercased(), name: $0, description: "Sample stories about \($0.lowercased()).",
-                region: nil, regionName: nil, chosen: $0 != "Sports")
+                key: key, name: name, description: "Sample stories about \(name.lowercased()).",
+                region: nil, regionName: nil,
+                chosen: data.isMaking ? ["world", "tech", "science"].contains(key) : key != "sports",
+                section: SectionTag(key: key, label: label))
         }
+    }
+
+    private func reach() throws {
+        if data.isOffline { throw APIError.transport }
     }
     func setTopics(_ keys: [String]) async throws -> [String] { keys }
 
@@ -43,8 +54,13 @@ struct SampleAPI: EarbriefAPI {
     }
     func setRule(preferenceID: Int, index: Int, active: Bool) async throws {}
 
-    func episodes() async throws -> [Episode] { data.episodes }
+    func episodes() async throws -> [Episode] { try await episodeList().episodes }
+    func episodeList() async throws -> EpisodeList {
+        try reach()
+        return EpisodeList(episodes: data.episodes, missed: data.missed)
+    }
     func episode(id: Int) async throws -> EpisodeDetail {
+        try reach()
         guard let detail = data.details[id] else { throw APIError.notFound }
         return detail
     }
@@ -60,7 +76,11 @@ struct SampleAPI: EarbriefAPI {
         nil
     }
     func firstEpisode() async throws -> FirstEpisodeState {
-        FirstEpisodeState(state: "ready", message: "Your first episode is ready.")
+        data.isMaking
+            ? FirstEpisodeState(
+                state: "running",
+                message: "Usually ready in about five minutes. It will appear here, so you can close the app.")
+            : FirstEpisodeState(state: "ready", message: "Your first episode is ready.")
     }
 }
 #endif

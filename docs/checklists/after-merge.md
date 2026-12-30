@@ -161,3 +161,9 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       should carry on each time, the mini player should show the story, and the lock-screen buttons should work.
       Then play one that is not downloaded, turn on airplane mode until it stops with an error, turn it off and press play: it
       should go on from the same place. Do it once more pressing play on the lock screen.
+- [ ] EAR-B50: on a phone, download an episode, turn on airplane mode, quit the app and open it: Today should offer
+      the downloaded episode and play it. Turn airplane mode off: Today should load by itself.
+- [ ] EAR-B50: on a phone with VoiceOver on, open Today while an episode is being made or missed: headings are read as
+  headings and a changed message is read out. Then turn on Reduce Motion: the mini player appears without sliding.
+- [ ] EAR-B50: with a test account, finish sign-up and stay on Today while the first episode is made: it should
+      appear without a pull.

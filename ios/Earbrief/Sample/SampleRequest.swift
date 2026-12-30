@@ -8,7 +8,10 @@
 import Foundation
 
 enum SampleScenario: String, CaseIterable {
-    case ready, empty
+    case ready, empty, making, offline, missed
+    case offlineEmpty = "offline-empty"
+    case missedEmpty = "missed-empty"
+    case noSections = "no-sections"
 }
 
 enum SampleScreen: String, CaseIterable {
@@ -48,7 +51,8 @@ struct SampleRequest: Equatable {
         guard let screen = SampleScreen(rawValue: screenName) else {
             throw Invalid(message: "Unknown sample screen '\(screenName)'. Known: \(names(SampleScreen.self)).")
         }
-        guard !screen.plays || !SampleData(scenario: scenario).episodes.isEmpty else {
+        let data = SampleData(scenario: scenario)
+        guard !screen.plays || (!data.episodes.isEmpty && !data.isOffline) else {
             throw Invalid(message: "Sample screen '\(screenName)' needs an episode; '\(name)' has none.")
         }
         return SampleRequest(scenario: scenario, screen: screen)

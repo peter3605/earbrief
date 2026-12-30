@@ -1542,6 +1542,10 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   Each episode in `GET /api/v1/episodes` has `stories` (`[{"section", "duration_s"}]`, the story
   chapters in order with the detail's lengths), null when no story is timed. Both are optional, so
   installed apps ignore them. `uv run pytest tests/test_story_sections.py`
+- **Missed days and topic sections (EAR-B50).** `GET /api/v1/episodes` has `missed`: a date when the
+  daily run for it finished and this listener has no published episode for it, else null. Each topic
+  in `GET /api/v1/topics` has `section` (`{"key", "label"}` from `config/topics.yaml` and
+  `config/sections.yaml`, null when it has none). Both are optional. `uv run pytest tests/test_api_b50.py`
 - **The schema** is served at `GET /api/v1/openapi.json` (only `/api/v1` routes; the framework's
   `/openapi.json`, `/docs` and `/redoc` are off) and committed at `docs/api/openapi.json`. A test
   fails when they differ. After changing a route, regenerate the copy:
@@ -1554,8 +1558,10 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
 The app is in `ios/`: SwiftUI, iOS 17 or later, no packages (`docs/specs/ios-app.md`, decision
 0017). It talks only to `/api/v1`. It has the API client for every route, sign-in by emailed link or
 Apple, the token in the Keychain, onboarding as on the web (topics, your own words with an optional
-OPML file, subscribe links, first-episode state), and three tabs (EAR-B49, decision 0038): Today (the
-newest episode and Play), Earlier (every episode) and Your mix (Topics, "In your own words" and
+OPML file, subscribe links, first-episode state), and three tabs (EAR-B49, decision 0038): Today
+(EAR-B50: today's episode with its stories as blocks in their section colours, a tap playing from
+that story; or "Making your first episode", "No episode today" or the offline screen), Earlier (the
+other episodes by week, marked "On this phone" when downloaded) and Your mix (Topics, "In your own words" and
 Settings: new feed link, sign out, link Apple, delete account). Opening an episode shows Now playing
 over the tabs (B28b); closing it or changing tab keeps it playing, with a mini player above the tab
 bar. After a stream fails, the next play fetches the episode again, because the signed audio URL may
@@ -1565,6 +1571,10 @@ complete, skip and stop events per chapter, queued on disk while offline and sen
 `POST /api/v1/listen-events`. Each story chapter has an info button (`info.circle`, "Sources and why: <title>") that opens the sources-and-why sheet (`SegmentWhyView`, text from `WhyContent`): the reasons, the source count and the outlets as links, from the `why` already in the episode reply, with no network call and no change to playback. The unit tests cover the tracker, queue, model and downloads; playback
 on a device is checked after merge.
 
+- **Offline (EAR-B50, decision 0039).** The app keeps who is signed in, the episode list and the
+  details of the newest and downloaded episodes, without signed links, so it opens and plays a
+  download with no network. It reloads on coming to the front and when the network returns, and the
+  copy is deleted whenever the login ends.
 - **A dead session signs out from any call.** When a call that sent a bearer gets 401
   `unauthenticated`, `APIClient` clears the Keychain token and fires one hook
   (`UnauthenticatedHook`); `AuthModel` subscribes and moves to the sign-in screen, with no message.

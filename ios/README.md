@@ -3,8 +3,8 @@
 SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app.md`; decision:
 `docs/decisions/0017-ios-app.md`.
 
-The app signs in, runs onboarding, and has three tabs: Today (the newest episode and Play), Earlier
-(every episode) and Your mix (Topics, "In your own words" and Settings, including a new feed link).
+The app signs in, runs onboarding, and has three tabs: Today (today's episode, its stories as
+colour blocks to play from, or why there is none), Earlier (the other episodes by week) and Your mix (Topics, "In your own words" and Settings, including a new feed link).
 Opening an episode shows Now playing over the tabs: chapters, background and lock-screen
 controls, downloads for offline listening, thumbs, and per-chapter listening events queued on disk
 and sent to `POST /api/v1/listen-events` (`Earbrief/Player/`, spec `docs/specs/listen-events.md`).
@@ -15,9 +15,22 @@ audio URL may have expired) and carries on from the same place. Colours, type an
 a test compares its colours with the web's `earbrief.css`. The font is Schibsted Grotesk
 (`Earbrief/Fonts/`, SIL Open Font License).
 
+## Offline (EAR-B50, decision 0039)
+
+The app keeps `saved.json` in Application Support (`Earbrief/Player/SavedEpisodes.swift`): who is
+signed in, the episode list, and the details of the newest and the downloaded episodes, without
+their signed audio links. With it the app opens with no network and plays a downloaded episode. The
+session is checked again at the next load, and the file is deleted whenever the login ends.
+
+Before the first unlock after a restart the files and the Keychain cannot be read. A `saved.json`
+that cannot be read is read again later and is never written over until then. Only "no such item"
+(or an item that is not a token) means nobody is signed in; any other Keychain error clears nothing,
+shows the retry, and checks again when the app becomes active or the phone unlocks.
+
 ## Sample screens
 
-A Debug build launched with `-sample <ready|empty> -screen <today|earlier|mix|playing|mini>` shows
+A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections>
+-screen <today|earlier|mix|playing|mini>` shows
 made-up data with no account and no network (`Earbrief/Sample/`, all inside `#if DEBUG`). To save
 screenshots of those screens to `docs/screens/<story>/`, on three simulators in light, dark and at
 the largest text size (each scaled to at most 440 pixels wide):

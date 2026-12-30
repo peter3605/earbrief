@@ -11,20 +11,25 @@ struct SampleApp {
 
     init(request: SampleRequest) {
         self.request = request
-        let api = SampleAPI(data: SampleData(scenario: request.scenario))
+        let data = SampleData(scenario: request.scenario)
+        let api = SampleAPI(data: data)
         self.api = api
         // A new temporary directory each launch, so nothing is read from an earlier one.
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("sample-\(UUID().uuidString)")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [NoNetworkProtocol.self]
+        let audio = directory.appendingPathComponent("audio")
+        let downloads = DownloadStore(directory: audio, session: URLSession(configuration: configuration))
+        let saved = SavedEpisodes(fileURL: directory.appendingPathComponent("saved.json"), downloads: downloads)
+        Self.prepare(data, audio: audio, saved: saved)
         let services = PlayerServices(
             api: api,
             queue: ListenQueue(api: api, fileURL: directory.appendingPathComponent("listen-queue.json")),
-            downloads: DownloadStore(
-                directory: directory.appendingPathComponent("audio"),
-                session: URLSession(configuration: configuration)),
-            reachability: nil,
+            downloads: downloads,
+            reachability: data.isOffline ? NoNetwork() : nil,
+            saved: saved,
+            now: { SampleData.now },
             makeAudioPlayer: { SilentAudioPlayer() },
             makeNowPlaying: { SilentNowPlaying() },
             makeRemote: { SilentRemoteCommands() })
@@ -32,6 +37,25 @@ struct SampleApp {
         let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "sample"))
         auth.onSessionEnd = { services.clearLocalData() }
         self.auth = auth
+    }
+
+    /// What was "loaded before": the files on the phone and, with no network, the saved list.
+    private static func prepare(_ data: SampleData, audio: URL, saved: SavedEpisodes) {
+        try? FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        for id in data.onPhone {
+            FileManager.default.createFile(
+                atPath: audio.appendingPathComponent("\(id).mp3").path, contents: Data())
+        }
+        guard data.isOffline else {
+            for id in data.onPhone {
+                if let detail = data.details[id] { saved.save(detail: detail, ticket: saved.ticket) }
+            }
+            return
+        }
+        saved.save(list: EpisodeList(episodes: data.episodes), ticket: saved.ticket)
+        for id in data.onPhone {
+            if let detail = data.details[id] { saved.save(detail: detail, ticket: saved.ticket) }
+        }
     }
 
     /// Starts the newest episode for the screens that need one, in its second chapter so the mini

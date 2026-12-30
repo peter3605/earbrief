@@ -25,7 +25,9 @@ final class SampleRequestTests: XCTestCase {
     }
 
     func testUnknownNamesStopWithAClearMessage() {
-        XCTAssertEqual(message("-sample nope"), "Unknown sample scenario 'nope'. Known: ready, empty.")
+        XCTAssertEqual(message("-sample nope"), 
+            "Unknown sample scenario 'nope'. Known: ready, empty, making, offline, missed, offline-empty, "
+                + "missed-empty, no-sections.")
         XCTAssertEqual(
             message("-sample ready -screen nope"),
             "Unknown sample screen 'nope'. Known: today, earlier, mix, playing, mini.")

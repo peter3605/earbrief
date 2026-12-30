@@ -79,7 +79,14 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         try signInResult.get(); return Date()
     }
     func signOut() async throws { signOutCalls += 1; try signOutResult.get() }
-    func me() async throws -> Me { meCalls += 1; return try meResult.get() }
+    /// Runs before `me` returns, so a test can hold it.
+    var meHook: (() async -> Void)?
+    func me() async throws -> Me {
+        meCalls += 1
+        let result = meResult
+        await meHook?()
+        return try result.get()
+    }
     func linkApple(identityToken: String, nonce: String) async throws { try linkAppleResult.get() }
     func deleteAccount() async throws { try deleteResult.get() }
 
@@ -120,7 +127,17 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         try setRuleResult.get()
     }
     var episodesCalls = 0
-    func episodes() async throws -> [Episode] { episodesCalls += 1; return try episodesResult.get() }
+    var missed: String?
+    /// Runs before the list returns, so a test can hold it.
+    var episodesHook: (() async -> Void)?
+    func episodes() async throws -> [Episode] {
+        episodesCalls += 1
+        await episodesHook?()
+        return try episodesResult.get()
+    }
+    func episodeList() async throws -> EpisodeList {
+        EpisodeList(episodes: try await episodes(), missed: missed)
+    }
     var episodeResult: Result<EpisodeDetail, Error> = .failure(APIError.notFound)
     var episodeCalls: [Int] = []
     /// Per-episode replies, ahead of `episodeResult`.
@@ -159,6 +176,8 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         return try aboutResult.get()
     }
     func firstEpisode() async throws -> FirstEpisodeState {
+        // An empty list shows the making screen, which asks even in tests that are not about it.
+        guard !firstEpisodeResults.isEmpty else { throw APIError.notFound }
         let i = min(firstEpisodeCalls, firstEpisodeResults.count - 1)
         firstEpisodeCalls += 1
         return try firstEpisodeResults[i].get()

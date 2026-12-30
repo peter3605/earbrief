@@ -268,3 +268,63 @@ B51 Now playing, B52 Your mix and Settings, B53 sign-in and sign-up.
   `docs/screens/<story id>/<scenario>-<screen>-<device>-<variant>.png`. Devices: its own simulators, `EAR-loop 17e` (390 by 844, the
   pictures' size), `EAR-loop SE` and `EAR-loop Pro Max`, made when missing. Variants: light, dark and the largest accessibility text. It shuts
   down only what it booted.
+
+## Today and Earlier (EAR-B50)
+
+Decision 0039. Look: `AppToday`, `AppMaking`, `AppOffline`, `AppMissed`, `AppEarlier`. No title bar on either tab: the drawn heading is the title.
+
+### What is kept on the phone (`Player/SavedEpisodes.swift` or similar)
+
+- One small store in Application Support, excluded from backup, protected until first unlock: `Me`, the last episode list (with `missed`), and the details of
+  the newest episode and of every downloaded one. **`audio_url` and `chapters_url` are written as empty strings** (EI-8).
+- Written after each successful load of any of them; a detail that is neither the newest nor downloaded is dropped. A file that cannot be read counts as nothing saved.
+- Cleared with the queue and downloads when the login ends, for whatever reason (EI-4). A reply that lands after the clear writes nothing.
+- **"On this phone"** means the audio file and the saved details are both there: the episode can be played with no network.
+- **Launch:** `me()` failing by transport (or a 5xx) with a token and a saved `Me` signs in with the saved one; the check runs again when the
+  network returns or Today reloads, silently. A 401 or 404 still signs out. With nothing saved, the retry screen as today.
+- **Player:** when `episode(id:)` fails by transport or 5xx and the episode is on this phone, it opens from the saved details and the file. No other error does this.
+
+### Today's state, a pure function of what was loaded and saved
+
+In this order:
+1. **The list failed.** If the newest saved episode is on this phone and its date is today: the episode screen, with "You’re offline. This episode is saved on this phone."
+   in place of the count line (without "You’re offline." when the phone has a network). Otherwise the **offline** screen.
+2. **`missed` is today or later** in the listener's time zone: the **missed** screen. A saved `missed` from an earlier day is ignored (built in EAR-B51).
+3. **There is an episode:** the **episode** screen for the newest, whatever its date (its heading says which day).
+4. **None:** the **making** screen.
+
+- The first load shows the saved state when there is one, else a spinner; a reload keeps what is on screen until the answer comes.
+- Loads: on appearing, on pull to refresh, when the app comes to the front, when the network returns, and by "Try again". One at a time.
+- **Day heading**, as on the web (`today-page.md`): from today back to six days ago "Thursday’s episode", else "Episode for December 3", with the year when it
+  differs. "Today" is in the listener's `time_zone`. One helper, used everywhere; no ISO date is shown or read out.
+
+**Episode screen.** Signal background. Heading; "Six stories in 6 minutes" (words to ten, then figures; "One story in 1 minute"; minutes rounded, at least 1; a missing
+number leaves its half out); a 76-point round play button, "Play Thursday’s episode". Then a block per story in its section colour, 3-point gaps, title and
+`m:ss`, heights shared out by length and never less than the text or 44 points; the page scrolls when they do not fit and they fill the screen when
+they do. A block opens Now playing at that story; its label is "<title>, <section>, 1 minute 14 seconds". Stories are the segments with a `segment_id`.
+No sections: neutral blocks. Details not loaded yet or failed: heading, count line and play button, with blocks from the list's `stories` (no titles, hidden from VoiceOver).
+
+**Making screen.** Title "Making your first episode" while `state` is `queued` or `running`, else "Your first episode". Under it the server's `message` as sent, announced
+when it changes. The chosen topics, in the API's order, as equal blocks in their section colours. The ink row "Change your mix while you wait" ("Change your mix" when nothing is
+being made) goes to the Your mix tab. Polls as `FirstEpisodeModel` does; when the state becomes `published` it reloads the list. If the topics fail, no blocks.
+
+**When the token or a file cannot be read** (the phone has not been unlocked since a restart, or the Keychain gives an error). Only "not found", or data that is not a token, means signed out.
+Any other Keychain error clears nothing and shows "Something went wrong" with a retry; the check runs again by itself when the app becomes active or protected data becomes available. The saved copy
+never writes over a file it could not read. EAR-B50b adds the same for the listen queue, and "Sign in again" after a failed retry, which ends the old login fully first (downloads, queue, saved copy).
+
+**Offline screen.** Panel background. "You’re offline" when the phone has no network, "Can’t reach Earbrief" when it has, "Something went wrong" for any other failure. Text:
+"<Day> episode isn’t on this phone yet. Connect to the internet to get it." when a newest episode is known and is not on this phone, else "Connect to the internet to get your episode."; "Try again in a
+minute." for the other two. Outlined "Try again" button, 48 points.
+
+**Missed screen.** "No episode today". "Thursday’s episode couldn’t be made. You don’t need to do anything.", then `listener.delivery` as sent when there is one. No other word about time.
+
+**The older-episode card,** on the offline and missed screens only, for the newest episode on this phone: signal, radius 20, day heading, "6 minutes, saved on this phone", section
+strip 72 high, ink button "Play Wednesday’s" ("Play" when the heading has no weekday). No such episode, no card.
+
+### Earlier
+
+- Every listed episode except the one Today's episode screen shows, newest first. Heading "Earlier". Groups by weeks starting Monday in the listener's
+  zone: "This week" (a heading only VoiceOver finds), "Last week", then "Week of December 7" (with the year when it differs).
+- Row, at least 92 high: weekday, "6 minutes", "On this phone" when it is, and under it the section strip, 26 high, split by story length. A row is one button:
+  "Sunday, December 20, 6 minutes, on this phone". No `stories`: no strip. The row opens Now playing.
+- Empty: "No earlier episodes yet." Offline: the saved list, with the failure sentence above it; a row not on this phone still opens and says what failed.

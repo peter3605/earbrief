@@ -34,6 +34,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from earbrief import (
     account,
     accounts,
+    delivery,
     delivery_words,
     episodes,
     jobs,
@@ -42,6 +43,7 @@ from earbrief import (
     listens,
     onboarding,
     opml,
+    sections,
 )
 from earbrief.apple import (
     AppleIdentity,
@@ -130,6 +132,33 @@ class MeOut(BaseModel):
     listener: ListenerOut | None
 
 
+class SectionOut(BaseModel):
+    key: str
+    label: str
+
+
+def _section_out(tag: SectionTag | None) -> SectionOut | None:
+    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
+
+
+def _topic_sections() -> dict[str, SectionTag]:
+    """Each catalog topic's section by topic key, for ``GET /topics`` (``docs/specs/api.md``).
+
+    The catalog names each topic's section key; ``config/sections.yaml`` gives its label. A file
+    that cannot be read leaves topics without a section (EI-11).
+    """
+    try:
+        by_key = {tag.key: tag for tag in sections.load().display.values()}
+    except Exception:  # whatever is wrong with the file, the topics still go out
+        log.warning("sections: file unreadable, replying without sections")
+        return {}
+    return {
+        key: by_key[card.section]
+        for key, card in onboarding.topic_cards().items()
+        if card.section in by_key
+    }
+
+
 class TopicOut(BaseModel):
     key: str
     name: str
@@ -137,6 +166,7 @@ class TopicOut(BaseModel):
     region: str | None
     region_name: str | None
     chosen: bool
+    section: SectionOut | None = None
 
 
 class TopicsOut(BaseModel):
@@ -186,15 +216,6 @@ class EpisodeOut(BaseModel):
     duration_s: int | None
 
 
-class SectionOut(BaseModel):
-    key: str
-    label: str
-
-
-def _section_out(tag: SectionTag | None) -> SectionOut | None:
-    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
-
-
 class StoryOut(BaseModel):
     section: SectionOut | None
     duration_s: float
@@ -208,6 +229,7 @@ class EpisodeListItemOut(EpisodeOut):
 
 class EpisodesOut(BaseModel):
     episodes: list[EpisodeListItemOut]
+    missed: str | None = None
 
 
 class SourceOut(BaseModel):
@@ -561,6 +583,7 @@ def delete_me(auth: Auth, conn: Tx, now: Now) -> Response:
 )
 def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
     chosen = set(onboarding.saved_keys(conn, listener))
+    shown = _topic_sections()
     return TopicsOut(
         topics=[
             TopicOut(
@@ -570,6 +593,7 @@ def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
                 region=t.region,
                 region_name=onboarding.region_name(t.region) if t.region else None,
                 chosen=t.key in chosen,
+                section=_section_out(shown.get(t.key)),
             )
             for t in onboarding.onboarding_topics(conn)
         ]
@@ -673,8 +697,11 @@ def _seconds(duration_ms: int | None) -> int | None:
     summary="The listener's published episodes, newest first",
     responses=_responses(401, 404),
 )
-def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
+def get_episodes(request: Request, listener: Listener, conn: Tx, now: Now) -> EpisodesOut:
+    config: WebConfig = request.app.state.config
+    missed = delivery.missed_date(conn, listener, now, by_time_zone=config.delivery_by_time_zone)
     return EpisodesOut(
+        missed=None if missed is None else missed.isoformat(),
         episodes=[
             EpisodeListItemOut(
                 id=e.id,
@@ -689,7 +716,7 @@ def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
                 ],
             )
             for e in episodes.list_episodes(conn, listener)
-        ]
+        ],
     )
 
 
