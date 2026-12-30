@@ -5,6 +5,29 @@ this file and `PLAN.md` are the source of truth, not the conversation.
 
 ## Summary
 
+**Sixteenth run, finished 2026-12-30, two stories short.** Phase L: EAR-B49, EAR-B50 and EAR-B51 are done and In Review. **EAR-B52 is blocked** and
+needs Peter to allow a third fix round; **EAR-B53 was not started**, because it depends on B52. No paid calls, no migration, secret or infra change.
+The loop merged nothing. PR: **#3**.
+
+- **EAR-B57-ci (28b2975):** fixes the page-render script that made CI red on 7bd7a5a, and so on `main`. No app code.
+- **EAR-B49 (913c315):** the iPhone theme, three tabs, and a player that keeps playing (decision 0038).
+- **EAR-B50 (22e8901):** Today and Earlier (decision 0039). It adds fields to two API replies. One part was split off as EAR-B50b, blocked.
+- **EAR-B51 (659100f):** Now playing, and sources and why (decision 0040).
+- **EAR-B52, blocked:** Your mix and Settings are built and the tester passed them, but the review found that a reply arriving after sign-out is not ignored
+  when adding words or saving a time zone. The work is in stash aa8b21f. Until it lands, those two tabs keep their old screens in the new colours.
+- **EAR-B53, waiting:** sign-in and sign-up. The brief, decision 0042 and the spec text are ready.
+- **Checks on 659100f's code:** CI cannot run on PR #3 while it conflicts with `main`, so the suite ran here: all 12 Python shards ended
+  `== all checks passed`. The iPhone suite did **not** pass: 385 passed, 1 failed, last line `== ios checks failed at: xcodebuild test`. The one failure is the real-player
+  test, which fails because this Mac cannot play sound at all. Nothing was tried on a real phone.
+- **Needs Peter** (`work/BLOCKED.md`, top): allow B52's third round; restart this Mac's audio and rerun that test; clear the PR conflict; confirm the EAR-B50b split.
+- **After merge** (`docs/checklists/after-merge.md`): the EAR-B49, B50 and B51 items, all on a real phone.
+- **Merge as one piece:** `main` already holds everything up to 7bd7a5a. First clear the conflict with the commands in `work/BLOCKED.md`, wait for CI to go
+  green, then merge PR #3, outside 05:00 to 07:00 ET. The deploy changes only two API replies (`GET /episodes`, `GET /topics`); the iPhone app itself ships only when
+  Peter builds it, and should follow the deploy. To fix `main`'s red CI sooner, 28b2975 can be cherry-picked on its own; that has not been tried.
+- **For Peter's taste:** on Making in dark mode, the "Change your mix" row and the tab bar are the same colour.
+- **On purpose unlike the drawings in Now playing:** the scrubber is one button per story plus a drag; there is a "Save to this phone" row; traffic and weather cannot
+  be rated; a rating cannot be cleared; the "checked" sentence says "the reporting it came from".
+
 **Fifteenth run, finished 2026-12-28.** Phase K: EAR-B55, EAR-B56 and EAR-B57 are done and In Review. Nothing is
 blocked, nothing is stashed, no paid calls, no new secret or infra change. One migration, 0034. The run stops here as
 asked; Phase L (run 16, the iPhone app) was not started. The loop merged nothing, and origin/main has nothing `loop/public`
@@ -425,14 +448,16 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-28: sixteenth run, Phase L only (EAR-B49 to EAR-B53, the iPhone app), then stop. Done: EAR-B49, EAR-B50, EAR-B51. Next: **EAR-B52**.
+2026-12-28: sixteenth run, Phase L only (EAR-B49 to EAR-B53, the iPhone app), then stop. Done: EAR-B49, EAR-B50, EAR-B51. Blocked: **EAR-B52** (needs a third fix round) and so EAR-B53.
 Peter squash-merged run 13 to 15 as #14 (344d040) and #15 (307ee37); at 15:41 main's files were identical to 7bd7a5a. `loop/public`
 lacks only those two commits. Never merge or rebase them here.
-Next free decision number: 0041; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
+Next free decision number: 0043; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
 Agents prefix test runs with `caffeinate -i`.
 
 ## Log
 
+- 2026-12-30 EAR-B52 blocked after two fix rounds: tester PASS, review found late replies after sign-out not ignored. Stash aa8b21f. EAR-B53 is not started
+  (it depends on B52); its brief, decision 0042 and spec text (`work/b53-spec-draft.md`, to append to `docs/specs/ios-app.md`) are ready.
 - 2026-12-30 EAR-B51 done after two fix rounds (overflow at large text; the sheet's colour strip and a missing reload spinner). 386 iOS tests, `== ios checks passed`.
   Decision 0040. Differs from the drawing on purpose: a download row, the "checked" sentence, no clearing of a rating. Carry into B52: "Topics tab" comments
   (`TopicList.swift`, `TopicsModel.swift`), "In your own words" title cut at the largest text. Into B53: `.themedRows()` missing in `OnboardingView` and `SignInView`.

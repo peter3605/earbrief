@@ -405,7 +405,7 @@ Approved by Peter on 2026-12-28; run 16 is this phase only.
 | EAR-B50 | iPhone: Today and Earlier | EAR-B49 | done |
 | EAR-B50b | iPhone: keep unsent listening when the phone is locked, and a way out when the login cannot be read (split from B50) | EAR-B50 | blocked |
 | EAR-B51 | iPhone: Now playing, and sources and why | EAR-B49 | done |
-| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | todo |
+| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | blocked |
 | EAR-B53 | iPhone: sign-in and sign-up | EAR-B52 | todo |
 
 ## Notes

@@ -5,6 +5,22 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B52: allow a third, small fix round (2026-12-30)
+Your mix and Settings on the iPhone are built. The tester passed them after two fix rounds, but the review then found one line of the brief not met, and a third round
+is yours to allow. If a listener signs out while words they added, or a new time zone, are still being saved, the late reply is not ignored: the app can say "Added." or
+show "Something went wrong. Try again." on the sign-in screen. Nobody sees another person's data. It cannot be split off, because the fix sits inside adding words and saving
+the zone, which are the point of these screens. **Needs you:** allow the round. It would also fix three small things from the review: a saved zone can
+still show as the old one; the zone list offers names the server refuses (such as `GMT`); the email address is badly spaced. **Until then** EAR-B53 (sign-in and sign-up)
+waits, because it is built on these screens; its brief is ready (`work/tasks/EAR-B53.md`). Details under "Blocked tasks".
+
+### This Mac cannot play sound, so one iPhone test cannot pass here (2026-12-30, from EAR-B52)
+`TesterB49Tests.testTheRealEngineHonoursASeekMadeRightAfterLoading` plays a real file through the real player. It has failed since about 00:30 on two
+simulators, alone and in the full run, with no time update at all. The player code has not changed since B51, when it passed. Outside the app,
+`afplay -v 0 /System/Library/Sounds/Tink.aiff` also fails on this Mac: `AudioQueueStart failed (-66681)` after 15 seconds. **Needs you:** restart the Mac, or its
+audio service (`sudo killall coreaudiod`), then run
+`scripts/ios-test.sh -only-testing:EarbriefTests/TesterB49Tests` and expect `== ios checks passed`. **Until then** the loop runs the whole iPhone suite and accepts
+a run only if this one test is the only failure. The test is neither changed nor skipped.
+
 ### EAR-B50 split: confirm EAR-B50b and allow its fix (2026-12-29)
 B50 used both fix rounds. The last test run failed only on two small defects in the last round's own additions for a locked phone, so that part was taken out and B50
 was tested and reviewed without it. **Needs you:** confirm the split, groom EAR-B50b onto the board, and allow it to be finished (about one short task). Its tests
@@ -651,6 +667,12 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
 
 ## Blocked tasks
 
+- **EAR-B52** (2026-12-30), after two fix rounds. Stash `EAR-B52 blocked`, aa8b21f10247eee57672249b743980a312128203, holds the whole story made on 659100f: app, two server
+  routes, tests, specs, README, after-merge items and 65 pictures. Reports, brief and decision 0041 are committed. Restore on this branch with
+  `git stash apply aa8b21f10247eee57672249b743980a312128203`.
+  - What is left: `work/reports/EAR-B52-review.md`, the blocker first, then its three "Should fix" points. With the zone list, correct the same rule in
+    `docs/specs/ios-app.md` ("Your mix and Settings"), which asks for the unfiltered list. Add the review's picture differences to decision 0041.
+  - Then test and review again, and commit as EAR-B52.
 - **EAR-B50b** (2026-12-29), split from EAR-B50 after two fix rounds. Stash `EAR-B50b blocked`, 7254ff3442cf63cba3160ed738d67268a55918b2, holds the **whole** B50 tree with
   this part in it, so do not apply it over B50. See only the part with `git diff 22e8901 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
   - What it adds: `ListenQueue` never writes over a file it could not read, and merges when it can; "Sign in again" after a failed retry.
