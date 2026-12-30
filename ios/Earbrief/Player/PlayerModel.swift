@@ -25,6 +25,8 @@ final class PlayerModel {
     private(set) var ratings: [Int: Int] = [:]
     /// Whether the loaded audio is the downloaded file.
     private(set) var playingLocalFile = false
+    /// The story whose sources and why are up; it stays put as playback moves on.
+    var sourcesStory: Segment?
 
     let episodeID: Int
     private let api: any EarbriefAPI
@@ -394,18 +396,21 @@ final class PlayerModel {
     }
 
     /// Optimistic: shows the thumb now and puts the old rating back, with the sentence, if the
-    /// server refuses.
-    func rate(chapter index: Int, value: Int) async {
-        guard !closed, canRate(chapter: index), let segmentID = segments[index].segmentID else { return }
+    /// server refuses. True when a new rating was saved.
+    @discardableResult
+    func rate(chapter index: Int, value: Int) async -> Bool {
+        guard !closed, canRate(chapter: index), let segmentID = segments[index].segmentID else { return false }
         let before = ratings[segmentID]
-        guard before != value else { return }
+        guard before != value else { return false }
         ratings[segmentID] = value
         message = nil
         do {
             _ = try await api.rate(episodeID: episodeID, segmentID: segmentID, rating: value)
+            return true
         } catch {
             ratings[segmentID] = before
             message = AuthModel.sentence(for: error)
+            return false
         }
     }
 

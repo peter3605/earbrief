@@ -43,7 +43,7 @@ struct HomeView: View {
         }
         .background(Theme.background)
         .fullScreenCover(isPresented: $services.isNowPlayingShown) {
-            NowPlayingCover(services: services)
+            NowPlayingCover(services: services, timeZone: me.listener?.timeZone)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardShown = true

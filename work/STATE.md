@@ -425,14 +425,17 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-28: sixteenth run, Phase L only (EAR-B49 to EAR-B53, the iPhone app), then stop. Done: EAR-B49, EAR-B50. Next: **EAR-B51**.
+2026-12-28: sixteenth run, Phase L only (EAR-B49 to EAR-B53, the iPhone app), then stop. Done: EAR-B49, EAR-B50, EAR-B51. Next: **EAR-B52**.
 Peter squash-merged run 13 to 15 as #14 (344d040) and #15 (307ee37); at 15:41 main's files were identical to 7bd7a5a. `loop/public`
 lacks only those two commits. Never merge or rebase them here.
-Next free decision number: 0040; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
+Next free decision number: 0041; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
 Agents prefix test runs with `caffeinate -i`.
 
 ## Log
 
+- 2026-12-30 EAR-B51 done after two fix rounds (overflow at large text; the sheet's colour strip and a missing reload spinner). 386 iOS tests, `== ios checks passed`.
+  Decision 0040. Differs from the drawing on purpose: a download row, the "checked" sentence, no clearing of a rating. Carry into B52: "Topics tab" comments
+  (`TopicList.swift`, `TopicsModel.swift`), "In your own words" title cut at the largest text. Into B53: `.themedRows()` missing in `OnboardingView` and `SignInView`.
 - 2026-12-29 EAR-B50 done after two fix rounds and a split (EAR-B50b, blocked, stash 7254ff3). Decision 0039. 347 iOS tests, 240 Python, tester and
   review PASS. To carry into EAR-B51: an old saved `missed` shows as today's (`TodayState.swift:44`, `TodayView.swift:33`); sample delivery words are not the server's.
 - 2026-12-29 EAR-B49 done, no fix rounds (one follow-up: a failed stream can be played again). Decision 0038. 276 iOS tests, tester and review

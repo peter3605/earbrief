@@ -12,21 +12,22 @@ enum SampleScenario: String, CaseIterable {
     case offlineEmpty = "offline-empty"
     case missedEmpty = "missed-empty"
     case noSections = "no-sections"
+    case weather
 }
 
 enum SampleScreen: String, CaseIterable {
-    case today, earlier, mix, playing, mini
+    case today, earlier, mix, playing, mini, why
 
     var tab: AppTab {
         switch self {
-        case .today, .playing: .today
+        case .today, .playing, .why: .today
         case .earlier: .earlier
         case .mix, .mini: .mix
         }
     }
 
     /// Whether the screen needs an episode playing.
-    var plays: Bool { self == .playing || self == .mini }
+    var plays: Bool { self == .playing || self == .mini || self == .why }
 }
 
 struct SampleRequest: Equatable {

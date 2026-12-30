@@ -167,3 +167,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
   headings and a changed message is read out. Then turn on Reduce Motion: the mini player appears without sliding.
 - [ ] EAR-B50: with a test account, finish sign-up and stay on Today while the first episode is made: it should
       appear without a pull.
+- [ ] EAR-B51: on a phone, play an episode and use the lock screen's play, skip and next controls. Save the episode to the
+      phone, turn on airplane mode, play it, then remove it. Drag across the scrubber: the time should follow your finger and the
+      sound should jump once, when you let go.
+- [ ] EAR-B51: with VoiceOver on, open Now playing: each story in the scrubber is read by its title, and after "More like
+      this" you hear which story was saved.

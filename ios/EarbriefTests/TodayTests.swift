@@ -152,6 +152,13 @@ final class TodayStateTests: XCTestCase {
         XCTAssertFalse(saved.isOnPhone(1), "details only")
     }
 
+    func testAMissedDayFromAnEarlierDayIsIgnored() {
+        XCTAssertEqual(state([older], missed: "2026-12-30", onPhone: [1]), .episode(older, note: nil))
+        XCTAssertEqual(state([], missed: "2026-12-30"), .making)
+        // The listener's zone can be ahead of the server's day.
+        XCTAssertEqual(state([older], missed: "2027-01-01"), .missed("2027-01-01", card: nil))
+    }
+
     func testTheMissedWords() {
         XCTAssertEqual(TodayState.missedTitle, "No episode today")
         XCTAssertEqual(

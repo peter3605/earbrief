@@ -652,7 +652,7 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
 ## Blocked tasks
 
 - **EAR-B50b** (2026-12-29), split from EAR-B50 after two fix rounds. Stash `EAR-B50b blocked`, 7254ff3442cf63cba3160ed738d67268a55918b2, holds the **whole** B50 tree with
-  this part in it, so do not apply it over B50. See only the part with `git diff <B50 commit> 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
+  this part in it, so do not apply it over B50. See only the part with `git diff 22e8901 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
   - What it adds: `ListenQueue` never writes over a file it could not read, and merges when it can; "Sign in again" after a failed retry.
   - What is left: (1) `ListenQueue.readIfUnread()` must save after a merge that had events in memory; (2) `offersSignInAgain` must be reset with `isTokenUnreadable`,
     or the button can show and do nothing. A failing test for each is in the stash (`TesterB50Tests`).

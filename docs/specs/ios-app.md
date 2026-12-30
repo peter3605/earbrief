@@ -328,3 +328,43 @@ strip 72 high, ink button "Play Wednesday’s" ("Play" when the heading has no w
 - Row, at least 92 high: weekday, "6 minutes", "On this phone" when it is, and under it the section strip, 26 high, split by story length. A row is one button:
   "Sunday, December 20, 6 minutes, on this phone". No `stories`: no strip. The row opens Now playing.
 - Empty: "No earlier episodes yet." Offline: the saved list, with the failure sentence above it; a row not on this phone still opens and says what failed.
+
+## Now playing, and sources and why (EAR-B51)
+
+Decision 0040. Look: `AppPlaying`, `AppWhy`. The web's rules for the same panel are in `today-page.md`.
+
+### What is current
+
+- **Listed chapters** are all but the greeting (the first chapter, when it has no `segment_id`) and the sign-off (the last, when it has none). A story has a
+  `segment_id`; a listed chapter without one is traffic and weather.
+- **Shown chapter:** the listed chapter playing; during the greeting the first listed one, during the sign-off the last. A pure function with tests, gaps included.
+- While traffic and weather is shown: its title, no section chip, no link, and the rating pair disabled. Nothing above or below moves.
+
+### The screen, ink in light and dark, status bar legible over it
+
+- **Top row:** close (44); the day heading ("Thursday’s episode", `DayWords`), centred; speed as a menu of `PlayerModel.speeds` showing "1×", VoiceOver "Playback speed, 1 times".
+  No navigation bar title.
+- **Middle,** centred in the space left, scrolling when it does not fit: section chip (none without a section), the title at 40 points as a heading, the link
+  "Sources and why you got this" (only when the chapter has a `why`), then the rating pair.
+- **One rating pair,** "More like this" (1) and "Less like this" (-1), 52 high, for the shown story. Chosen is signal with ink, and has the selected trait. Pressing the chosen one does nothing: the API
+  has no way to clear a rating. It rates the story shown when it was pressed, even if playback moves on. VoiceOver hears "Saved for <title>." Side by side; stacked at accessibility sizes.
+- **Bottom,** always on screen at every text size: scrubber, times, transport, download row.
+- **Scrubber:** group "Skip to a story"; a block per listed chapter, 44 high to touch with an 18-point bar, 3-point gaps, widths by length with none under 24 when they fit. The shown one takes its
+  section colour, the others the idle colour. Tap: plays from that chapter's start ("Skip to: <title>", the shown one selected). **Drag across it:** any position; the elapsed time follows the finger and the seek happens once, on release. The first block's span starts at 0 and the last one's ends at the
+  end. With no chapters: one neutral block, adjustable by VoiceOver in 15-second steps, with the episode's title and no pair.
+- **Transport:** previous story, back 15, round signal play or pause (84), forward 30, next story (disabled on the last listed chapter). They call the model's functions as they are; the lock
+  screen's commands do not change. Symbols stop growing where the row still fits, with the large content viewer.
+- **Download row,** one line of at least 44 points under the transport: "Save to this phone"; "Saving, 40%"; "Saved on this phone", which opens a menu with "Remove from this phone"; a failure's sentence with "Try again".
+- **Messages** (rating or stream failure): one line between the middle and the scrubber, white with a warning symbol (danger red is not legible on ink), announced. It is in view at every size.
+- **Loading:** a spinner. **The episode fails to load:** the sentence and "Try again" in the middle, with close still there.
+- There is no chapter list; the scrubber replaces it.
+
+### Sources and why, a sheet
+
+- Belongs to the story it was opened for, also when playback moves on. Opening an article does not stop playback. Corner radius 24. Follows light and dark, except the header, which is the section's colour with ink text.
+- Header: "Done" (44) and the title, a heading. Then, each only when it has something to say:
+  - **"Why you got this":** the server's `reasons`, in order, as one paragraph; not recorded: the existing sentence, muted. The app writes no reason of its own.
+  - **"Reported by two outlets":** the count of outlets listed, words to ten; "Reported by one outlet". When `independent_sources` is at least 1 and differs from that count, the
+    existing "Backed by ..." line under it, so a copied report is not passed off as a second source. Rows at least 60 high; a URL makes the row a link with the
+    diagonal arrow and the hint "Opens the article"; without one, plain text. Only http and https, as today.
+  - **The checked panel:** "Names and numbers in this story were checked against the reporting it came from before it was voiced." For stories with an outlet only.

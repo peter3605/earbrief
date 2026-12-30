@@ -29,8 +29,7 @@ struct TodayView: View {
                 services: services, reload: reload)
         case .making:
             MakingScreen(model: MakingModel(api: api, episodes: model), changeMix: changeMix, reload: reload)
-        case .missed(_, let kept):
-            let missed = model.missed ?? today
+        case .missed(let missed, let kept):
             AbsentScreen(
                 title: TodayState.missedTitle, text: TodayState.missedText(missed, today: today),
                 also: me.listener?.delivery, retry: nil, card: card(kept, today: today), reload: reload)

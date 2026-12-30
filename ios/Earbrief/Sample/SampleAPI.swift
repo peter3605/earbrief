@@ -78,9 +78,8 @@ struct SampleAPI: EarbriefAPI {
     func firstEpisode() async throws -> FirstEpisodeState {
         data.isMaking
             ? FirstEpisodeState(
-                state: "running",
-                message: "Usually ready in about five minutes. It will appear here, so you can close the app.")
-            : FirstEpisodeState(state: "ready", message: "Your first episode is ready.")
+                state: "running", message: "Your first episode is being made now.")
+            : FirstEpisodeState(state: "published", message: "Your first episode is in your podcast app.")
     }
 }
 #endif

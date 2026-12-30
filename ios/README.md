@@ -5,9 +5,12 @@ SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app
 
 The app signs in, runs onboarding, and has three tabs: Today (today's episode, its stories as
 colour blocks to play from, or why there is none), Earlier (the other episodes by week) and Your mix (Topics, "In your own words" and Settings, including a new feed link).
-Opening an episode shows Now playing over the tabs: chapters, background and lock-screen
-controls, downloads for offline listening, thumbs, and per-chapter listening events queued on disk
-and sent to `POST /api/v1/listen-events` (`Earbrief/Player/`, spec `docs/specs/listen-events.md`).
+Opening an episode shows Now playing over the tabs (decision 0040): the story being heard with its
+one rating pair and "Sources and why you got this", a scrubber divided into one block per story to
+tap or drag, the transport, and saving the episode for offline listening. Playback carries on in the
+background and from the lock screen, and per-chapter listening events are queued on disk and sent to
+`POST /api/v1/listen-events` (`Earbrief/Player/`, spec `docs/specs/listen-events.md`). Which story is
+shown and where the blocks sit are in `Earbrief/Models/PlayingScreen.swift`.
 
 Closing Now playing or changing tab ends nothing: the player keeps playing, with a mini player above
 the tab bar (decision 0038). If a stream fails, the next play fetches the episode again (the signed
@@ -29,9 +32,11 @@ shows the retry, and checks again when the app becomes active or the phone unloc
 
 ## Sample screens
 
-A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections>
--screen <today|earlier|mix|playing|mini>` shows
-made-up data with no account and no network (`Earbrief/Sample/`, all inside `#if DEBUG`). To save
+A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections|weather>
+-screen <today|earlier|mix|playing|mini|why>` shows
+made-up data with no account and no network (`Earbrief/Sample/`, all inside `#if DEBUG`). `weather`
+is `ready` with a traffic and weather chapter, which `playing` then shows; `why` opens the sources
+sheet for one story. To save
 screenshots of those screens to `docs/screens/<story>/`, on three simulators in light, dark and at
 the largest text size (each scaled to at most 440 pixels wide):
 

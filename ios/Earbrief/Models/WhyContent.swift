@@ -14,9 +14,26 @@ struct WhyContent: Equatable {
     let outlets: [Outlet]
 
     static let notRecordedSentence = "The reasons weren't recorded for this episode."
+    static let checkedSentence =
+        "Names and numbers in this story were checked against the reporting it came from before it was voiced."
+
+    /// The server's reasons, in order, as one paragraph; nil when it sent none.
+    var paragraph: String? { reasons.isEmpty ? nil : reasons.joined(separator: " ") }
+    /// "Reported by two outlets", counting the outlets listed; nil with none.
+    var outletsHeading: String? {
+        guard !outlets.isEmpty else { return nil }
+        return "Reported by \(CountWords.number(outlets.count)) outlet\(outlets.count == 1 ? "" : "s")"
+    }
+    /// The "Backed by" line, when it says something the outlet count does not.
+    var backedLine: String? { independentSources == outlets.count ? nil : sourcesLine }
+    /// Only a story with an outlet is said to have been checked against it (EI-2).
+    var checked: String? { outlets.isEmpty ? nil : Self.checkedSentence }
+
+    private let independentSources: Int
 
     init(_ why: SegmentWhy) {
         reasons = why.reasons
+        independentSources = why.independentSources
         notRecorded = why.recorded ? nil : Self.notRecordedSentence
         switch why.independentSources {
         case ..<1: sourcesLine = nil

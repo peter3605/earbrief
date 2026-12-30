@@ -58,8 +58,9 @@ struct SampleApp {
         }
     }
 
-    /// Starts the newest episode for the screens that need one, in its second chapter so the mini
-    /// player has a section colour.
+    /// Starts the newest episode for the screens that need one: the mini player in its first story,
+    /// so it has a section colour, Now playing in its second, or in traffic and weather where there
+    /// is one.
     func showScreen() async {
         guard request.screen.plays, let newest = try? await api.episodes().first else { return }
         // Let the tabs appear first, or the cover has nothing to come up over.
@@ -67,7 +68,16 @@ struct SampleApp {
         let load = services.open(episodeID: newest.id)
         if request.screen == .mini { services.isNowPlayingShown = false }
         await load.value
-        services.current?.jump(toChapter: 1)
+        guard let model = services.current else { return }
+        let segments = model.segments
+        let weather = PlayingScreen.listed(segments).first { segments[$0].segmentID == nil }
+        let chapter = request.screen == .mini ? 1 : weather ?? 2
+        model.jump(toChapter: chapter)
+        if request.screen == .why, segments.indices.contains(chapter) {
+            // Let the cover settle, or the sheet has nothing to come up over.
+            try? await Task.sleep(for: .milliseconds(600))
+            model.sourcesStory = segments[chapter]
+        }
     }
 }
 

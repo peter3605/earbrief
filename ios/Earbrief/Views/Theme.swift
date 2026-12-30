@@ -137,6 +137,7 @@ enum Theme {
 
     enum TextRole: CaseIterable {
         case display, title, heading, story, body, bodyStrong, label, footnote, time, button
+        case playerTitle, sheetTitle, chip, link
 
         /// Size at the default text size, weight, the style it scales with, and tracking in ems.
         var spec: (size: CGFloat, weight: CGFloat, style: Font.TextStyle, tracking: CGFloat) {
@@ -151,6 +152,10 @@ enum Theme {
             case .footnote: (13, 400, .footnote, 0)
             case .time: (15, 600, .subheadline, 0)
             case .button: (17, 700, .body, 0)
+            case .playerTitle: (40, 800, .largeTitle, -0.04)
+            case .sheetTitle: (30, 800, .title, -0.035)
+            case .chip: (15, 700, .subheadline, 0)
+            case .link: (17, 600, .body, 0)
             }
         }
     }
@@ -237,12 +242,19 @@ extension View {
 /// reads it as one heading.
 struct HeadingText: View {
     let text: String
-    @ScaledMetric(relativeTo: .largeTitle) private var size = Theme.TextRole.display.spec.size
+    private let role: Theme.TextRole
+    @ScaledMetric private var size: CGFloat
+
+    init(text: String, role: Theme.TextRole = .display) {
+        self.text = text
+        self.role = role
+        _size = ScaledMetric(wrappedValue: role.spec.size, relativeTo: role.spec.style)
+    }
 
     var body: some View {
         HeadingLines(lineHeight: size * 1.05, space: size * 0.2) {
             ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) { _, word in
-                Text(word).themeFont(.display)
+                Text(word).themeFont(role)
             }
         }
         .accessibilityElement(children: .ignore)

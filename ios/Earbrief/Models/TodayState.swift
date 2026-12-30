@@ -41,7 +41,8 @@ enum TodayState: Equatable {
                                     onPhone: onPhone), card: kept)
         }
         guard hasList else { return .loading }
-        if let missed { return .missed(missed, card: kept) }
+        // A missed day saved earlier says nothing about today.
+        if let missed, missed >= today { return .missed(missed, card: kept) }
         if let newest = episodes.first { return .episode(newest, note: nil) }
         return .making
     }
@@ -198,6 +199,11 @@ enum CountWords {
         case (let words?, nil): return words
         case (nil, let minutes): return minutes
         }
+    }
+
+    /// "two": words to ten, then figures.
+    static func number(_ count: Int) -> String {
+        (1...small.count).contains(count) ? small[count - 1].lowercased() : String(count)
     }
 
     /// "1 minute 14 seconds".

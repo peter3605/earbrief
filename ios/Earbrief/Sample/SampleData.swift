@@ -26,6 +26,9 @@ struct SampleData {
         case .ready:
             add(from: 0, sections: true)
             onPhone = [4, 3]
+        case .weather:
+            add(from: 0, sections: true, weather: true)
+            onPhone = [4, 3]
         case .noSections:
             add(from: 0, sections: false)
             onPhone = [4]
@@ -48,11 +51,11 @@ struct SampleData {
 
     private mutating func markMissed() {
         missed = Self.today
-        delivery = "The next one arrives by 6am Eastern."
+        delivery = "We start making your episode at 5am New York time every day."
     }
 
     /// The episodes, newest first, leaving out the first `skipped`.
-    private mutating func add(from skipped: Int, sections: Bool) {
+    private mutating func add(from skipped: Int, sections: Bool, weather: Bool = false) {
         let made = [
             (5, Self.today, "Harbour towns vote on a shared tide gate"),
             (4, "2026-12-28", "A quieter week for freight"),
@@ -62,7 +65,7 @@ struct SampleData {
                 "Why the valley's three libraries are lending seed, soil tests and a very long ladder this winter"
             ),
             (1, "2026-12-25", "The bell foundry takes an apprentice"),
-        ].dropFirst(skipped).map { Self.detail(id: $0.0, date: $0.1, title: $0.2, sections: sections) }
+        ].dropFirst(skipped).map { Self.detail(id: $0.0, date: $0.1, title: $0.2, sections: sections, weather: weather) }
         details = Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0) })
         episodes = made.map { detail in
             Episode(
@@ -85,7 +88,19 @@ struct SampleData {
         ("Lantern walk returns to the old quarter", 54, nil),
     ]
 
-    private static func detail(id: Int, date: String, title: String, sections: Bool) -> EpisodeDetail {
+    /// Story 1 has two outlets and story 2 one with no link; every other has one outlet.
+    private static func outlets(story number: Int) -> [WhyOutlet] {
+        let courier = WhyOutlet(name: "Example Courier", url: "https://example.com/story")
+        switch number {
+        case 1: return [courier, WhyOutlet(name: "The Sample Ledger", url: "https://example.com/ledger")]
+        case 2: return [WhyOutlet(name: "Example Radio Notes", url: nil)]
+        default: return [courier]
+        }
+    }
+
+    private static func detail(
+        id: Int, date: String, title: String, sections: Bool, weather: Bool
+    ) -> EpisodeDetail {
         var segments = [
             Segment(segmentID: nil, title: "Good morning", start: 0, end: 10, rating: nil, source: nil)
         ]
@@ -97,11 +112,20 @@ struct SampleData {
                     end: start + story.seconds, rating: nil,
                     source: SegmentSource(title: "Example Courier", url: "https://example.com/story"),
                     why: SegmentWhy(
-                        outlets: [WhyOutlet(name: "Example Courier", url: "https://example.com/story")],
-                        independentSources: 2, exploration: false, reasons: ["You follow this topic."],
+                        outlets: outlets(story: number), independentSources: outlets(story: number).count,
+                        exploration: false,
+                        reasons: ["It matches the topics you follow.", "It's one of the bigger stories of the day."],
                         recorded: true),
                     section: sections ? story.section.map { SectionTag(key: $0.0, label: $0.1) } : nil))
             start += story.seconds
+            // Traffic and weather sits after the second story: a chapter with no segment.
+            if weather && number == 1 {
+                segments.append(
+                    Segment(
+                        segmentID: nil, title: "Traffic and weather", start: start, end: start + 40,
+                        rating: nil, source: nil))
+                start += 40
+            }
         }
         segments.append(
             Segment(segmentID: nil, title: "That's all", start: start, end: start + 10, rating: nil, source: nil))
