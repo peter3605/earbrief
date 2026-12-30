@@ -18,7 +18,7 @@ story=$1
 shift
 [[ "$story" =~ ^[A-Za-z0-9-]+$ ]] || usage
 for pair in "$@"; do
-    [[ "$pair" =~ ^[a-z]+(-[a-z]+)*:[a-z]+$ ]] || usage
+    [[ "$pair" =~ ^[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*$ ]] || usage
 done
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

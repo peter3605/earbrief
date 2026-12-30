@@ -41,7 +41,7 @@ Signed in, `listener == nil`: heading "This account isn't set up yet", "You're s
 - One choice of five, rows at least 66 high: "In this app" ("Learns fastest"), "Apple Podcasts", "Overcast", "Pocket Casts", "Another app" ("Copies your link"). The first is chosen at the start. Chosen: the tech section colour, on-section ink, 2-point `Theme.text`
   border; others: background, `control` border. A tick too with Differentiate Without Color. VoiceOver: name, note, selected.
 - "Other apps use a private link. Anyone who has it can hear your episodes, so don't share it."
-- "Time zone: New York" and an underlined "Change", which opens the zone list of Settings with search, choosing only: no request, and no line about delivery. It starts as the phone's zone.
+- "Time zone: New York" and an underlined "Change", which opens the zone list of Settings with search, choosing only: no request, and no line about delivery. It starts as the phone's zone, or `UTC` when that is not a name the server takes. The list is B52's filtered one.
 - Pinned at the bottom on signal, the ink "Make my episode" (spinner and disabled while working).
 
 "Make my episode" calls `onboardingAbout(want:, dontWant: "", opml: nil, timeZone:)` once, however often it is tapped:

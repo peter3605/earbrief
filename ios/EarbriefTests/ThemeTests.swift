@@ -42,6 +42,48 @@ final class ThemeTests: XCTestCase {
         }
     }
 
+    /// WCAG's contrast ratio of two opaque colours.
+    private func contrast(_ first: UInt32, _ second: UInt32) -> Double {
+        func luminance(_ hex: UInt32) -> Double {
+            let channels = [16, 8, 0].map { shift -> Double in
+                let value = Double((hex >> UInt32(shift)) & 0xFF) / 255
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        }
+        let ordered = [luminance(first), luminance(second)].sorted()
+        return (ordered[1] + 0.05) / (ordered[0] + 0.05)
+    }
+
+    func testPlaceholdersAndDisabledButtonsCanBeRead() {
+        let pairs: [(Theme.Role, Theme.Role)] = [
+            (Theme.placeholderRole, .background), (Theme.disabledTextRole, Theme.disabledFillRole),
+        ]
+        for (text, ground) in pairs {
+            XCTAssertGreaterThanOrEqual(contrast(text.values.light, ground.values.light), 4.5, "light \(text)")
+            XCTAssertGreaterThanOrEqual(contrast(text.values.dark, ground.values.dark), 4.5, "dark \(text)")
+        }
+    }
+
+    func testTheMakingScreensMixRowStandsApartFromTheTabBarInDark() {
+        let fill = Theme.mixRowFillRole.values, words = Theme.mixRowTextRole.values
+        XCTAssertGreaterThanOrEqual(contrast(words.light, fill.light), 4.5)
+        XCTAssertGreaterThanOrEqual(contrast(words.dark, fill.dark), 4.5)
+        // The tab bar is `surface`.
+        for bar in [Theme.Role.playerBackground, .surface] {
+            XCTAssertNotEqual(fill.dark, bar.values.dark, "\(bar)")
+        }
+        // Light mode is as it was.
+        XCTAssertEqual(fill.light, Theme.Role.playerBackground.values.light)
+        XCTAssertEqual(words.light, Theme.Role.onPlayer.values.light)
+    }
+
+    func testSettingValuesUseOrdinaryDigits() {
+        XCTAssertFalse(SettingRow.valueRole.isTabular)
+        XCTAssertEqual(SettingRow.valueRole.spec.size, 16)
+        XCTAssertEqual(SettingRow.valueRole.spec.weight, 600)
+    }
+
     func testSectionKeys() {
         XCTAssertEqual(Theme.sectionRole("world"), .sectionWorld)
         XCTAssertEqual(Theme.sectionRole("business"), .sectionBusiness)

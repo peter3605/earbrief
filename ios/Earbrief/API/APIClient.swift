@@ -12,15 +12,16 @@ enum Route: CaseIterable {
     case rules, addRule, setRule
     case episodes, episode, rate, listenEvents
     case onboardingAbout, firstEpisode
+    case setTimeZone, importShows
 
     var method: String {
         switch self {
         case .requestSigninLink, .signIn, .signInWithApple, .linkApple, .newFeedLink, .addRule,
-             .onboardingAbout, .listenEvents:
+             .onboardingAbout, .listenEvents, .importShows:
             "POST"
         case .signOut, .deleteAccount: "DELETE"
         case .me, .topics, .rules, .episodes, .episode, .firstEpisode: "GET"
-        case .setTopics, .rate: "PUT"
+        case .setTopics, .rate, .setTimeZone: "PUT"
         case .setRule: "PATCH"
         }
     }
@@ -43,6 +44,8 @@ enum Route: CaseIterable {
         case .listenEvents: "/api/v1/listen-events"
         case .onboardingAbout: "/api/v1/onboarding/about"
         case .firstEpisode: "/api/v1/onboarding/first-episode"
+        case .setTimeZone: "/api/v1/me/time-zone"
+        case .importShows: "/api/v1/me/shows"
         }
     }
 
@@ -106,6 +109,10 @@ protocol EarbriefAPI: Sendable {
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String?
     func firstEpisode() async throws -> FirstEpisodeState
+
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply
+    /// The number of shows added from an OPML file's text.
+    func importShows(opml: String) async throws -> Int
 }
 
 extension EarbriefAPI {
@@ -233,6 +240,17 @@ struct APIClient: EarbriefAPI {
     }
 
     func firstEpisode() async throws -> FirstEpisodeState { try await fetch(.firstEpisode) }
+
+    // MARK: settings
+
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply {
+        try await fetch(.setTimeZone, body: TimeZoneBody(timeZone: identifier))
+    }
+
+    func importShows(opml: String) async throws -> Int {
+        let reply: ShowsReply = try await fetch(.importShows, body: ShowsBody(opml: opml))
+        return reply.added
+    }
 
     // MARK: transport
 

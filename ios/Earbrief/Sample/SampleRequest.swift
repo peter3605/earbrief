@@ -13,16 +13,33 @@ enum SampleScenario: String, CaseIterable {
     case missedEmpty = "missed-empty"
     case noSections = "no-sections"
     case weather
+    case unsaved, linked
 }
 
 enum SampleScreen: String, CaseIterable {
-    case today, earlier, mix, playing, mini, why
+    case today, earlier, mix, playing, mini, why, settings
+    case timeZone = "time-zone"
+    case anotherApp = "another-app"
+    case importShows = "import"
+    case apple
 
     var tab: AppTab {
         switch self {
         case .today, .playing, .why: .today
         case .earlier: .earlier
-        case .mix, .mini: .mix
+        case .mix, .mini, .settings, .timeZone, .anotherApp, .importShows, .apple: .mix
+        }
+    }
+
+    /// The screens pushed over Your mix to get to this one.
+    var mixPath: [MixRoute] {
+        switch self {
+        case .settings: [.settings]
+        case .timeZone: [.settings, .timeZone]
+        case .anotherApp: [.settings, .anotherApp]
+        case .importShows: [.settings, .importShows]
+        case .apple: [.settings, .apple]
+        default: []
         }
     }
 

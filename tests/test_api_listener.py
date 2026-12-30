@@ -34,6 +34,7 @@ from test_api import (
     B26B_PATHS,
     B26C_PATHS,
     B28A_PATHS,
+    B52_PATHS,
     EMAIL,
     Api,
     listener_user,
@@ -216,7 +217,7 @@ def test_adding_a_rule_stores_it_and_it_is_listed_with_the_webs_wording(world: W
     assert group["from_signup"] is False and group["created_at"]
     [rule] = group["rules"]
     [(_, expected)] = preferences.submissions(world.conn, listener_id=world.ada)[0].rules
-    assert rule == {"index": 0, "text": expected.describe(), "active": True}
+    assert rule == {"index": 0, "text": expected.plain(), "active": True}
 
 
 def test_rules_come_newest_first(world: World) -> None:
@@ -506,4 +507,6 @@ def test_the_schema_holds_every_b26b_path(world: World) -> None:
     paths = world.client.get(f"{API}/openapi.json").json()["paths"]
     for path, ops in B26B_PATHS.items():
         assert set(paths[path]) == ops, path
-    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS) | set(B26C_PATHS) | set(B28A_PATHS)
+    assert set(paths) == set(B26A_PATHS) | set(B26B_PATHS) | set(B26C_PATHS) | set(
+        B28A_PATHS
+    ) | set(B52_PATHS)

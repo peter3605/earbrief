@@ -305,7 +305,7 @@ they do. A block opens Now playing at that story; its label is "<title>, <sectio
 No sections: neutral blocks. Details not loaded yet or failed: heading, count line and play button, with blocks from the list's `stories` (no titles, hidden from VoiceOver).
 
 **Making screen.** Title "Making your first episode" while `state` is `queued` or `running`, else "Your first episode". Under it the server's `message` as sent, announced
-when it changes. The chosen topics, in the API's order, as equal blocks in their section colours. The ink row "Change your mix while you wait" ("Change your mix" when nothing is
+when it changes. The chosen topics, in the API's order, as equal blocks in their section colours. The row "Change your mix while you wait" (`Theme.text` fill, `Theme.background` words, so it stands apart from the tab bar in dark mode; Peter, 2026-12-30) ("Change your mix" when nothing is
 being made) goes to the Your mix tab. Polls as `FirstEpisodeModel` does; when the state becomes `published` it reloads the list. If the topics fail, no blocks.
 
 **When the token or a file cannot be read** (the phone has not been unlocked since a restart, or the Keychain gives an error). Only "not found", or data that is not a token, means signed out.
@@ -368,3 +368,62 @@ Decision 0040. Look: `AppPlaying`, `AppWhy`. The web's rules for the same panel 
     existing "Backed by ..." line under it, so a copied report is not passed off as a second source. Rows at least 60 high; a URL makes the row a link with the
     diagonal arrow and the hint "Opens the article"; without one, plain text. Only http and https, as today.
   - **The checked panel:** "Names and numbers in this story were checked against the reporting it came from before it was voiced." For stories with an outlet only.
+
+## Your mix and Settings (EAR-B52)
+
+Decision 0041. Look: `AppMix`, `AppSettings`. The words are the web's (`docs/specs/your-mix.md`) wherever both say the same thing. This
+replaces the Topics, Rules and Settings parts of "Home" above; the API calls are the same plus the two routes below.
+
+### Your mix (the tab)
+
+One scrolling page, no list style and no system title bar, like Today and Earlier: heading "Your mix" with an underlined "Settings" link opposite it (below it
+when the text is too large for one line), then "Changes start with your next episode." (the drawing's "tomorrow's" is a time we do not promise).
+
+**Topics.** Every topic from `GET /topics`, in its order, as wrapping chips 46 high: on = `Topic.section`'s colour, on-section ink, a 2-point `Theme.text` border;
+off = background, `control` border. No region headings and no descriptions on screen. With Differentiate Without Color on, a chosen chip also has a
+tick. VoiceOver: a button with the topic's name, selected or not, the description as hint. A name too long for the row wraps inside its chip.
+
+Topics save as they change; there is no Save button. `TopicsModel` keeps `chosen` (shown) and `saved` (what the server last confirmed):
+- A tap changes `chosen` at once and saves the whole list. One request is out at a time. Taps meanwhile only change `chosen`; when the reply lands and
+  `chosen` differs from what was sent, it is sent again. The last choice wins.
+- A success moves `saved` to what was sent. Nothing is shown for it; VoiceOver hears "Saved." once when no save is left.
+- A failure puts `chosen` back to `saved`, drops anything waiting, and shows "That change wasn't saved." plus the usual sentence for the error, under the
+  chips, announced. The next tap clears it.
+- Turning off the last topic is refused before any request: the chip stays on and "Pick at least one topic." shows.
+- A load that lands while a save is out or waiting, or after a tap made since it was asked for, does not touch the choice. A save outlives leaving the tab. After the login has
+  ended nothing more is sent.
+- Sign-up keeps its one explicit save (B53 draws it). It shares the model, not this behaviour.
+
+**In your own words.** Heading, a field (placeholder "Less celebrity news", VoiceOver label "Say what you want to change", at most 2000 characters, grows with its text)
+and an ink "Add", disabled while empty or working (spinner). Under it one flat list, newest first as served: each parsed setting's text and a switch, 64 high, hairline between; off = faint text.
+The rule text is `Rule.plain()`: `GET /rules` changes from `describe()` to it, as the web did in B46.
+A thing said that gave no settings shows its words in quotes and "We couldn't turn this into a change. Try saying it another way.", with no switch; a sign-up group with none is not shown (its text
+holds our own lines). Nothing said: "Nothing yet." The switch behaves as today (at once, back on failure with the sentence).
+Replies to Add: `saved` "Added."; `no-rules` and `unparsed` "Saved your words, but we couldn't turn them into a change. Try saying it another way."; `empty`
+"Type something first."; too long, 429 and the rest as today. A failure keeps the typed text. No text says "rule", "feed" or "preferences".
+
+Topics and words load and fail separately: one failing shows its own sentence with "Try again" and leaves the other usable. Pull to refresh loads both. Loading shows a spinner in its place.
+
+### Settings (pushed; back says "Your mix"; the tab bar stays)
+
+Heading, then rows 58 high with hairlines and a chevron where they lead somewhere. A value that does not fit goes under its label.
+
+| Row | Value | What it does |
+|---|---|---|
+| Podcast app | none: the app cannot know which one is used | Pushes "Listen in another app": "Other apps use a private link. Anyone who has it can hear your episodes, so don't share it.", "Make a new link", then today's confirm ("Your old link keeps working for 7 days."), then the three app links, "Copy link" and "This link is shown only now." The link itself stays selectable text. A 404: "Other podcast apps aren't available right now. Listen in the Today tab." |
+| Time zone | the last part of the identifier with spaces ("New York") | Pushes a searchable list (`UTC` and those of `TimeZone.knownTimeZoneIdentifiers` that the server takes: Area/City names outside `Etc/` and `US/`; plus the saved one), the current one marked. A tap saves (`PUT /me/time-zone`), puts the reply's zone and `delivery` into the signed-in `Me`, then back. A failure stays, with the sentence, and the old one still marked. Above the list, `listener.delivery` as sent; nothing if missing. |
+| Import podcasts you follow | "Importing" while it works | Pushes a screen: "Import the list your podcast app exports (an OPML file). We use the show names and descriptions to shape your mix." and "Choose a file". Then `POST /me/shows`. |
+| Email | the address | nothing |
+| Sign in with Apple | "Linked" or "Not linked" | Not linked: pushes one line and Apple's own button, then `linkApple`; on success back, and it reads "Linked". Linked: no chevron, no action. |
+| Privacy and terms | none | A menu with "Privacy" and "Terms", opening `/privacy` and `/terms` of the API's base URL in the browser. |
+
+Then "Sign out" (outlined, 56) and "Delete account" (danger text, 56), both working as today, the typed "delete" included. Both are disabled while either is out. `AuthModel.message` shows where the action was
+taken, is announced, and is cleared when a screen opens, so an old failure never shows on another screen.
+
+Import messages: `added` above 0 "Imported. Your next episode takes them into account."; 0 "There was nothing new to add from that list."; `opml`, or a file the app
+refuses itself (`OnboardingModel`'s checks, shared): "That file isn't a podcast list we can read. Nothing was saved."; `no_shows` "We found no podcasts in that file. Nothing was saved."; `unavailable`
+"We couldn't read that right now. Nothing was saved. Try again later."; the rest from the error table.
+
+### The two new routes (`docs/specs/api.md`)
+
+`PUT /api/v1/me/time-zone` and `POST /api/v1/me/shows`. An app newer than the server gets 404 from them, which must not end the session: "Something went wrong. Try again."

@@ -133,7 +133,7 @@ class Rule:
         return out
 
     def describe(self) -> str:
-        """The rule in a short line of English, for the admin page, the API and the decision log."""
+        """The rule in a short line of English, for the admin page and the decision log."""
         kind, wanted = self.scope
         target = {
             "global": "every story",
@@ -150,8 +150,8 @@ class Rule:
         return f"Script style: {self.note}"
 
     def plain(self) -> str:
-        """The rule as a listener reads it on ``/account/mix`` and ``/feedback``: no numbers,
-        no jargon."""
+        """The rule as a listener reads it on ``/account/mix``, ``/feedback`` and in the app: no
+        numbers, no jargon."""
         if self.action == "style":
             note = self.note or ""
             return note[:1].upper() + note[1:]

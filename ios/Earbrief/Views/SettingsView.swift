@@ -1,67 +1,25 @@
-import AuthenticationServices
+// Settings (EAR-B52, docs/specs/ios-app.md): how to listen, and the account.
 import SwiftUI
 
 struct SettingsView: View {
     let auth: AuthModel
-    let me: Me
-    @State private var feed: FeedLinkModel
+    let importing: ImportModel
     @State private var confirmingDelete = false
     @State private var typed = ""
-    @State private var rawNonce = ""
-
-    init(auth: AuthModel, api: any EarbriefAPI, me: Me) {
-        self.auth = auth
-        self.me = me
-        _feed = State(initialValue: FeedLinkModel(api: api))
-    }
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Form {
-            Group {
-              Section("Signed in as") { Text(me.email) }
-              if !me.appleLinked {
-                  Section {
-                      SignInWithAppleButton(.continue) { request in
-                          rawNonce = AppleSignIn.configure(request)
-                      } onCompletion: { result in
-                          handleApple(result)
-                      }
-                      .frame(height: 44)
-                  } header: {
-                      Text("Link Sign in with Apple")
-                  }
-              }
-              Section("Feed link") {
-                  Button("New feed link") { feed.ask() }.disabled(feed.isWorking)
-                  if let url = feed.feedURL {
-                      Text(url).themeFont(.footnote).textSelection(.enabled)
-                      Button("Copy") { UIPasteboard.general.string = url }
-                      ForEach(feed.links, id: \.name) { link in Link(link.name, destination: link.url) }
-                      Text("This link is shown only now.").themeFont(.footnote)
-                  }
-                  if let message = feed.message { Text(message).themeFont(.footnote) }
-              }
-              Section {
-                  Button("Sign out") { Task { await auth.signOut() } }
-                  Button("Delete account", role: .destructive) {
-                      typed = ""
-                      confirmingDelete = true
-                  }
-              }
-              if let message = auth.message {
-                  Section { Text(message).foregroundStyle(Theme.danger) }
-              }
+        MixPage(back: "Your mix") {
+            ScreenHeading(text: "Settings").padding(.bottom, 16)
+            if case .signedIn(let me) = auth.state {
+                listening(me)
+                account(me)
             }
-            .themedRows()
         }
-        .themedScreen()
         .navigationTitle("Settings")
-        .alert("Make a new feed link?", isPresented: Binding(
-            get: { feed.confirming }, set: { if !$0 { feed.cancel() } })) {
-            Button("New link") { Task { await feed.confirm() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your old link keeps working for 7 days.")
+        .onAppear { auth.clearMessage() }
+        .onChange(of: auth.message) { _, message in
+            if let message { Announcer.post(message) }
         }
         .alert("Delete account", isPresented: $confirmingDelete) {
             TextField("Type delete", text: $typed)
@@ -78,15 +36,64 @@ struct SettingsView: View {
         }
     }
 
-    private func handleApple(_ result: Result<ASAuthorization, Error>) {
-        if case .failure(let error) = result, AppleSignIn.isCancel(error) { return }
-        guard case .success(let authorization) = result,
-              let token = AppleSignIn.identityToken(from: authorization)
-        else {
-            auth.appleFailed()
-            return
+    @ViewBuilder private func listening(_ me: Me) -> some View {
+        heading("Listening")
+        link(.anotherApp, "Podcast app")
+        link(.timeZone, "Time zone", value: me.listener.map { ZoneName.city($0.timeZone) })
+        link(.importShows, "Import podcasts you follow", value: importing.isWorking ? "Importing" : nil, rule: false)
+    }
+
+    @ViewBuilder private func account(_ me: Me) -> some View {
+        heading("Account").padding(.top, 20)
+        SettingRow(title: "Email", value: me.email, leads: false)
+        Hairline()
+        if me.appleLinked {
+            SettingRow(title: "Sign in with Apple", value: "Linked", leads: false)
+            Hairline()
+        } else {
+            link(.apple, "Sign in with Apple", value: "Not linked")
         }
-        let nonce = rawNonce
-        Task { await auth.linkApple(identityToken: token, nonce: nonce) }
+        Menu {
+            Button("Privacy") { open("privacy") }
+            Button("Terms") { open("terms") }
+        } label: {
+            SettingRow(title: "Privacy and terms")
+        }
+        .buttonStyle(.plain)
+        Button("Sign out") { Task { await auth.signOut() } }
+            .buttonStyle(OutlinedButtonStyle())
+            .disabled(auth.isWorking)
+            .padding(.top, 20)
+        Button {
+            typed = ""
+            confirmingDelete = true
+        } label: {
+            Text("Delete account")
+                .themeFont(.button)
+                .foregroundStyle(Theme.danger)
+                .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(auth.isWorking)
+        .padding(.top, 8)
+        if let message = auth.message { WarningLine(text: message) }
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).themeFont(.heading)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private func link(_ route: MixRoute, _ title: String, value: String? = nil, rule: Bool = true) -> some View {
+        NavigationLink(value: route) { SettingRow(title: title, value: value) }
+            .buttonStyle(.plain)
+        if rule { Hairline() }
+    }
+
+    private func open(_ page: String) {
+        openURL(EarbriefApp.baseURL.appendingPathComponent(page))
     }
 }

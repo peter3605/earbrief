@@ -97,6 +97,7 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
     var rulesCalls = 0
     var addRuleResult: Result<RuleAdded, Error> = .failure(APIError.transport)
     var addRuleSent: [String] = []
+    var addRuleHook: (() async -> Void)?
     var setRuleResult: Result<Void, Error> = .success(())
     var setRuleHook: (() async -> Void)?
     var episodesResult: Result<[Episode], Error> = .success([])
@@ -108,18 +109,47 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
     var firstEpisodeResults: [Result<FirstEpisodeState, Error>] = []
     var firstEpisodeCalls = 0
 
-    func topics() async throws -> [Topic] { try topicsResult.get() }
+    func topics() async throws -> [Topic] {
+        let result = topicsResult
+        await topicsHook?()
+        return try result.get()
+    }
+    /// Runs before a save returns, so a test can release each reply by hand.
+    var setTopicsHook: (() async -> Void)?
+    var topicsHook: (() async -> Void)?
     func setTopics(_ keys: [String]) async throws -> [String] {
         setTopicsSent.append(keys)
+        await setTopicsHook?()
         return try setTopicsResult.get()
     }
+    var timeZoneResult: Result<Void, Error> = .success(())
+    var timeZoneSent: [String] = []
+    var timeZoneDelivery: String?
+    var timeZoneHook: (() async -> Void)?
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply {
+        timeZoneSent.append(identifier)
+        await timeZoneHook?()
+        try timeZoneResult.get()
+        return TimeZoneReply(timeZone: identifier, delivery: timeZoneDelivery)
+    }
+    var importResult: Result<Int, Error> = .success(1)
+    var importSent: [String] = []
+    var importHook: (() async -> Void)?
+    func importShows(opml: String) async throws -> Int {
+        importSent.append(opml)
+        await importHook?()
+        return try importResult.get()
+    }
+    var rulesHook: (() async -> Void)?
     func rules() async throws -> [RuleGroup] {
         let i = min(rulesCalls, rulesResults.count - 1)
         rulesCalls += 1
+        await rulesHook?()
         return try rulesResults[i].get()
     }
     func addRule(text: String) async throws -> RuleAdded {
         addRuleSent.append(text)
+        await addRuleHook?()
         return try addRuleResult.get()
     }
     func setRule(preferenceID: Int, index: Int, active: Bool) async throws {

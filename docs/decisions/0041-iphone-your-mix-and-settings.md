@@ -18,3 +18,10 @@ Date: 2026-12-30. Story: EAR-B52. Extends 0035, 0037, 0038. Contract: `docs/spec
 
 - *Save after a pause in tapping:* leaving the app inside the pause would lose the choice.
 - *Leaving out the time zone and import rows:* the drawing has them and the services exist.
+
+## Changes (2026-12-30, fix round 3)
+
+- **The zone list is filtered to the server's rule,** because the phone also lists names such as `GMT` that the server refuses.
+- **"Change your mix" on the making screen** is ink in light mode and pale in dark mode, so it stands apart from the tab bar (Peter).
+- **Known small differences from the drawings, kept:** an empty field's Add is pale with an outline (it is disabled); a row for words that changed nothing; row names and button text 17, drawn 18;
+  the subtitle 17, drawn 16; the tab icon has three sliders, drawn two; the shared danger red, hairline and heading weight of the theme (0038) instead of the drawing's own; 20 points above "Sign out", drawn 24.

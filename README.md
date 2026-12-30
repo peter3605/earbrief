@@ -1485,6 +1485,8 @@ ratings and the feed link (B26b); onboarding (B26c). All use the same router and
   | `GET /episodes/{id}` | the episode with `audio_url`, `chapters_url` and `segments` (`segment_id`, `title`, `start_s`, `end_s`, `rating`, `source: {title, url}`, `why: {outlets: [{name, url or null}], independent_sources, exploration, reasons: [text], recorded}`; `segment_id`, `rating`, `source` and `why` are null for the open and sign-off) | 404 (missing, unpublished, no audio, another listener's, or not digits) |
   | `PUT /episodes/{id}/segments/{segment_id}/rating` `{rating: 1 or -1}` | 200 `{segment_id, rating}`; the latest press wins | 404, 422 |
   | `POST /me/feed-link` | 201 `{feed_url}`, shown once and never logged; the old link keeps its grace period | 404 (feed off or no listener) |
+  | `PUT /me/time-zone` `{time_zone}` | 200 `{time_zone, delivery}`; this listener only | 404, 422 `time_zone` |
+  | `POST /me/shows` `{opml}` | 200 `{added}`; one model call, no transaction open during it | 404 (not started), 422 `opml` / `no_shows`, 429 (5 an hour per user), 503 `unavailable` |
 
   `audio_url` and `chapters_url` are signed (`?s=`) when `MEDIA_SIGNING_KEY` is set, and absolute
   when `PUBLIC_BASE_URL` is set. With it unset they are the relative path (starting `/`) and the

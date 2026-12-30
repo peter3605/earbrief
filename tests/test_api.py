@@ -828,6 +828,12 @@ B26B_PATHS = {
 B28A_PATHS = {f"{API}/listen-events": {"post"}}
 
 
+B52_PATHS = {
+    f"{API}/me/time-zone": {"put"},
+    f"{API}/me/shows": {"post"},
+}
+
+
 B26C_PATHS = {
     f"{API}/onboarding/about": {"post"},
     f"{API}/onboarding/first-episode": {"get"},
@@ -843,6 +849,7 @@ def test_the_schema_holds_the_api_paths_and_no_others(site: Api) -> None:
         **B26B_PATHS,
         **B26C_PATHS,
         **B28A_PATHS,
+        **B52_PATHS,
     }
     assert r.json()["info"] == {"title": "earbrief API", "version": "1"}
     assert all(p.startswith(f"{API}/") for p in paths)

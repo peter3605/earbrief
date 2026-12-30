@@ -9,19 +9,23 @@ struct HomeView: View {
     @Bindable var services: PlayerServices
     let me: Me
     @State private var tabs: AppTabs
+    @State private var mixPath: [MixRoute]
+    @State private var mix: MixModels
     @State private var keyboardShown = false
     @State private var shared = SharedEpisodes()
     @Environment(\.scenePhase) private var scenePhase
 
     init(
         auth: AuthModel, api: any EarbriefAPI, services: PlayerServices, me: Me,
-        tabs: AppTabs
+        tabs: AppTabs, mixPath: [MixRoute] = [], mix: MixModels? = nil
     ) {
         self.auth = auth
         self.api = api
         self.services = services
         self.me = me
         _tabs = State(initialValue: tabs)
+        _mixPath = State(initialValue: mixPath)
+        _mix = State(initialValue: mix ?? MixModels())
     }
 
     var body: some View {
@@ -34,7 +38,16 @@ struct HomeView: View {
                         changeMix: { tabs.selected = .mix })
                 }
                 stack(.earlier) { EpisodesView(model: episodes, services: services, me: me) }
-                stack(.mix) { YourMixView(auth: auth, api: api, me: me) }
+                NavigationStack(path: $mixPath) {
+                    let models = mix.models(auth: auth, api: api)
+                    YourMixView(
+                        auth: auth, api: api, topics: models.topics, words: models.words,
+                        importing: models.importing
+                    )
+                    .toolbar(.hidden, for: .tabBar)
+                }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(AppTab.mix)
             }
             // With the keyboard up the bar would ride on top of it; the system's hides behind it.
             if !keyboardShown {
@@ -78,6 +91,23 @@ private final class SharedEpisodes {
         model.beforeLoad = { await auth.recheck() }
         made = model
         return model
+    }
+}
+
+/// Makes Your mix's models once and holds them as long as the shell, so that a save or an import
+/// outlives leaving the tab.
+@MainActor
+final class MixModels {
+    typealias Models = (topics: TopicsModel, words: RulesModel, importing: ImportModel)
+    private var made: Models?
+
+    func models(auth: AuthModel, api: any EarbriefAPI) -> Models {
+        if let made { return made }
+        let models: Models = (
+            TopicsModel(api: api, isLive: auth.liveLogin()), RulesModel(api: api, isLive: auth.liveLogin()),
+            ImportModel(api: api, isLive: auth.liveLogin()))
+        made = models
+        return models
     }
 }
 

@@ -1,6 +1,7 @@
 // The app's look in one place (EAR-B49, decision 0038): colours by role, with the same light and
 // dark values as the web's tokens in earbrief.css (decision 0030), the section colours, the type
 // and the sizes. No other file names a colour; a test keeps it that way.
+import AuthenticationServices
 import SwiftUI
 import UIKit
 
@@ -80,6 +81,21 @@ enum Theme {
         }
     }
 
+    /// A field's placeholder and a disabled filled button, both of which must still be read.
+    static let placeholderRole = Role.faint
+    static let disabledTextRole = Role.muted
+    static let disabledFillRole = Role.panel
+
+    /// "Change your mix" on the making screen: ink with white in light mode, pale with dark words
+    /// in dark mode, where the ink would be the tab bar's colour.
+    static let mixRowFillRole = Role.text
+    static let mixRowTextRole = Role.background
+
+    /// Apple's button, which has its own two looks: the one that stands out from the page.
+    static func appleButtonStyle(_ scheme: ColorScheme) -> SignInWithAppleButton.Style {
+        scheme == .dark ? .white : .black
+    }
+
     static func uiColor(_ role: Role) -> UIColor {
         let values = role.values
         return UIColor { traits in
@@ -137,7 +153,7 @@ enum Theme {
 
     enum TextRole: CaseIterable {
         case display, title, heading, story, body, bodyStrong, label, footnote, time, button
-        case playerTitle, sheetTitle, chip, link
+        case playerTitle, sheetTitle, chip, link, value
 
         /// Size at the default text size, weight, the style it scales with, and tracking in ems.
         var spec: (size: CGFloat, weight: CGFloat, style: Font.TextStyle, tracking: CGFloat) {
@@ -156,8 +172,12 @@ enum Theme {
             case .sheetTitle: (30, 800, .title, -0.035)
             case .chip: (15, 700, .subheadline, 0)
             case .link: (17, 600, .body, 0)
+            case .value: (16, 600, .body, 0)
             }
         }
+
+        /// Figures of one width, so that a running time does not shift.
+        var isTabular: Bool { self == .time }
     }
 
     static let fontName = "SchibstedGrotesk-Regular"
@@ -217,7 +237,7 @@ private struct ThemeFont: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(Font(Theme.uiFont(size: size, weight: role.spec.weight, tabular: role == .time)))
+            .font(Font(Theme.uiFont(size: size, weight: role.spec.weight, tabular: role.isTabular)))
             .tracking(role.spec.tracking * size)
     }
 }
@@ -315,8 +335,21 @@ struct PrimaryButtonStyle: ButtonStyle {
             .themeFont(.button)
             .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
             .padding(.horizontal, 16)
-            .foregroundStyle(Theme.onPrimary)
-            .background(Theme.primary, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
+            .modifier(FilledLook())
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+/// A filled button's colours. Disabled ones are outlined on the panel colour, not faded, so the
+/// words stay readable in both appearances.
+struct FilledLook: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerRadius)
+        content
+            .foregroundStyle(isEnabled ? Theme.onPrimary : Theme.color(Theme.disabledTextRole))
+            .background(isEnabled ? Theme.primary : Theme.color(Theme.disabledFillRole), in: shape)
+            .overlay { if !isEnabled { shape.strokeBorder(Theme.color(.control), lineWidth: 1) } }
     }
 }

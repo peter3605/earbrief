@@ -4,7 +4,10 @@ SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app
 `docs/decisions/0017-ios-app.md`.
 
 The app signs in, runs onboarding, and has three tabs: Today (today's episode, its stories as
-colour blocks to play from, or why there is none), Earlier (the other episodes by week) and Your mix (Topics, "In your own words" and Settings, including a new feed link).
+colour blocks to play from, or why there is none), Earlier (the other episodes by week) and Your mix
+(topic chips that save as they are tapped, "In your own words", and Settings: a private link for
+other podcast apps, time zone, importing the podcasts you follow, linking Apple, privacy and terms,
+sign out and delete account).
 Opening an episode shows Now playing over the tabs (decision 0040): the story being heard with its
 one rating pair and "Sources and why you got this", a scrubber divided into one block per story to
 tap or drag, the transport, and saving the episode for offline listening. Playback carries on in the
@@ -32,11 +35,13 @@ shows the retry, and checks again when the app becomes active or the phone unloc
 
 ## Sample screens
 
-A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections|weather>
--screen <today|earlier|mix|playing|mini|why>` shows
+A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections|weather|unsaved|linked>
+-screen <today|earlier|mix|playing|mini|why|settings|time-zone|another-app|import|apple>` shows
 made-up data with no account and no network (`Earbrief/Sample/`, all inside `#if DEBUG`). `weather`
 is `ready` with a traffic and weather chapter, which `playing` then shows; `why` opens the sources
-sheet for one story. To save
+sheet for one story. `linked` is `ready` with Apple linked (`ready` itself is not). The scenario
+`unsaved` is `ready` with a server that refuses a topic change; with
+`-screen mix` the sample taps a topic and the screen shows the failure. To save
 screenshots of those screens to `docs/screens/<story>/`, on three simulators in light, dark and at
 the largest text size (each scaled to at most 440 pixels wide):
 

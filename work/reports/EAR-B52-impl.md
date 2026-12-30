@@ -34,3 +34,20 @@ Apple button white in dark; `ready` not linked, new `linked` scenario; changed p
 2. Add clears the field only if it still holds what was sent: `testWordsTypedWhileAddWorksAreKept`.
 3. Topic saves and imports landing after the login ended are dropped unannounced (`ImportModel` takes `isLive`):
    `testRepliesAfterTheLoginEndedSayNothing`.
+## Fix round 3
+Full `scripts/ios-test.sh`: 441 passed, 0 skipped, 0 failed, the sound test (`testTheRealEngineHonoursASeekMadeRightAfterLoading`) included;
+it now passes on this Mac. Last line "== ios checks passed". `scripts/test.sh` (API, account, import, onboarding, mix files; no Python changed):
+773 passed, last line "== all checks passed".
+1. Late replies: `RulesModel` and `TimeZoneModel` take `isLive` from `auth.liveLogin()` (MixTests: `testAnAddReplyAfterTheLoginEndedChangesNothing`,
+   `testASwitchReply...`, `testAWordsLoad...`, `testTheReloadAfterAnAdd...`, `testAZoneReplyAfterTheLoginEndedChangesNothing`).
+2. The PUT's reply goes into `Me` and its saved copy (`AuthModel.timeZoneSaved`), no refresh: `testASavedZoneShowsEvenIfReadingMeFails`,
+   `testAZoneReplyForAnEndedLoginTouchesNoOtherLogin`.
+3. Zone list filtered to the server's rule plus `UTC` and the saved one: `testOnlyZonesTheServerTakesAreListed`.
+4. New `value` text role (16/600, ordinary digits): `testSettingValuesUseOrdinaryDigits`.
+5. Making row is `Theme.mixRowFillRole` / `mixRowTextRole`: `testTheMakingScreensMixRowStandsApartFromTheTabBarInDark`.
+Pictures: `ready:settings` retaken, `making:today` added to docs/screens/EAR-B52/; viewed a sample (dark row pale, light as before, email reads right).
+At the largest text on the SE the Making row is below the fold.
+Tests whose expected result changed: `testSavingATimeZoneReadsMeAgain` is replaced by `testASavedZoneShowsEvenIfReadingMeFails` (point 2: `me` is
+no longer read again). Other `TimeZoneModel` tests only take the new `apply:` argument.
+Note: one `scripts/test.sh` call of mine started the full suite (a glob mistake), passed 600 s and was stopped by its task id.
+Not changed: sign-up's zone list (`OnboardingModel.zones`) is still unfiltered, so it can offer `GMT` too (out of scope here).

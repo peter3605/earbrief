@@ -12,7 +12,7 @@ struct SampleAPI: EarbriefAPI {
     func signOut() async throws {}
     func me() async throws -> Me {
         Me(
-            email: "sample@example.com", status: "active", appleLinked: true,
+            email: "sample@example.com", status: "active", appleLinked: data.isAppleLinked,
             listener: ListenerInfo(
                 name: "Sample", started: true, timeZone: "America/New_York", delivery: data.delivery))
     }
@@ -36,17 +36,24 @@ struct SampleAPI: EarbriefAPI {
     private func reach() throws {
         if data.isOffline { throw APIError.transport }
     }
-    func setTopics(_ keys: [String]) async throws -> [String] { keys }
+    func setTopics(_ keys: [String]) async throws -> [String] {
+        if data.failsTopicSave { throw APIError.transport }
+        return keys
+    }
 
     func rules() async throws -> [RuleGroup] {
         [
             RuleGroup(
-                id: 1, text: "More on harbours, less on celebrity news.", createdAt: "2026-12-01",
+                id: 1, text: "More on harbours, no celebrity news.", createdAt: "2026-12-01",
                 fromSignup: true,
                 rules: [
-                    RuleItem(index: 0, text: "Prefer stories about harbours", active: true),
-                    RuleItem(index: 1, text: "Skip celebrity news", active: true),
-                ])
+                    RuleItem(index: 0, text: "More harbours", active: true),
+                    RuleItem(index: 1, text: "No celebrity news", active: true),
+                    RuleItem(index: 2, text: "More tide gates and flood walls", active: false),
+                ]),
+            RuleGroup(
+                id: 2, text: "Make Fridays feel like Fridays", createdAt: "2026-11-20",
+                fromSignup: false, rules: []),
         ]
     }
     func addRule(text: String) async throws -> RuleAdded {
@@ -71,6 +78,11 @@ struct SampleAPI: EarbriefAPI {
     func sendListenEvents(_ events: [ListenEvent]) async throws -> ListenEventsReply {
         ListenEventsReply(accepted: events.count, duplicates: 0, rejected: 0)
     }
+
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply {
+        TimeZoneReply(timeZone: identifier, delivery: data.delivery)
+    }
+    func importShows(opml: String) async throws -> Int { 1 }
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
         nil

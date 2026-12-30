@@ -8,6 +8,7 @@ struct SampleApp {
     let api: any EarbriefAPI
     let services: PlayerServices
     let auth: AuthModel
+    let mix = MixModels()
 
     init(request: SampleRequest) {
         self.request = request
@@ -62,6 +63,7 @@ struct SampleApp {
     /// so it has a section colour, Now playing in its second, or in traffic and weather where there
     /// is one.
     func showScreen() async {
+        if request.scenario == .unsaved { await tapATopic() }
         guard request.screen.plays, let newest = try? await api.episodes().first else { return }
         // Let the tabs appear first, or the cover has nothing to come up over.
         try? await Task.sleep(for: .milliseconds(600))
@@ -81,13 +83,25 @@ struct SampleApp {
     }
 }
 
+extension SampleApp {
+    /// A tap the server refuses, so that the screen shows a save that failed.
+    fileprivate func tapATopic() async {
+        // Let Your mix make its models and load them.
+        try? await Task.sleep(for: .milliseconds(900))
+        let topics = mix.models(auth: auth, api: api).topics
+        await topics.load()
+        topics.tap("science")
+    }
+}
+
 struct SampleRootView: View {
     let sample: SampleApp
 
     var body: some View {
         RootView(
             auth: sample.auth, api: sample.api, services: sample.services,
-            initialTab: sample.request.screen.tab
+            initialTab: sample.request.screen.tab, initialMixPath: sample.request.screen.mixPath,
+            mix: sample.mix
         )
         .task { await sample.showScreen() }
     }

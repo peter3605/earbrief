@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct OnboardingView: View {
     let auth: AuthModel
@@ -44,11 +43,6 @@ private struct AboutStep: View {
     @Bindable var model: OnboardingModel
     @State private var picking = false
 
-    private var types: [UTType] {
-        if let opml = UTType("public.opml") { return [.xml, opml] }
-        return [.xml, .data]
-    }
-
     var body: some View {
         Form {
             Section("What do you want to hear about?") {
@@ -73,11 +67,9 @@ private struct AboutStep: View {
         }
         .themedScreen()
         .navigationTitle("About you")
-        .fileImporter(isPresented: $picking, allowedContentTypes: types) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: OPMLFile.types) { result in
             guard case .success(let url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            model.useOPML(data: try? Data(contentsOf: url), name: url.lastPathComponent)
+            model.useOPML(data: OPMLFile.read(url), name: url.lastPathComponent)
         }
     }
 }

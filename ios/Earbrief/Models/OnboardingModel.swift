@@ -9,7 +9,6 @@ final class OnboardingModel {
     enum Step: Equatable { case topics, about, subscribe, firstEpisode }
 
     static let maxText = 2000
-    static let maxOPMLBytes = 1_000_000
     static let badFile = "That file can't be read. Export your podcasts as OPML and try again."
 
     private(set) var step: Step = .topics
@@ -38,7 +37,7 @@ final class OnboardingModel {
         self.refresh = refresh
     }
 
-    var shownMessage: String? { message ?? (step == .topics ? topics.message : nil) }
+    var shownMessage: String? { message ?? (step == .topics ? topics.message ?? topics.loadError : nil) }
 
     var zones: [String] {
         var all = TimeZone.knownTimeZoneIdentifiers.sorted()
@@ -55,9 +54,7 @@ final class OnboardingModel {
 
     /// Reads the picked file; a file that is not UTF-8 text or is too big is refused here.
     func useOPML(data: Data?, name: String?) {
-        guard let data, data.count <= Self.maxOPMLBytes,
-              let text = String(data: data, encoding: .utf8)
-        else {
+        guard let text = OPMLFile.text(from: data) else {
             opmlText = nil
             opmlName = nil
             message = Self.badFile

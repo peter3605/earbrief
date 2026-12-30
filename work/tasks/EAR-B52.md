@@ -83,3 +83,22 @@ The last round: keep to these, and change nothing else.
 2. Words typed while Add is working are not lost when it succeeds: clear the field only if it still holds what was sent.
 3. A topic save or an import that lands after the login ended is not announced (EI-4).
 The look must not change; retake a picture only if it does.
+
+### Fix round 3 (2026-12-30, allowed by Peter: `work/BLOCKED.md`)
+From `work/reports/EAR-B52-review.md`. Keep to these five points.
+1. **Late replies (the blocker).** `RulesModel` and `TimeZoneModel` take `isLive` as `ImportModel` does, from `auth.liveLogin()`, captured once when the model is made. After each await, on
+   success and on failure, a model that is not live returns with no message, announcement, draft change, switch change, reload or refresh (`save` returns false). That includes `RulesModel.load()` and
+   the reload after an Add. Extend `testRepliesAfterTheLoginEndedSayNothing` (or add siblings) to Add, the switch, the load and the zone save, each on success and on failure, with the login ending while the request is out.
+2. **A saved zone shows even if reading `me` fails.** The PUT's reply carries `time_zone` and `delivery`: put them into the signed-in `Me` (and its saved copy) for the login that asked, and no other. No refresh is needed then. Test it with
+   `me()` failing.
+3. **Only zones the server takes.** The list is `UTC` plus the phone's names that match the server's rule (`src/earbrief/listeners.py`, `_AREA_CITY` and `_zone_names`: whole-name match, not `Etc/` or `US/`), plus the saved one. Test: `GMT` absent, `UTC` and
+   `America/New_York` present, a saved odd one kept.
+4. **Email spacing.** Settings row values use a role with ordinary (not tabular) digits, 16 semibold as drawn. Retake `ready:settings`.
+5. **Peter's request: the "Change your mix" row on Making** (`TodayView.swift`). In dark mode it is the tab bar's colour. Fill it with `Theme.text` and write on it with `Theme.background`: light mode stays exactly as it is (ink with white), and in dark
+   mode the row turns pale with dark words. Name the pair in Theme.swift, add its contrast to the theme tests, and a test that in dark mode the fill differs from the player and tab bar colours. Retake the Making pictures into `docs/screens/EAR-B52/`
+   (find the pair in `docs/screens/EAR-B50/`), and look at them.
+
+If the sound test now passes on this Mac, say so; if not, the amended "Done when" of round 1 still holds.
+
+**After the round 3 test:** its one failure was a picture (`ready-settings-se-light.png` caught a spinner during a cold start). The orchestrator retook all nine `ready:settings` pictures with
+`SHOT_SECONDS=8` and looked at the SE light and Pro Max largest ones: right. No code changed after the tester's run. Sign-up's unfiltered zone list goes to EAR-B53.

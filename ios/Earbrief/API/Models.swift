@@ -278,6 +278,24 @@ struct AboutReply: Decodable {
     enum CodingKeys: String, CodingKey { case feedURL = "feed_url" }
 }
 
+struct TimeZoneBody: Encodable {
+    let timeZone: String
+    enum CodingKeys: String, CodingKey { case timeZone = "time_zone" }
+}
+
+struct TimeZoneReply: Codable, Equatable, Sendable {
+    let timeZone: String
+    let delivery: String?
+
+    enum CodingKeys: String, CodingKey {
+        case delivery
+        case timeZone = "time_zone"
+    }
+}
+
+struct ShowsBody: Encodable { let opml: String }
+struct ShowsReply: Decodable { let added: Int }
+
 // MARK: listening events (docs/specs/listen-events.md, decision 0018)
 
 enum ListenKind: String, Codable, Equatable, Sendable {

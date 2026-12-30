@@ -23,6 +23,9 @@ struct RootView: View {
     let api: any EarbriefAPI
     let services: PlayerServices
     var initialTab: AppTab = .today
+    var initialMixPath: [MixRoute] = []
+    /// Handed in by the sample screens, which tap a topic on them.
+    var mix: MixModels? = nil
 
     var body: some View {
         screen
@@ -61,7 +64,9 @@ struct RootView: View {
             OnboardingView(auth: auth, api: api)
         case .home:
             if case .signedIn(let me) = auth.state {
-                HomeView(auth: auth, api: api, services: services, me: me, tabs: AppTabs(initialTab))
+                HomeView(
+                    auth: auth, api: api, services: services, me: me, tabs: AppTabs(initialTab),
+                    mixPath: initialMixPath, mix: mix)
             }
         }
     }

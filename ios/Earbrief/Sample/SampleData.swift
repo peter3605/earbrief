@@ -16,6 +16,9 @@ struct SampleData {
     /// The server cannot be reached and the phone has no network.
     private(set) var isOffline = false
     private(set) var isMaking = false
+    /// Saving the topics is refused, to show what a failed save looks like.
+    private(set) var failsTopicSave = false
+    private(set) var isAppleLinked = false
 
     init(scenario: SampleScenario) {
         switch scenario {
@@ -26,6 +29,16 @@ struct SampleData {
         case .ready:
             add(from: 0, sections: true)
             onPhone = [4, 3]
+            delivery = Self.deliverySentence
+        case .linked:
+            add(from: 0, sections: true)
+            onPhone = [4, 3]
+            delivery = Self.deliverySentence
+            isAppleLinked = true
+        case .unsaved:
+            add(from: 0, sections: true)
+            onPhone = [4, 3]
+            failsTopicSave = true
         case .weather:
             add(from: 0, sections: true, weather: true)
             onPhone = [4, 3]
@@ -49,9 +62,11 @@ struct SampleData {
         }
     }
 
+    private static let deliverySentence = "We start making your episode at 5am New York time every day."
+
     private mutating func markMissed() {
         missed = Self.today
-        delivery = "We start making your episode at 5am New York time every day."
+        delivery = Self.deliverySentence
     }
 
     /// The episodes, newest first, leaving out the first `skipped`.

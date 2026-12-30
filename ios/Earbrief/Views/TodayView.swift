@@ -185,8 +185,8 @@ private struct MakingScreen: View {
                     .padding(.horizontal, Theme.pageMargin)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 76)
-                    .foregroundStyle(Theme.onPlayer)
-                    .background(Theme.playerBackground)
+                    .foregroundStyle(Theme.color(Theme.mixRowTextRole))
+                    .background(Theme.color(Theme.mixRowFillRole))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -13,6 +13,10 @@ the zone, which are the point of these screens. **Needs you:** allow the round. 
 still show as the old one; the zone list offers names the server refuses (such as `GMT`); the email address is badly spaced. **Until then** EAR-B53 (sign-in and sign-up)
 waits, because it is built on these screens; its brief is ready (`work/tasks/EAR-B53.md`). Details under "Blocked tasks".
 
+Answer (2026-12-30): allowed, for the sign-out bug and the review's three small fixes.
+
+Done (2026-12-30): fixed, tested, reviewed and committed as EAR-B52.
+
 ### This Mac cannot play sound, so one iPhone test cannot pass here (2026-12-30, from EAR-B52)
 `TesterB49Tests.testTheRealEngineHonoursASeekMadeRightAfterLoading` plays a real file through the real player. It has failed since about 00:30 on two
 simulators, alone and in the full run, with no time update at all. The player code has not changed since B51, when it passed. Outside the app,
@@ -21,11 +25,17 @@ audio service (`sudo killall coreaudiod`), then run
 `scripts/ios-test.sh -only-testing:EarbriefTests/TesterB49Tests` and expect `== ios checks passed`. **Until then** the loop runs the whole iPhone suite and accepts
 a run only if this one test is the only failure. The test is neither changed nor skipped.
 
+Resolved (2026-12-30): sound works on this Mac again. The test passed in the full iPhone suite, unchanged, during B52's third round.
+
 ### EAR-B50 split: confirm EAR-B50b and allow its fix (2026-12-29)
 B50 used both fix rounds. The last test run failed only on two small defects in the last round's own additions for a locked phone, so that part was taken out and B50
 was tested and reviewed without it. **Needs you:** confirm the split, groom EAR-B50b onto the board, and allow it to be finished (about one short task). Its tests
 left B50 with it and are in the stash. Until then: listening recorded but not yet sent can be lost if iOS starts the app before the first unlock after a restart (as before
 B50), and if the Keychain keeps failing the only way on is "Try again". Details under "Blocked tasks".
+
+Answer (2026-12-30): split confirmed. The fix is allowed, with up to two fix rounds. If it has no story on the board, log that and carry on.
+
+Noted (2026-12-30): EAR-B50b has no story on the board. The loop builds it from the brief; **needs you** only to groom a story if you want one there.
 
 ### PR #3 conflicts with `main`, so CI does not run on it (2026-12-29)
 
@@ -39,6 +49,8 @@ files of 7bd7a5a, which this branch already holds, so nothing from `main` can be
 
 If the first command prints anything, `main` has other work and needs an ordinary merge instead. The same will happen after each squash merge; a merge commit
 avoids it. **Until then** the loop runs the full suite locally, in shards, in place of CI (`CLAUDE.md`, rule 14).
+
+Answer (2026-12-30): cleared. Peter merged `main` into `loop/public` with `-s ours` (a3ca1bc).
 
 ### Reading saved tool output was refused again (2026-12-29, EAR-B49's review)
 Two shell reads under `~/.claude/projects/` were denied to the reviewer. It did not retry; it read the source files from the repo. Nothing was lost. The EAR-B50 implementer had one such read refused too (same day) and did not retry.
@@ -667,12 +679,6 @@ Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, w
 
 ## Blocked tasks
 
-- **EAR-B52** (2026-12-30), after two fix rounds. Stash `EAR-B52 blocked`, aa8b21f10247eee57672249b743980a312128203, holds the whole story made on 659100f: app, two server
-  routes, tests, specs, README, after-merge items and 65 pictures. Reports, brief and decision 0041 are committed. Restore on this branch with
-  `git stash apply aa8b21f10247eee57672249b743980a312128203`.
-  - What is left: `work/reports/EAR-B52-review.md`, the blocker first, then its three "Should fix" points. With the zone list, correct the same rule in
-    `docs/specs/ios-app.md` ("Your mix and Settings"), which asks for the unfiltered list. Add the review's picture differences to decision 0041.
-  - Then test and review again, and commit as EAR-B52.
 - **EAR-B50b** (2026-12-29), split from EAR-B50 after two fix rounds. Stash `EAR-B50b blocked`, 7254ff3442cf63cba3160ed738d67268a55918b2, holds the **whole** B50 tree with
   this part in it, so do not apply it over B50. See only the part with `git diff 22e8901 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
   - What it adds: `ListenQueue` never writes over a file it could not read, and merges when it can; "Sign in again" after a failed retry.

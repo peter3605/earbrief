@@ -36,7 +36,7 @@ final class AuthModel {
     private let tokens: any TokenStore
     private let saved: SavedEpisodes?
     /// Moves on when a login begins or ends, so a reply asked for by another login is discarded.
-    private var login = 0
+    private(set) var login = 0
     /// The login ended or changed while a request was out.
     private struct LoginChanged: Error {}
     /// Signed in from the saved copy, with the server still to confirm it.
@@ -233,6 +233,19 @@ final class AuthModel {
         return nil
     }
 
+    /// The server took a new time zone: its reply goes into `me` and the saved copy, so no second
+    /// request has to succeed. The caller checks `liveLogin()` first (EI-4).
+    func timeZoneSaved(_ reply: TimeZoneReply) {
+        guard case .signedIn(let me) = state, let listener = me.listener else { return }
+        let fresh = Me(
+            email: me.email, status: me.status, appleLinked: me.appleLinked,
+            listener: ListenerInfo(
+                name: listener.name, started: listener.started, timeZone: reply.timeZone,
+                delivery: reply.delivery))
+        if let saved { saved.save(me: fresh, ticket: saved.ticket) }
+        state = .signedIn(fresh)
+    }
+
     /// Apple's sheet failed before we had a token. Cancelling is not a failure; callers check
     /// `AppleSignIn.isCancel` first.
     func appleFailed() {
@@ -272,6 +285,16 @@ final class AuthModel {
     }
 
     func clearMessage() { message = nil }
+
+    /// Whether the login held now is still there, for work that outlives a screen: false once it
+    /// ends, so nothing waiting is sent as whoever signs in next (EI-4).
+    func liveLogin() -> @MainActor () -> Bool {
+        let asked = login
+        return { [weak self] in
+            guard let self, login == asked, case .signedIn = state else { return false }
+            return true
+        }
+    }
 
     private func finishSignIn() async {
         login += 1

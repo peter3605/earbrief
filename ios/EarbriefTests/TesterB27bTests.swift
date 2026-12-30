@@ -104,7 +104,7 @@ final class TesterOnboardingTests: XCTestCase {
         await model.load()
         model.toggle("world")
         XCTAssertFalse(model.canSave)
-        let ok = await model.save(successMessage: "Saved.")
+        let ok = await model.save()
         XCTAssertFalse(ok)
         XCTAssertTrue(api.setTopicsSent.isEmpty)
         XCTAssertEqual(model.message, "Pick at least one topic.")
@@ -153,7 +153,7 @@ final class TesterOnboardingTests: XCTestCase {
         await model.add()
         XCTAssertEqual(api.rulesCalls, 2)
         XCTAssertEqual(model.groups.count, 1)
-        XCTAssertEqual(model.message, "Saved. It will be read again later.")
+        XCTAssertEqual(model.message, RulesModel.notRead)
     }
 }
 

@@ -239,6 +239,8 @@ needs Peter's go, which turns the phase's statuses to `todo`.
   a large iPhone.
 - The summary says where to cut the merge.
 
+**Seventeenth run (Peter, 2026-12-30).** EAR-B52 (a third fix round), EAR-B53, then EAR-B50b (its fix, up to two fix rounds), then stop. The sixteenth run's rules apply unchanged.
+
 **Done when:**
 
 - Every task in the run's phase is `done`, or `blocked` with its reason in `work/BLOCKED.md`.
@@ -405,7 +407,7 @@ Approved by Peter on 2026-12-28; run 16 is this phase only.
 | EAR-B50 | iPhone: Today and Earlier | EAR-B49 | done |
 | EAR-B50b | iPhone: keep unsent listening when the phone is locked, and a way out when the login cannot be read (split from B50) | EAR-B50 | blocked |
 | EAR-B51 | iPhone: Now playing, and sources and why | EAR-B49 | done |
-| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | blocked |
+| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | done |
 | EAR-B53 | iPhone: sign-in and sign-up | EAR-B52 | todo |
 
 ## Notes

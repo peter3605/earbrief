@@ -172,3 +172,6 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       sound should jump once, when you let go.
 - [ ] EAR-B51: with VoiceOver on, open Now playing: each story in the scrubber is read by its title, and after "More like
       this" you hear which story was saved.
+- [ ] EAR-B52: on a phone, turn a topic off and on in Your mix, then open the web's Your mix: it should agree. Turn on airplane mode and
+      tap a topic: it should go back and say the change wasn't saved. Import a real OPML file, and change the time zone and change it back.
+- [ ] EAR-B52: with a test account, link Sign in with Apple from Settings, sign out, sign in again with Apple, then delete the account.
