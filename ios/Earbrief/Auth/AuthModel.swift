@@ -23,8 +23,20 @@ final class AuthModel {
     private var isTokenUnreadable = false
     /// The last check the app started by itself, so a test can wait for it.
     private(set) var recovery: Task<Void, Never>?
+    /// A link was asked for, and the paste field says it is on its way.
     private(set) var linkRequested = false
     private(set) var isWorking = false
+    /// Sign-in shows the field for the emailed link in place of the email field.
+    private(set) var isPasting = false
+    /// The field sign-in should move the focus to, until `focusDone()`.
+    private(set) var focusRequest: SignInField?
+    /// Apple's sign-in found no invite: its own screen, not a sentence under a button.
+    private(set) var notInvited = false
+
+    enum SignInField: Equatable { case email, link }
+
+    static let linkSent =
+        "If that address has an invite, a link is on its way. Copy it from the email and paste it here."
 
     /// Called when the session ends (sign-out, account deletion, or a session the server no
     /// longer knows), before the state changes: the app clears the listen queue and downloads.
@@ -35,6 +47,7 @@ final class AuthModel {
     private let api: any EarbriefAPI
     private let tokens: any TokenStore
     private let saved: SavedEpisodes?
+    private let announce: Announce
     /// Moves on when a login begins or ends, so a reply asked for by another login is discarded.
     private(set) var login = 0
     /// The login ended or changed while a request was out.
@@ -44,11 +57,12 @@ final class AuthModel {
 
     init(
         api: any EarbriefAPI, tokens: any TokenStore, saved: SavedEpisodes? = nil,
-        center: NotificationCenter = .default
+        center: NotificationCenter = .default, announce: @escaping Announce = Announcer.post
     ) {
         self.api = api
         self.tokens = tokens
         self.saved = saved
+        self.announce = announce
         api.unauthenticated.subscribe { [weak self] in self?.sessionUnauthenticated() }
         // After an unlock or a return to the app the token may be readable: check without a tap.
         for name in [
@@ -77,6 +91,10 @@ final class AuthModel {
         login += 1
         isUnverified = false
         isTokenUnreadable = false
+        isPasting = false
+        linkRequested = false
+        notInvited = false
+        focusRequest = nil
         onSessionEnd?()
         state = .signedOut
     }
@@ -156,18 +174,51 @@ final class AuthModel {
 
     func sendLink(email: String) async {
         await work {
+            linkRequested = false
             do {
                 try await api.requestSigninLink(email: email.trimmingCharacters(in: .whitespacesAndNewlines))
                 linkRequested = true
+                isPasting = true
+                focusRequest = .link
+                announce(Self.linkSent)
             } catch {
-                message = Self.sentence(for: error)
+                fail(Self.sentence(for: error))
             }
         }
     }
 
+    /// "I have a link".
+    func showPasteField() {
+        swap(toPasting: true)
+        focusRequest = .link
+    }
+
+    /// "Use my email instead".
+    func showEmailField() { swap(toPasting: false) }
+
+    /// "Use my invite's email", from the no-invite screen.
+    func useInviteEmail() {
+        swap(toPasting: false)
+        notInvited = false
+        focusRequest = .email
+    }
+
+    func focusDone() { focusRequest = nil }
+
+    private func swap(toPasting: Bool) {
+        isPasting = toPasting
+        linkRequested = false
+        message = nil
+    }
+
+    private func fail(_ sentence: String) {
+        message = sentence
+        announce(sentence)
+    }
+
     func signIn(pastedLink: String) async {
         guard let token = LinkToken.extract(from: pastedLink) else {
-            message = "That doesn't look like the link from the email. Paste the whole link."
+            fail("That doesn't look like the link from the email. Paste the whole link.")
             return
         }
         await work {
@@ -175,7 +226,7 @@ final class AuthModel {
                 try await api.signIn(linkToken: token)
                 await finishSignIn()
             } catch {
-                message = Self.sentence(for: error)
+                fail(Self.sentence(for: error))
             }
         }
     }
@@ -185,8 +236,11 @@ final class AuthModel {
             do {
                 try await api.signInWithApple(identityToken: identityToken, nonce: nonce)
                 await finishSignIn()
+            } catch APIError.forbidden("not_invited") {
+                notInvited = true
+                announce("You need an invite")
             } catch {
-                message = Self.sentence(for: error)
+                fail(Self.sentence(for: error))
             }
         }
     }
@@ -252,6 +306,12 @@ final class AuthModel {
         message = Self.sentence(for: APIError.unauthorized("invalid_token"))
     }
 
+    /// The same on the sign-in screen, which has no other way to hear of it.
+    func signInAppleFailed() {
+        appleFailed()
+        if let message { announce(message) }
+    }
+
     func signOut() async {
         await work {
             let asked = login
@@ -302,7 +362,7 @@ final class AuthModel {
             try await signedInAsCurrent()
         } catch is LoginChanged {
         } catch {
-            message = Self.sentence(for: error)
+            fail(Self.sentence(for: error))
         }
     }
 

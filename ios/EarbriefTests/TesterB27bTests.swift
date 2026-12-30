@@ -40,7 +40,7 @@ final class TesterOnboardingTests: XCTestCase {
            listener: ListenerInfo(name: "A", started: started, timeZone: "UTC"))
     }
 
-    /// EI-11: a null feed_url still finishes onboarding, and "Go to my episodes" shows home.
+    /// EI-11: a null feed_url still finishes onboarding, and "Go to my episode" shows home.
     func testNullFeedURLFinishesOnboardingThroughToHome() async {
         let api = FakeAPI()
         api.meResult = .success(me(started: false))
@@ -52,11 +52,11 @@ final class TesterOnboardingTests: XCTestCase {
         let model = OnboardingModel(api: api, timeZone: "UTC") { await auth.refresh() }
         await model.loadTopics()
         await model.nextFromTopics()
-        await model.nextFromAbout()
-        XCTAssertEqual(model.step, .subscribe)
+        model.app = .overcast
+        await model.makeEpisode()
+        XCTAssertEqual(model.step, .connect)
         XCTAssertNil(model.feedURL)
-        model.doneSubscribing()
-        XCTAssertEqual(model.step, .firstEpisode)
+        XCTAssertNil(model.appURL)
         api.meResult = .success(me(started: true))
         await model.finish()
         XCTAssertEqual(AppRoute.for(auth.state), .home)
@@ -66,35 +66,31 @@ final class TesterOnboardingTests: XCTestCase {
         let api = FakeAPI()
         api.meResult = .success(me(started: false))
         api.aboutResult = .failure(APIError.conflict("already_started"))
+        api.topicsResult = .success([topic("world", chosen: true)])
         let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "t"))
         await auth.start()
         let model = OnboardingModel(api: api, timeZone: "UTC") { await auth.refresh() }
+        await model.loadTopics()
+        await model.nextFromTopics()
         api.meResult = .success(me(started: true))
-        await model.nextFromAbout()
+        await model.makeEpisode()
         XCTAssertEqual(AppRoute.for(auth.state), .home)
         XCTAssertNil(model.message)
     }
 
-    func testLatin1FileIsRejectedAndReplacesAnEarlierGoodOne() async {
+    func testLatin1FileIsRejectedAndNotSent() async {
+        XCTAssertNil(OPMLFile.text(from: Data([0x63, 0x61, 0x66, 0xE9])))
         let api = FakeAPI()
-        let model = OnboardingModel(api: api, timeZone: "UTC") { nil }
-        model.useOPML(data: Data("<opml/>".utf8), name: "good.opml")
-        XCTAssertEqual(model.opmlText, "<opml/>")
-        model.useOPML(data: Data([0x63, 0x61, 0x66, 0xE9]), name: "latin1.opml")
-        XCTAssertNil(model.opmlText)
-        XCTAssertEqual(model.shownMessage, OnboardingModel.badFile)
-        XCTAssertTrue(api.aboutSent.isEmpty)
-        await model.nextFromAbout()
-        XCTAssertEqual(api.aboutSent.count, 1)
-        XCTAssertNil(api.aboutSent[0].opml, "the rejected file is never sent")
+        let model = ImportModel(api: api, announce: { _ in })
+        await model.use(Data([0x63, 0x61, 0x66, 0xE9]))
+        XCTAssertEqual(model.message, ImportModel.badFile)
+        XCTAssertTrue(api.importSent.isEmpty)
     }
 
     func testOversizedValidUTF8IsRejectedByBytesNotCharacters() {
         // 500,001 two-byte characters: under 1,000,000 characters, over 1,000,000 bytes.
-        let model = OnboardingModel(api: FakeAPI(), timeZone: "UTC") { nil }
-        model.useOPML(data: Data(String(repeating: "\u{e9}", count: 500_001).utf8), name: "big.opml")
-        XCTAssertNil(model.opmlText)
-        XCTAssertEqual(model.shownMessage, OnboardingModel.badFile)
+        XCTAssertNil(OPMLFile.text(from: Data(String(repeating: "\u{e9}", count: 500_001).utf8)))
+        XCTAssertNotNil(OPMLFile.text(from: Data(repeating: 0x61, count: 1_000_000)))
     }
 
     func testTopicsTabWithNoneTickedMakesNoCall() async {
@@ -216,18 +212,23 @@ final class TesterB27bRound1Tests: XCTestCase {
         XCTAssertEqual(AppRoute.for(auth.state), .home)
     }
 
-    func testGoToMyEpisodesOfflineShowsTheSentenceOnTheFirstEpisodeScreen() async {
+    func testGoToMyEpisodeOfflineShowsTheSentenceOnTheStepItIsOn() async {
         let api = FakeAPI()
         api.meResult = .success(me(started: false))
+        api.topicsResult = .success([topic("world", chosen: true)])
+        api.aboutResult = .success("https://x.test/feed.xml?t=a")
         let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "t"))
         await auth.start()
         let model = OnboardingModel(api: api, timeZone: "UTC") { await auth.refresh() }
-        model.doneSubscribing()
+        await model.loadTopics()
+        await model.nextFromTopics()
+        model.app = .overcast
+        await model.makeEpisode()
         XCTAssertNil(model.message)
         api.meResult = .failure(APIError.transport)
         await model.finish()
-        XCTAssertEqual(model.step, .firstEpisode)
-        XCTAssertEqual(model.message, offline, "FirstEpisodeView shows model.message")
+        XCTAssertEqual(model.step, .connect)
+        XCTAssertEqual(model.message, offline)
         XCTAssertEqual(AppRoute.for(auth.state), .onboarding)
         api.meResult = .success(me(started: true))
         await model.finish()
@@ -235,15 +236,18 @@ final class TesterB27bRound1Tests: XCTestCase {
         XCTAssertEqual(AppRoute.for(auth.state), .home)
     }
 
-    func testAlreadyStartedOfflineShowsTheSentenceOnTheAboutScreen() async {
+    func testAlreadyStartedOfflineShowsTheSentenceOnTheAppStep() async {
         let api = FakeAPI()
         api.meResult = .success(me(started: false))
+        api.topicsResult = .success([topic("world", chosen: true)])
         api.aboutResult = .failure(APIError.conflict("already_started"))
         let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "t"))
         await auth.start()
         let model = OnboardingModel(api: api, timeZone: "UTC") { await auth.refresh() }
+        await model.loadTopics()
+        await model.nextFromTopics()
         api.meResult = .failure(APIError.transport)
-        await model.nextFromAbout()
+        await model.makeEpisode()
         XCTAssertEqual(model.message, offline)
         XCTAssertEqual(model.shownMessage, offline)
         XCTAssertEqual(AppRoute.for(auth.state), .onboarding)

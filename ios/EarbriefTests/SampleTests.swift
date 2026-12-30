@@ -31,7 +31,8 @@ final class SampleRequestTests: XCTestCase {
         XCTAssertEqual(
             message("-sample ready -screen nope"),
                         "Unknown sample screen 'nope'. Known: today, earlier, mix, playing, mini, why, settings, "
-                + "time-zone, another-app, import, apple.")
+                + "time-zone, another-app, import, apple, sign-in, sign-in-link, no-invite, pick-topics, pick-app, "
+                + "connect, no-listener.")
         XCTAssertNotNil(message("-sample"))
         XCTAssertEqual(message("-sample empty -screen mini"), "Sample screen 'mini' needs an episode; 'empty' has none.")
     }

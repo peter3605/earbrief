@@ -62,6 +62,9 @@ final class TopicsModel {
         if chosen.contains(key) { chosen.remove(key) } else { chosen.insert(key) }
     }
 
+    /// A new tick on sign-up makes the last sentence old.
+    func clearMessage() { message = nil }
+
     /// A tap on Your mix: shown at once and saved. One request is out at a time; what is tapped
     /// meanwhile is sent after it, as one list.
     func tap(_ key: String) {

@@ -22,14 +22,29 @@ enum SampleScreen: String, CaseIterable {
     case anotherApp = "another-app"
     case importShows = "import"
     case apple
+    case signIn = "sign-in"
+    case signInLink = "sign-in-link"
+    case noInvite = "no-invite"
+    case pickTopics = "pick-topics"
+    case pickApp = "pick-app"
+    case connect
+    case noListener = "no-listener"
 
     var tab: AppTab {
         switch self {
         case .today, .playing, .why: .today
         case .earlier: .earlier
         case .mix, .mini, .settings, .timeZone, .anotherApp, .importShows, .apple: .mix
+        // Shown instead of the tabs.
+        case .signIn, .signInLink, .noInvite, .pickTopics, .pickApp, .connect, .noListener: .today
         }
     }
+
+    /// The screens with nobody signed in.
+    var isSignedOut: Bool { self == .signIn || self == .signInLink || self == .noInvite }
+
+    /// The screens of sign-up, for a listener who has not started.
+    var isSignUp: Bool { self == .pickTopics || self == .pickApp || self == .connect }
 
     /// The screens pushed over Your mix to get to this one.
     var mixPath: [MixRoute] {

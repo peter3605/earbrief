@@ -174,12 +174,12 @@ final class TesterAuthModelTests: XCTestCase {
         XCTAssertEqual(api.meCalls, 0)
     }
 
-    func testAppleSignInNotInvitedShowsSentence() async {
+    /// EAR-B53: no invite is its own screen, not a sentence under the button.
+    func testAppleSignInNotInvitedShowsTheNoInviteScreen() async {
         let (auth, _, _) = model { $0.signInResult = .failure(APIError.forbidden("not_invited")) }
         await auth.signInWithApple(identityToken: "i", nonce: "n")
-        XCTAssertEqual(
-            auth.message,
-            "This Apple ID's email has no invite. Join the waitlist at earbrief.peterho.dev, or sign in with your invite's email.")
+        XCTAssertTrue(auth.notInvited)
+        XCTAssertNil(auth.message)
     }
 
     func testAppleSignInSuccessSignsIn() async {

@@ -9,11 +9,12 @@ struct SampleApp {
     let services: PlayerServices
     let auth: AuthModel
     let mix = MixModels()
+    let onboarding: OnboardingModel?
 
     init(request: SampleRequest) {
         self.request = request
         let data = SampleData(scenario: request.scenario)
-        let api = SampleAPI(data: data)
+        let api = SampleAPI(data: data, screen: request.screen)
         self.api = api
         // A new temporary directory each launch, so nothing is read from an earlier one.
         let directory = FileManager.default.temporaryDirectory
@@ -35,7 +36,12 @@ struct SampleApp {
             makeNowPlaying: { SilentNowPlaying() },
             makeRemote: { SilentRemoteCommands() })
         self.services = services
-        let auth = AuthModel(api: api, tokens: MemoryTokenStore(token: "sample"))
+        let auth = AuthModel(
+            api: api, tokens: MemoryTokenStore(token: request.screen.isSignedOut ? nil : "sample"))
+        onboarding =
+            request.screen.isSignUp
+            ? OnboardingModel(api: api, timeZone: "America/New_York", copy: { _ in }, refresh: { nil })
+            : nil
         auth.onSessionEnd = { services.clearLocalData() }
         self.auth = auth
     }
@@ -63,6 +69,8 @@ struct SampleApp {
     /// so it has a section colour, Now playing in its second, or in traffic and weather where there
     /// is one.
     func showScreen() async {
+        if request.screen.isSignedOut { return await showSignedOut() }
+        if let onboarding { return await showSignUp(onboarding) }
         if request.scenario == .unsaved { await tapATopic() }
         guard request.screen.plays, let newest = try? await api.episodes().first else { return }
         // Let the tabs appear first, or the cover has nothing to come up over.
@@ -84,6 +92,23 @@ struct SampleApp {
 }
 
 extension SampleApp {
+    fileprivate func showSignedOut() async {
+        // The launch check, which would put sign-in back as it was.
+        await auth.start()
+        if request.screen == .signInLink { auth.showPasteField() }
+        if request.screen == .noInvite { await auth.signInWithApple(identityToken: "sample", nonce: "sample") }
+    }
+
+    /// Walks sign-up to the asked-for step.
+    fileprivate func showSignUp(_ model: OnboardingModel) async {
+        await model.loadTopics()
+        guard request.screen != .pickTopics else { return }
+        await model.nextFromTopics()
+        guard request.screen == .connect else { return }
+        model.app = .overcast
+        await model.makeEpisode()
+    }
+
     /// A tap the server refuses, so that the screen shows a save that failed.
     fileprivate func tapATopic() async {
         // Let Your mix make its models and load them.
@@ -101,7 +126,7 @@ struct SampleRootView: View {
         RootView(
             auth: sample.auth, api: sample.api, services: sample.services,
             initialTab: sample.request.screen.tab, initialMixPath: sample.request.screen.mixPath,
-            mix: sample.mix
+            mix: sample.mix, onboarding: sample.onboarding
         )
         .task { await sample.showScreen() }
     }

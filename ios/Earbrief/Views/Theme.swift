@@ -96,6 +96,9 @@ enum Theme {
         scheme == .dark ? .white : .black
     }
 
+    /// Sign-in looks the same in light and dark, so its Apple button is always the black one.
+    static var signInAppleButtonStyle: SignInWithAppleButton.Style { .black }
+
     static func uiColor(_ role: Role) -> UIColor {
         let values = role.values
         return UIColor { traits in
@@ -154,6 +157,8 @@ enum Theme {
     enum TextRole: CaseIterable {
         case display, title, heading, story, body, bodyStrong, label, footnote, time, button
         case playerTitle, sheetTitle, chip, link, value
+        /// Sign-in's name and line, and the headings of sign-up.
+        case brand, lead, question, fine
 
         /// Size at the default text size, weight, the style it scales with, and tracking in ems.
         var spec: (size: CGFloat, weight: CGFloat, style: Font.TextStyle, tracking: CGFloat) {
@@ -173,6 +178,10 @@ enum Theme {
             case .chip: (15, 700, .subheadline, 0)
             case .link: (17, 600, .body, 0)
             case .value: (16, 600, .body, 0)
+            case .brand: (56, 800, .largeTitle, -0.045)
+            case .lead: (21, 400, .title3, 0)
+            case .question: (36, 800, .largeTitle, -0.045)
+            case .fine: (16, 400, .footnote, 0)
             }
         }
 
@@ -325,6 +334,24 @@ private struct HeadingLines: Layout {
             size.height = max(size.height, y + fitted.height)
         }
         return (frames, size)
+    }
+}
+
+/// The full-width ink button on the signal colour, the same in light and dark. Disabled it keeps
+/// its ink, with paler words that are still read.
+struct InkButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12)
+        configuration.label
+            .themeFont(.button)
+            .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
+            .padding(.horizontal, 16)
+            .foregroundStyle(isEnabled ? Theme.onPlayer : Theme.color(.playerMuted))
+            .background(Theme.playerBackground, in: shape)
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 

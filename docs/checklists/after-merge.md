@@ -175,3 +175,8 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
 - [ ] EAR-B52: on a phone, turn a topic off and on in Your mix, then open the web's Your mix: it should agree. Turn on airplane mode and
       tap a topic: it should go back and say the change wasn't saved. Import a real OPML file, and change the time zone and change it back.
 - [ ] EAR-B52: with a test account, link Sign in with Apple from Settings, sign out, sign in again with Apple, then delete the account.
+- [ ] EAR-B53: on a phone, sign in with Apple as an invited account, then with an Apple ID that has no invite: it should say "You need an invite". Then ask for a link by
+      email, copy it from the message and paste it under "I have a link".
+- [ ] EAR-B53: with new test accounts, finish both sign-up steps once for each of Apple Podcasts, Overcast and Pocket Casts: the button should open that app with the show
+      ready to add. Once with "Another app": the link should paste into a podcast app and play. Once with "In this app": Today should show the episode being made.
+- [ ] EAR-B53: with the phone in dark mode, sign in: the screens after sign-in should be dark.

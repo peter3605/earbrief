@@ -4,17 +4,25 @@ import Foundation
 
 struct SampleAPI: EarbriefAPI {
     let data: SampleData
+    /// For the screens before the tabs: which account `me()` describes.
+    var screen = SampleScreen.today
     let unauthenticated = UnauthenticatedHook()
 
     func requestSigninLink(email: String) async throws {}
     func signIn(linkToken: String) async throws -> Date { .distantFuture }
-    func signInWithApple(identityToken: String, nonce: String) async throws -> Date { .distantFuture }
+    func signInWithApple(identityToken: String, nonce: String) async throws -> Date {
+        if screen == .noInvite { throw APIError.forbidden("not_invited") }
+        return .distantFuture
+    }
     func signOut() async throws {}
     func me() async throws -> Me {
         Me(
             email: "sample@example.com", status: "active", appleLinked: data.isAppleLinked,
-            listener: ListenerInfo(
-                name: "Sample", started: true, timeZone: "America/New_York", delivery: data.delivery))
+            listener: screen == .noListener
+                ? nil
+                : ListenerInfo(
+                    name: "Sample", started: !screen.isSignUp, timeZone: "America/New_York",
+                    delivery: data.delivery))
     }
     func linkApple(identityToken: String, nonce: String) async throws {}
     func deleteAccount() async throws {}
@@ -85,7 +93,7 @@ struct SampleAPI: EarbriefAPI {
     func importShows(opml: String) async throws -> Int { 1 }
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
-        nil
+        "https://example.com/feed/made-up-private-link.xml"
     }
     func firstEpisode() async throws -> FirstEpisodeState {
         data.isMaking

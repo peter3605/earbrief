@@ -201,9 +201,13 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         newFeedLinkCalls += 1
         return try newFeedLinkResult.get()
     }
+    /// Runs before the onboarding reply returns, so a test can hold it.
+    var aboutHook: (() async -> Void)?
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
         aboutSent.append(AboutSent(want: want, dontWant: dontWant, opml: opml, timeZone: timeZone))
-        return try aboutResult.get()
+        let result = aboutResult
+        await aboutHook?()
+        return try result.get()
     }
     func firstEpisode() async throws -> FirstEpisodeState {
         // An empty list shows the making screen, which asks even in tests that are not about it.

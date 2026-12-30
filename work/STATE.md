@@ -448,13 +448,14 @@ commit and merge that branch.
 
 ## Now
 
-2026-12-30: seventeenth run: EAR-B52, EAR-B53, EAR-B50b, then stop. EAR-B52 is done. **Next: EAR-B53** (brief updated with what B52 changed).
+2026-12-30: seventeenth run: EAR-B52, EAR-B53, EAR-B50b, then stop. EAR-B52 is done (8f21c72). EAR-B53 is done. **Next: EAR-B50b** (brief to write).
 CI runs on PR #3 again (a3ca1bc). origin/main has nothing `loop/public` lacks.
 Next free decision number: 0043; next migration 0035. iOS checks: `scripts/ios-test.sh`, not in CI.
 Agents prefix test runs with `caffeinate -i`. EAR-B50b has no story on the board (checked 2026-12-30).
 
 ## Log
 
+- 2026-12-30 EAR-B53 done, no fix rounds: sign-in, no-invite, no-listener, two sign-up steps and the connect screen (decision 0042). iOS 470 passed, `== ios checks passed`; review PASS. Its small points (sample launch check run twice, a wrong comment, Return on the paste field) go into EAR-B50b.
 - 2026-12-30 EAR-B52 done in fix round 3: late replies after sign-out change nothing, a saved zone shows at once, the zone list offers only names the server takes, email spacing, Making row colours. iOS 444 passed, `== ios checks passed`; Python narrowed 820, `== all checks passed`; review PASS. The tester's one FAIL was a picture caught mid-spinner, retaken. Stash `EAR-B52 blocked` (aa8b21f) is superseded by the commit and can be dropped.
 - 2026-12-30 seventeenth run started. Peter allowed B52's third round, confirmed the B50b split and cleared the PR conflict.
 - 2026-12-30 EAR-B52 blocked after two fix rounds: tester PASS, review found late replies after sign-out not ignored. Stash aa8b21f. EAR-B53 is not started

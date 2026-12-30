@@ -106,20 +106,25 @@ struct TopicChip: View {
     let sectionKey: String?
     let hint: String
     let isOn: Bool
+    /// Sign-up's button: half the width, taller, the words at the leading edge.
+    var isLarge = false
     let tap: () -> Void
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerRadius)
+        let shape = RoundedRectangle(cornerRadius: isLarge ? 12 : Theme.cornerRadius)
         Button(action: tap) {
             HStack(spacing: 6) {
                 if isOn && withoutColor { Image(systemName: "checkmark").accessibilityHidden(true) }
                 Text(name).fixedSize(horizontal: false, vertical: true)
             }
             .themeFont(.button)
-            .padding(.horizontal, 15)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, isLarge ? 14 : 15)
             .padding(.vertical, 6)
-            .frame(minHeight: 46)
+            .frame(
+                maxWidth: isLarge ? .infinity : nil, minHeight: isLarge ? 68 : 46,
+                maxHeight: isLarge ? .infinity : nil, alignment: isLarge ? .leading : .center)
             .foregroundStyle(isOn ? Theme.color(.onSection) : Theme.text)
             .background(isOn ? Theme.section(sectionKey) : Theme.background, in: shape)
             .overlay(shape.strokeBorder(isOn ? Theme.text : Theme.color(.control), lineWidth: 2))
@@ -140,6 +145,13 @@ struct BoxedField: View {
     @Binding var text: String
     /// Return ends the typing instead of starting a line.
     var singleLine = false
+    /// The border and the words, and what is behind them.
+    var ink: Color = Theme.text
+    var fill: Color = .clear
+    var minHeight: CGFloat = 52
+    var radius: CGFloat = Theme.cornerRadius
+    /// For a screen that moves the focus here itself.
+    var focus: FocusState<Bool>.Binding? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -150,7 +162,7 @@ struct BoxedField: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay {
                 TextEditor(text: $text)
-                    .focused($focused)
+                    .focused(focus ?? $focused)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     // The editor insets its own text by 5 across and 8 down. More room below
@@ -171,20 +183,25 @@ struct BoxedField: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, singleLine ? 0 : 12)
-            .frame(minHeight: 52)
+            .frame(minHeight: minHeight)
             .themeFont(.body)
+            .background(fill, in: RoundedRectangle(cornerRadius: radius))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.cornerRadius).strokeBorder(Theme.text, lineWidth: 2)
+                RoundedRectangle(cornerRadius: radius).strokeBorder(ink, lineWidth: 2)
                     .allowsHitTesting(false))
             // The editor stops short of the box's edge; a tap there is for it too.
             .contentShape(Rectangle())
-            .onTapGesture { focused = true }
+            .onTapGesture { setFocus(true) }
             .onChange(of: text) { _, new in
                 if singleLine, new.contains("\n") {
                     text = new.replacingOccurrences(of: "\n", with: "")
-                    focused = false
+                    setFocus(false)
                 }
             }
+    }
+
+    private func setFocus(_ value: Bool) {
+        if let focus { focus.wrappedValue = value } else { focused = value }
     }
 }
 

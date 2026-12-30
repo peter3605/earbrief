@@ -3,7 +3,7 @@
 SwiftUI, iOS 17 or later, no third-party packages. Contract: `docs/specs/ios-app.md`; decision:
 `docs/decisions/0017-ios-app.md`.
 
-The app signs in, runs onboarding, and has three tabs: Today (today's episode, its stories as
+The app signs in, runs sign-up, and has three tabs: Today (today's episode, its stories as
 colour blocks to play from, or why there is none), Earlier (the other episodes by week) and Your mix
 (topic chips that save as they are tapped, "In your own words", and Settings: a private link for
 other podcast apps, time zone, importing the podcasts you follow, linking Apple, privacy and terms,
@@ -21,6 +21,16 @@ audio URL may have expired) and carries on from the same place. Colours, type an
 a test compares its colours with the web's `earbrief.css`. The font is Schibsted Grotesk
 (`Earbrief/Fonts/`, SIL Open Font License).
 
+## Sign-in and sign-up (EAR-B53, decision 0042)
+
+Sign-in offers Apple, or a link by email that is pasted back into the app ("I have a link" opens the
+paste field). An Apple ID with no invite gets its own screen, with the way back to the email field
+and the waitlist page; a signed-in account with no listener gets one that can check again or sign
+out. Sign-up is two steps: the topics (with an optional line in your own words), then where to
+listen, with the time zone. "In this app" goes straight to Today; each other choice shows the
+private link once, to open in that app or copy. The logic is in `Earbrief/Auth/AuthModel.swift` and
+`Earbrief/Models/OnboardingModel.swift`.
+
 ## Offline (EAR-B50, decision 0039)
 
 The app keeps `saved.json` in Application Support (`Earbrief/Player/SavedEpisodes.swift`): who is
@@ -36,12 +46,14 @@ shows the retry, and checks again when the app becomes active or the phone unloc
 ## Sample screens
 
 A Debug build launched with `-sample <ready|empty|making|offline|offline-empty|missed|missed-empty|no-sections|weather|unsaved|linked>
--screen <today|earlier|mix|playing|mini|why|settings|time-zone|another-app|import|apple>` shows
+-screen <today|earlier|mix|playing|mini|why|settings|time-zone|another-app|import|apple|sign-in|
+sign-in-link|no-invite|pick-topics|pick-app|connect|no-listener>` shows
 made-up data with no account and no network (`Earbrief/Sample/`, all inside `#if DEBUG`). `weather`
 is `ready` with a traffic and weather chapter, which `playing` then shows; `why` opens the sources
 sheet for one story. `linked` is `ready` with Apple linked (`ready` itself is not). The scenario
 `unsaved` is `ready` with a server that refuses a topic change; with
-`-screen mix` the sample taps a topic and the screen shows the failure. To save
+`-screen mix` the sample taps a topic and the screen shows the failure. The last seven screens are
+sign-in and sign-up: they use the same made-up data whichever scenario is named. To save
 screenshots of those screens to `docs/screens/<story>/`, on three simulators in light, dark and at
 the largest text size (each scaled to at most 440 pixels wide):
 

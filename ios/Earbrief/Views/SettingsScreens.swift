@@ -78,24 +78,39 @@ struct TimeZoneView: View {
                 if let message = model.message { WarningLine(text: message) }
             }
             .padding(.bottom, 8)
-            let rows = ZoneName.rows(saved: saved, query: query)
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let chosen = rows.first {
-                    row(chosen, isSaved: true)
-                    Hairline()
-                }
-                ForEach(rows.all, id: \.self) { zone in
-                    row(zone, isSaved: zone == saved)
-                    Hairline()
-                }
+            ZoneList(saved: saved, query: query, isBusy: model.isWorking) { zone in
+                Task { if await model.save(zone) { dismiss() } }
             }
         }
         .navigationTitle("Time zone")
     }
+}
+
+/// The zones that fit the search, the marked one first until there is a search. What a tap does is
+/// the caller's: Settings saves it, sign-up only keeps it.
+struct ZoneList: View {
+    let saved: String?
+    let query: String
+    var isBusy = false
+    let pick: (String) -> Void
+
+    var body: some View {
+        let rows = ZoneName.rows(saved: saved, query: query)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if let chosen = rows.first {
+                row(chosen, isSaved: true)
+                Hairline()
+            }
+            ForEach(rows.all, id: \.self) { zone in
+                row(zone, isSaved: zone == saved)
+                Hairline()
+            }
+        }
+    }
 
     private func row(_ zone: String, isSaved: Bool) -> some View {
         Button {
-            Task { if await model.save(zone) { dismiss() } }
+            pick(zone)
         } label: {
             HStack(spacing: 10) {
                 Text(ZoneName.full(zone)).themeFont(.body)
@@ -109,7 +124,7 @@ struct TimeZoneView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.isWorking)
+        .disabled(isBusy)
         .accessibilityAddTraits(isSaved ? .isSelected : [])
     }
 }

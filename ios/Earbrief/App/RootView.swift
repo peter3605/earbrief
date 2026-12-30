@@ -26,6 +26,8 @@ struct RootView: View {
     var initialMixPath: [MixRoute] = []
     /// Handed in by the sample screens, which tap a topic on them.
     var mix: MixModels? = nil
+    /// Handed in by the sample screens, which show a later step of sign-up.
+    var onboarding: OnboardingModel? = nil
 
     var body: some View {
         screen
@@ -52,16 +54,13 @@ struct RootView: View {
         case .signedOut:
             SignInView(auth: auth)
         case .noListener:
-            NavigationStack {
-                VStack(spacing: 16) {
-                    Text("This account has no listener yet.")
-                    Button("Sign out") { Task { await auth.signOut() } }
-                }
-                .padding()
-                .navigationTitle("Earbrief")
-            }
+            NoListenerView(auth: auth)
         case .onboarding:
-            OnboardingView(auth: auth, api: api)
+            if let onboarding {
+                OnboardingView(auth: auth, model: onboarding)
+            } else {
+                OnboardingView(auth: auth, api: api)
+            }
         case .home:
             if case .signedIn(let me) = auth.state {
                 HomeView(
