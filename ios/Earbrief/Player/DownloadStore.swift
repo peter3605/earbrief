@@ -20,8 +20,9 @@ final class DownloadStore {
 
     private let directory: URL
     private let session: URLSession
-    /// Moves on every `removeAll()`, so a download that was running then knows it is stale.
-    private var generation = 0
+    /// Moves on every `removeAll()`, so a download that was running or about to start then knows it
+    /// is stale.
+    private(set) var generation = 0
     private var tasks: [Int: Task<Void, Never>] = [:]
 
     /// `directory` is `Episodes` in Application Support in the app.

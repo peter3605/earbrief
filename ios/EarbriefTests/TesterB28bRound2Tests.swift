@@ -75,20 +75,20 @@ final class TesterB28bRound2Tests: XCTestCase {
         XCTAssertEqual(remote.removed, 1)
     }
 
-    func testActivatingTheSamePlayerAgainDoesNotCloseIt() async {
-        // What a tab switch and back does: PlayerView's .task runs activate again.
-        let sink = RecordingSink()
-        let m = model(sink: sink)
+    func testOpeningTheSameEpisodeAgainDoesNotCloseIt() async {
         let api = FakeAPI()
-        let s = services(api, ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json")))
-        s.activate(m)
-        await m.open()
-        s.activate(m)
-        await m.open()
-        XCTAssertTrue(m.isPlaying)
-        XCTAssertEqual(sink.events.map(\.kind), [.start])
+        api.episodeResult = .success(sampleDetail())
+        api.listenResults = [.failure(APIError.transport)]  // the queue keeps every event
+        let queue = ListenQueue(api: api, fileURL: dir.appendingPathComponent("q.json"))
+        let s = ShellPorts().services(api: api, queue: queue, directory: dir)
+        await s.open(episodeID: 5).value
+        let m = s.current
+        await s.open(episodeID: 5).value
+        XCTAssertTrue(s.current === m)
+        XCTAssertEqual(m?.isPlaying, true)
+        XCTAssertEqual(queue.pending.map(\.kind), [.start])
         s.closeCurrent()
-        XCTAssertEqual(sink.events.map(\.kind), [.start, .stop])
+        XCTAssertEqual(queue.pending.map(\.kind), [.start, .stop])
     }
 
     // MARK: session end
@@ -98,10 +98,10 @@ final class TesterB28bRound2Tests: XCTestCase {
         api.listenResults = [.failure(APIError.transport)]
         let file = dir.appendingPathComponent("q.json")
         let queue = ListenQueue(api: api, fileURL: file)
-        let m = model(api: api, sink: queue)
-        let s = services(api, queue)
-        s.activate(m)
-        await m.open()
+        api.episodeResult = .success(sampleDetail())
+        let s = ShellPorts().services(api: api, queue: queue, directory: dir)
+        await s.open(episodeID: 5).value
+        let m = s.current!
         m.timeUpdated(1)
         m.pause()
         await queue.lastFlushTask?.value

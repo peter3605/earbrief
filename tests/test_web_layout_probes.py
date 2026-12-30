@@ -14,6 +14,7 @@ import dataclasses
 import importlib.util
 import re
 import types
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from earbrief.db import database_url
+from earbrief.web.app import MIX_MESSAGES
 from web_layout_support import all_css, contrast_pairs, token_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,6 +145,12 @@ def test_each_page_is_rendered_with_its_intended_status_and_content(renderer, tm
     assert "Model detail" in pages["setup"]
 
 
+def test_the_imported_page_is_the_import_s_success_page(renderer, tmp_path, capsys):
+    """EAR-B57: the import opens its own transactions, which must see the script's rows."""
+    pages, _ = render(renderer, tmp_path, capsys)
+    assert MIX_MESSAGES["shows"] in unescape(pages["account_mix_imported"])
+
+
 def test_every_control_has_its_own_label(renderer, tmp_path, capsys):
     pages, _ = render(renderer, tmp_path, capsys)
     assert set(EXPECTED_STATUS) <= set(pages)
@@ -211,6 +219,25 @@ def test_render_script_leaves_the_database_unchanged(renderer, tmp_path, capsys,
     pages, _ = render(renderer, tmp_path, capsys)
     assert set(pages) == set(EXPECTED_STATUS) | {"components"}
     assert snapshot() == before
+
+
+def contents(conn) -> dict[str, str]:
+    """A digest of every row of every table, so a changed row shows as well as an added one."""
+    tables = conn.execute(
+        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
+    ).scalars()
+    digest = "SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM \"{}\" t"
+    return {t: conn.execute(text(digest.format(t))).scalar_one() for t in list(tables)}
+
+
+def test_the_rendered_import_changes_no_existing_row(renderer, tmp_path, capsys, engine):
+    """EAR-B57: an import updates rows (the profile) as well as adding some."""
+    with engine.connect() as conn:
+        before = contents(conn)
+    _, statuses = render(renderer, tmp_path, capsys)
+    assert statuses["account_mix_imported"] == 200
+    with engine.connect() as conn:
+        assert contents(conn) == before
 
 
 def test_no_scoped_block_overrides_a_contrast_checked_token():

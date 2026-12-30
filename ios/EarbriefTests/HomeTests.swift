@@ -22,20 +22,20 @@ final class HomeTests: XCTestCase {
         let model = TopicsModel(api: api)
         await model.load()
         model.toggle("sport")
-        await model.save(successMessage: "Saved.")
+        await model.save()
         XCTAssertEqual(api.setTopicsSent, [["world", "sport"]])
-        XCTAssertEqual(model.message, "Saved.")
+        XCTAssertNil(model.message)
         api.setTopicsResult = .failure(APIError.invalid("no_topics"))
-        await model.save(successMessage: "Saved.")
+        await model.save()
         XCTAssertEqual(model.message, "Pick at least one topic.")
     }
 
     func testAddRuleReplies() async {
         let cases: [(Result<RuleAdded, Error>, String)] = [
-            (.success(RuleAdded(status: "saved", preferenceID: 1, ruleCount: 3)), "Added 3 rules."),
-            (.success(RuleAdded(status: "no-rules", preferenceID: 1, ruleCount: 0)), "No rules found in that. Try saying what to skip or prefer."),
-            (.success(RuleAdded(status: "unparsed", preferenceID: 1, ruleCount: 0)), "Saved. It will be read again later."),
-            (.failure(APIError.invalid("empty")), "Type a rule first."),
+            (.success(RuleAdded(status: "saved", preferenceID: 1, ruleCount: 3)), "Added."),
+            (.success(RuleAdded(status: "no-rules", preferenceID: 1, ruleCount: 0)), "Saved your words, but we couldn't turn them into a change. Try saying it another way."),
+            (.success(RuleAdded(status: "unparsed", preferenceID: 1, ruleCount: 0)), "Saved your words, but we couldn't turn them into a change. Try saying it another way."),
+            (.failure(APIError.invalid("empty")), "Type something first."),
             (.failure(APIError.invalid("too_long")), "That's too long. Shorten it and try again."),
             (.failure(APIError.rateLimited), "Too many tries. Wait an hour and try again."),
         ]
@@ -128,7 +128,7 @@ final class HomeTests: XCTestCase {
         let model = FeedLinkModel(api: api)
         await model.confirm()
         XCTAssertNil(model.feedURL)
-        XCTAssertEqual(model.message, "This server doesn't serve a feed. Listen in the Episodes tab.")
+        XCTAssertEqual(model.message, "Other podcast apps aren't available right now. Listen in the Today tab.")
     }
 
     func testAppleCancelIsNotAFailure() {

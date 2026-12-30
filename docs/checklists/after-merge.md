@@ -157,3 +157,26 @@ Format: `- [ ] EAR-NN: what to do or check, and what "good" looks like`.
       accessibility should be 95 or more.
 - [ ] EAR-B43: paste the home page's address into Messages or Slack. The preview should show the new
       yellow picture with the running order (old previews can be cached for days).
+- [ ] EAR-B49: on a phone, play an episode, close Now playing, change tabs, then lock the phone. The audio
+      should carry on each time, the mini player should show the story, and the lock-screen buttons should work.
+      Then play one that is not downloaded, turn on airplane mode until it stops with an error, turn it off and press play: it
+      should go on from the same place. Do it once more pressing play on the lock screen.
+- [ ] EAR-B50: on a phone, download an episode, turn on airplane mode, quit the app and open it: Today should offer
+      the downloaded episode and play it. Turn airplane mode off: Today should load by itself.
+- [ ] EAR-B50: on a phone with VoiceOver on, open Today while an episode is being made or missed: headings are read as
+  headings and a changed message is read out. Then turn on Reduce Motion: the mini player appears without sliding.
+- [ ] EAR-B50: with a test account, finish sign-up and stay on Today while the first episode is made: it should
+      appear without a pull.
+- [ ] EAR-B51: on a phone, play an episode and use the lock screen's play, skip and next controls. Save the episode to the
+      phone, turn on airplane mode, play it, then remove it. Drag across the scrubber: the time should follow your finger and the
+      sound should jump once, when you let go.
+- [ ] EAR-B51: with VoiceOver on, open Now playing: each story in the scrubber is read by its title, and after "More like
+      this" you hear which story was saved.
+- [ ] EAR-B52: on a phone, turn a topic off and on in Your mix, then open the web's Your mix: it should agree. Turn on airplane mode and
+      tap a topic: it should go back and say the change wasn't saved. Import a real OPML file, and change the time zone and change it back.
+- [ ] EAR-B52: with a test account, link Sign in with Apple from Settings, sign out, sign in again with Apple, then delete the account.
+- [ ] EAR-B53: on a phone, sign in with Apple as an invited account, then with an Apple ID that has no invite: it should say "You need an invite". Then ask for a link by
+      email, copy it from the message and paste it under "I have a link".
+- [ ] EAR-B53: with new test accounts, finish both sign-up steps once for each of Apple Podcasts, Overcast and Pocket Casts: the button should open that app with the show
+      ready to add. Once with "Another app": the link should paste into a podcast app and play. Once with "In this app": Today should show the episode being made.
+- [ ] EAR-B53: with the phone in dark mode, sign in: the screens after sign-in should be dark.

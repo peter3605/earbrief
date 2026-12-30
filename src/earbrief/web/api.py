@@ -30,10 +30,12 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from sqlalchemy import Connection
 
 from earbrief import (
     account,
     accounts,
+    delivery,
     delivery_words,
     episodes,
     jobs,
@@ -42,6 +44,7 @@ from earbrief import (
     listens,
     onboarding,
     opml,
+    sections,
 )
 from earbrief.apple import (
     AppleIdentity,
@@ -57,6 +60,7 @@ from earbrief.web.app import (
     RULES_LIMIT,
     SIGNIN_WINDOW,
     Now,
+    Transactions,
     Tx,
     WebConfig,
     request_signin_link,
@@ -130,6 +134,33 @@ class MeOut(BaseModel):
     listener: ListenerOut | None
 
 
+class SectionOut(BaseModel):
+    key: str
+    label: str
+
+
+def _section_out(tag: SectionTag | None) -> SectionOut | None:
+    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
+
+
+def _topic_sections() -> dict[str, SectionTag]:
+    """Each catalog topic's section by topic key, for ``GET /topics`` (``docs/specs/api.md``).
+
+    The catalog names each topic's section key; ``config/sections.yaml`` gives its label. A file
+    that cannot be read leaves topics without a section (EI-11).
+    """
+    try:
+        by_key = {tag.key: tag for tag in sections.load().display.values()}
+    except Exception:  # whatever is wrong with the file, the topics still go out
+        log.warning("sections: file unreadable, replying without sections")
+        return {}
+    return {
+        key: by_key[card.section]
+        for key, card in onboarding.topic_cards().items()
+        if card.section in by_key
+    }
+
+
 class TopicOut(BaseModel):
     key: str
     name: str
@@ -137,6 +168,7 @@ class TopicOut(BaseModel):
     region: str | None
     region_name: str | None
     chosen: bool
+    section: SectionOut | None = None
 
 
 class TopicsOut(BaseModel):
@@ -186,15 +218,6 @@ class EpisodeOut(BaseModel):
     duration_s: int | None
 
 
-class SectionOut(BaseModel):
-    key: str
-    label: str
-
-
-def _section_out(tag: SectionTag | None) -> SectionOut | None:
-    return None if tag is None else SectionOut(key=tag.key, label=tag.label)
-
-
 class StoryOut(BaseModel):
     section: SectionOut | None
     duration_s: float
@@ -208,6 +231,7 @@ class EpisodeListItemOut(EpisodeOut):
 
 class EpisodesOut(BaseModel):
     episodes: list[EpisodeListItemOut]
+    missed: str | None = None
 
 
 class SourceOut(BaseModel):
@@ -314,6 +338,36 @@ class FeedLinkOut(BaseModel):
     feed_url: str
 
 
+def _check_opml_size(value: str) -> str:
+    """At most ``opml.MAX_OPML_BYTES`` bytes of UTF-8, not characters."""
+    if len(value.encode()) > opml.MAX_OPML_BYTES:
+        raise ValueError("too long")
+    return value
+
+
+class TimeZoneIn(BaseModel):
+    time_zone: str = Field(max_length=100)
+
+
+class TimeZoneOut(BaseModel):
+    time_zone: str
+    #: When episodes are made, as ``ListenerOut.delivery``.
+    delivery: str
+
+
+class ShowsIn(BaseModel):
+    opml: str
+
+    @field_validator("opml")
+    @classmethod
+    def _opml_size(cls, value: str) -> str:
+        return _check_opml_size(value)
+
+
+class ShowsOut(BaseModel):
+    added: int
+
+
 class AboutIn(BaseModel):
     want: str = Field("", max_length=2000)
     dont_want: str = Field("", max_length=2000)
@@ -323,10 +377,7 @@ class AboutIn(BaseModel):
     @field_validator("opml")
     @classmethod
     def _opml_size(cls, value: str | None) -> str | None:
-        """At most ``opml.MAX_OPML_BYTES`` bytes of UTF-8, not characters."""
-        if value is not None and len(value.encode()) > opml.MAX_OPML_BYTES:
-            raise ValueError("too long")
-        return value
+        return value if value is None else _check_opml_size(value)
 
 
 class AboutOut(BaseModel):
@@ -367,6 +418,11 @@ class ApiAuth:
 
 def api_user(credentials: Annotated[object, Depends(_bearer)], conn: Tx, now: Now) -> ApiAuth:
     """The user the bearer token belongs to. Cookies are never read here."""
+    return _bearer_auth(credentials, conn, now)
+
+
+def _bearer_auth(credentials: object, conn: Connection, now: dt.datetime) -> ApiAuth:
+    """``api_user`` on a connection of the caller's choosing."""
     # EI-4 as amended 2026-12-06: on /api/v1 a failed bearer is a 401, so the app can tell
     # "sign in again" from "gone". Ownership failures stay 404 elsewhere.
     unauthorized = ApiError(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
@@ -561,6 +617,7 @@ def delete_me(auth: Auth, conn: Tx, now: Now) -> Response:
 )
 def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
     chosen = set(onboarding.saved_keys(conn, listener))
+    shown = _topic_sections()
     return TopicsOut(
         topics=[
             TopicOut(
@@ -570,6 +627,7 @@ def get_topics(listener: Listener, conn: Tx) -> TopicsOut:
                 region=t.region,
                 region_name=onboarding.region_name(t.region) if t.region else None,
                 chosen=t.key in chosen,
+                section=_section_out(shown.get(t.key)),
             )
             for t in onboarding.onboarding_topics(conn)
         ]
@@ -604,7 +662,7 @@ def get_rules(listener: Listener, conn: Tx) -> RulesOut:
                 text=g.text,
                 created_at=g.created_at,
                 from_signup=g.from_signup,
-                rules=[RuleOut(index=i, text=r.describe(), active=r.active) for i, r in g.rules],
+                rules=[RuleOut(index=i, text=r.plain(), active=r.active) for i, r in g.rules],
             )
             for g in account.rules(conn, listener)
         ]
@@ -673,8 +731,11 @@ def _seconds(duration_ms: int | None) -> int | None:
     summary="The listener's published episodes, newest first",
     responses=_responses(401, 404),
 )
-def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
+def get_episodes(request: Request, listener: Listener, conn: Tx, now: Now) -> EpisodesOut:
+    config: WebConfig = request.app.state.config
+    missed = delivery.missed_date(conn, listener, now, by_time_zone=config.delivery_by_time_zone)
     return EpisodesOut(
+        missed=None if missed is None else missed.isoformat(),
         episodes=[
             EpisodeListItemOut(
                 id=e.id,
@@ -689,7 +750,7 @@ def get_episodes(listener: Listener, conn: Tx) -> EpisodesOut:
                 ],
             )
             for e in episodes.list_episodes(conn, listener)
-        ]
+        ],
     )
 
 
@@ -806,6 +867,84 @@ def new_feed_link(request: Request, listener: Listener, conn: Tx, now: Now) -> R
     body = FeedLinkOut(feed_url=config.absolute("/feed.xml?t=" + token))
     # The one reply that carries the raw token: keep it out of every cache.
     return JSONResponse(body.model_dump(), status_code=201, headers={"Cache-Control": "no-store"})
+
+
+# ── Routes, B52: time zone and show import ──────────────────────────────────
+
+
+@router.put(
+    "/me/time-zone",
+    response_model=TimeZoneOut,
+    summary="Change the time zone",
+    responses=_responses(401, 404, 422),
+)
+def put_time_zone(
+    request: Request, body: TimeZoneIn, listener: Listener, conn: Tx
+) -> TimeZoneOut | JSONResponse:
+    if not listeners.valid_time_zone(body.time_zone):
+        return _error(422, "time_zone")
+    listeners.set_time_zone(conn, listener, body.time_zone)
+    config: WebConfig = request.app.state.config
+    return TimeZoneOut(
+        time_zone=body.time_zone,
+        delivery=delivery_words.schedule(config.delivery_by_time_zone),
+    )
+
+
+def short_auth(
+    credentials: Annotated[object, Depends(_bearer)], transactions: Transactions, now: Now
+) -> ApiAuth:
+    """``api_user`` in a transaction of its own, over before the handler runs. A dependency, so a
+    bad bearer is a 401 before the body is judged."""
+    with transactions() as conn:
+        return _bearer_auth(credentials, conn, now)
+
+
+@router.post(
+    "/me/shows",
+    response_model=ShowsOut,
+    summary="Add the shows of a podcast app's export (OPML) to the mix",
+    responses=_responses(401, 404, 422, 429, 503),
+)
+def post_shows(
+    request: Request,
+    body: ShowsIn,
+    auth: Annotated[ApiAuth, Depends(short_auth)],
+    transactions: Transactions,
+    now: Now,
+) -> ShowsOut | JSONResponse:
+    """The web's Your mix import (``POST /account/mix/shows``) with its limit. It takes its own
+    short transactions, never ``Tx`` or ``Auth``: none may be open during the model call
+    (decision 0037). The file and the show titles are never logged (EI-8)."""
+    config: WebConfig = request.app.state.config
+    assert config.listen_salt
+    listener = api_listener(auth)
+    with transactions() as conn:
+        if not onboarding.is_started(conn, listener):
+            raise ApiError(404, "not_found")
+        key = listens.keyed_hash(config.listen_salt, str(auth.user.user_id)) or ""
+        allowed = accounts.allow(
+            conn, "import", key, limit=RULES_LIMIT, window=SIGNIN_WINDOW, now=now
+        )
+    if not allowed:
+        return _error(429, "rate_limited")  # the event was committed above
+    try:
+        added = onboarding.import_shows(
+            transactions,
+            listener,
+            body.opml.encode(),
+            llm=request.app.state.llm_client,
+            embed_model=config.embed_model,
+        )
+    except onboarding.OnboardingError as exc:
+        status, code = {
+            "opml": (422, "opml"),
+            "no-shows": (422, "no_shows"),
+            "unavailable": (503, "unavailable"),
+            "gone": (404, "not_found"),
+        }[exc.args[0]]
+        return _error(status, code)
+    return ShowsOut(added=added)
 
 
 # ── Routes, B26c: onboarding ────────────────────────────────────────────────

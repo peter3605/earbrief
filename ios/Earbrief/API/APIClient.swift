@@ -12,15 +12,16 @@ enum Route: CaseIterable {
     case rules, addRule, setRule
     case episodes, episode, rate, listenEvents
     case onboardingAbout, firstEpisode
+    case setTimeZone, importShows
 
     var method: String {
         switch self {
         case .requestSigninLink, .signIn, .signInWithApple, .linkApple, .newFeedLink, .addRule,
-             .onboardingAbout, .listenEvents:
+             .onboardingAbout, .listenEvents, .importShows:
             "POST"
         case .signOut, .deleteAccount: "DELETE"
         case .me, .topics, .rules, .episodes, .episode, .firstEpisode: "GET"
-        case .setTopics, .rate: "PUT"
+        case .setTopics, .rate, .setTimeZone: "PUT"
         case .setRule: "PATCH"
         }
     }
@@ -43,6 +44,8 @@ enum Route: CaseIterable {
         case .listenEvents: "/api/v1/listen-events"
         case .onboardingAbout: "/api/v1/onboarding/about"
         case .firstEpisode: "/api/v1/onboarding/first-episode"
+        case .setTimeZone: "/api/v1/me/time-zone"
+        case .importShows: "/api/v1/me/shows"
         }
     }
 
@@ -97,6 +100,8 @@ protocol EarbriefAPI: Sendable {
     func setRule(preferenceID: Int, index: Int, active: Bool) async throws
 
     func episodes() async throws -> [Episode]
+    /// The episodes and the missed date, from the same route as `episodes()`.
+    func episodeList() async throws -> EpisodeList
     func episode(id: Int) async throws -> EpisodeDetail
     func rate(episodeID: Int, segmentID: Int, rating: Int) async throws -> RatingReply
     func newFeedLink() async throws -> String
@@ -104,6 +109,14 @@ protocol EarbriefAPI: Sendable {
 
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String?
     func firstEpisode() async throws -> FirstEpisodeState
+
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply
+    /// The number of shows added from an OPML file's text.
+    func importShows(opml: String) async throws -> Int
+}
+
+extension EarbriefAPI {
+    func episodeList() async throws -> EpisodeList { EpisodeList(episodes: try await episodes()) }
 }
 
 struct APIClient: EarbriefAPI {
@@ -194,10 +207,9 @@ struct APIClient: EarbriefAPI {
 
     // MARK: episodes
 
-    func episodes() async throws -> [Episode] {
-        let reply: EpisodesReply = try await fetch(.episodes)
-        return reply.episodes
-    }
+    func episodes() async throws -> [Episode] { try await episodeList().episodes }
+
+    func episodeList() async throws -> EpisodeList { try await fetch(.episodes) }
 
     func episode(id: Int) async throws -> EpisodeDetail {
         try await fetch(.episode, params: ["episode_id": id])
@@ -229,6 +241,17 @@ struct APIClient: EarbriefAPI {
 
     func firstEpisode() async throws -> FirstEpisodeState { try await fetch(.firstEpisode) }
 
+    // MARK: settings
+
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply {
+        try await fetch(.setTimeZone, body: TimeZoneBody(timeZone: identifier))
+    }
+
+    func importShows(opml: String) async throws -> Int {
+        let reply: ShowsReply = try await fetch(.importShows, body: ShowsBody(opml: opml))
+        return reply.added
+    }
+
     // MARK: transport
 
     private func fetch<Reply: Decodable>(
@@ -249,8 +272,11 @@ struct APIClient: EarbriefAPI {
     private func perform(_ route: Route, params: [String: Int], body: (any Encodable)?) async throws -> Data {
         var token: String?
         if route.needsBearer {
-            guard let held = tokens.load() else { throw APIError.notSignedIn }
-            token = held
+            switch tokens.lookup() {
+            case .token(let held): token = held
+            case .missing: throw APIError.notSignedIn
+            case .locked: throw APIError.tokenUnreadable
+            }
         }
         guard let url = URL(string: baseURL.absoluteString.trimmingSuffix("/") + route.path(params)) else {
             throw APIError.transport
@@ -277,7 +303,9 @@ struct APIClient: EarbriefAPI {
             let error = APIError.from(status: http.statusCode, code: code)
             // A bearer the server no longer accepts: forget it and tell the app, whatever the call
             // was. `invalid_token` and `invalid_link` mean the submitted token failed, not the session.
-            if route.needsBearer, error == .unauthorized("unauthenticated") {
+            // A late refusal of an earlier login's bearer must not end the one held now.
+            let held = tokens.load()
+            if route.needsBearer, error == .unauthorized("unauthenticated"), held == nil || held == token {
                 tokens.clear()
                 await unauthenticated.fire()
             }

@@ -4,6 +4,8 @@ import Foundation
 
 enum APIError: Error, Equatable, Sendable {
     case notSignedIn
+    /// The Keychain could not be read, so there may well be a login: nothing is sent or cleared.
+    case tokenUnreadable
     case notFound
     case unauthorized(String?)
     case forbidden(String?)
@@ -13,6 +15,15 @@ enum APIError: Error, Equatable, Sendable {
     case server(Int)
     case transport
     case decoding
+
+    /// The server could not be reached or could not answer: what the saved copy stands in for.
+    var isUnreachable: Bool {
+        switch self {
+        case .transport: true
+        case .server(let status): status >= 500
+        default: false
+        }
+    }
 
     /// Maps a non-2xx status and the `error` code from its body.
     static func from(status: Int, code: String?) -> APIError {

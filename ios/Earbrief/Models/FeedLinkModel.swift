@@ -1,4 +1,5 @@
-// "New feed link" in Settings: confirm, then show the URL once. The URL is never logged (EI-8).
+// "Make a new link" for another podcast app: confirm, then show the URL once. The URL is never
+// logged (EI-8).
 import Foundation
 import Observation
 
@@ -11,8 +12,12 @@ final class FeedLinkModel {
     private(set) var isWorking = false
 
     private let api: any EarbriefAPI
+    private let announce: Announce
 
-    init(api: any EarbriefAPI) { self.api = api }
+    init(api: any EarbriefAPI, announce: @escaping Announce = Announcer.post) {
+        self.api = api
+        self.announce = announce
+    }
 
     var links: [(name: String, url: URL)] { feedURL.map { SubscribeLinks.make(feedURL: $0) } ?? [] }
 
@@ -28,9 +33,14 @@ final class FeedLinkModel {
         do {
             feedURL = try await api.newFeedLink()
         } catch APIError.notFound {
-            message = "This server doesn't serve a feed. Listen in the Episodes tab."
+            show("Other podcast apps aren't available right now. Listen in the Today tab.")
         } catch {
-            message = AuthModel.sentence(for: error)
+            show(AuthModel.sentence(for: error))
         }
+    }
+
+    private func show(_ sentence: String) {
+        message = sentence
+        announce(sentence)
     }
 }

@@ -5,20 +5,77 @@
 import Foundation
 import Network
 
-/// Tells the queue when the network comes back. Behind a protocol so a test can drive it.
+/// What a read of one of the app's files found. Before the first unlock after a restart a file is
+/// there but cannot be read: that is not "absent", and it must not be written over.
+enum StoredFile {
+    case absent, unreadable
+    case data(Data)
+
+    static func read(_ url: URL) -> StoredFile {
+        do {
+            return .data(try Data(contentsOf: url))
+        } catch CocoaError.fileReadNoSuchFile {
+            return .absent
+        } catch {
+            return .unreadable
+        }
+    }
+}
+
+/// Tells the app about the network. Behind a protocol so a test can drive it.
 protocol Reachability: Sendable {
     /// Calls `onReachable` each time the network becomes reachable.
     func start(_ onReachable: @escaping @Sendable () -> Void)
+    /// Calls `onReturn` when the network comes back after being gone.
+    func onReturn(_ onReturn: @escaping @Sendable () -> Void)
+    /// Whether the phone has a network now.
+    var isReachable: Bool { get }
 }
 
+extension Reachability {
+    func onReturn(_ onReturn: @escaping @Sendable () -> Void) {}
+    var isReachable: Bool { true }
+}
+
+/// The app's one path monitor, shared by everything that listens.
 final class NetworkReachability: Reachability, @unchecked Sendable {
     private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    /// Nil until the first path update.
+    private var satisfied: Bool?
+    private var reachableHandlers: [@Sendable () -> Void] = []
+    private var returnHandlers: [@Sendable () -> Void] = []
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in self?.update(path.status == .satisfied) }
+        monitor.start(queue: DispatchQueue(label: "earbrief.reachability"))
+    }
+
+    deinit { monitor.cancel() }
+
+    var isReachable: Bool { lock.withLock { satisfied ?? true } }
 
     func start(_ onReachable: @escaping @Sendable () -> Void) {
-        monitor.pathUpdateHandler = { path in
-            if path.status == .satisfied { onReachable() }
+        let now = lock.withLock { () -> Bool in
+            reachableHandlers.append(onReachable)
+            return satisfied == true
         }
-        monitor.start(queue: DispatchQueue(label: "earbrief.reachability"))
+        // The path was known before anyone listened.
+        if now { onReachable() }
+    }
+
+    func onReturn(_ onReturn: @escaping @Sendable () -> Void) {
+        lock.withLock { returnHandlers.append(onReturn) }
+    }
+
+    private func update(_ value: Bool) {
+        let handlers = lock.withLock { () -> [@Sendable () -> Void] in
+            let returned = satisfied == false && value
+            satisfied = value
+            guard value else { return [] }
+            return reachableHandlers + (returned ? returnHandlers : [])
+        }
+        for handler in handlers { handler() }
     }
 }
 
@@ -39,6 +96,8 @@ final class ListenQueue: ListenEventSink, @unchecked Sendable {
     private let fileURL: URL
     private let lock = NSLock()
     private var events: [ListenEvent]
+    /// Moves on every `clear()`, so a late answer to an ended login's send changes nothing.
+    private var logins = 0
     private var flushing = false
     private var monitoring = false
     private var monitored: (any Reachability)?
@@ -122,7 +181,7 @@ final class ListenQueue: ListenEventSink, @unchecked Sendable {
         defer { lock.withLock { flushing = false } }
 
         while true {
-            let batch = lock.withLock { Array(events.prefix(Self.batchSize)) }
+            let (batch, asked) = lock.withLock { (Array(events.prefix(Self.batchSize)), logins) }
             if batch.isEmpty { return }
             do {
                 _ = try await api.sendListenEvents(batch)
@@ -130,22 +189,24 @@ final class ListenQueue: ListenEventSink, @unchecked Sendable {
             } catch APIError.invalid {
                 remove(batch)
             } catch APIError.notFound, APIError.notSignedIn {
-                clear()
-                return
+                // An answer for an ended login leaves the next one's queue, and goes on to send it.
+                let ended = lock.withLock { () -> Bool in
+                    guard asked == logins else { return false }
+                    empty()
+                    return true
+                }
+                if ended { return }
             } catch {
                 // 429, 5xx, transport, or anything unexpected: keep everything, try at the next
                 // trigger.
-                return
+                if lock.withLock({ asked == logins }) { return }
             }
         }
     }
 
     /// Forgets everything (sign-out, account deletion, a session the server no longer knows).
     func clear() {
-        lock.withLock {
-            events = []
-            try? FileManager.default.removeItem(at: fileURL)
-        }
+        lock.withLock { empty() }
     }
 
     // MARK: storage
@@ -153,9 +214,18 @@ final class ListenQueue: ListenEventSink, @unchecked Sendable {
     private func remove(_ batch: [ListenEvent]) {
         let ids = Set(batch.map(\.id))
         lock.withLock {
+            let before = events.count
             events.removeAll { ids.contains($0.id) }
-            save()
+            // After a `clear()` there is nothing to take out, and nothing is written back.
+            if events.count != before { save() }
         }
+    }
+
+    /// Callers hold the lock. The file goes whether or not it can be read.
+    private func empty() {
+        logins += 1
+        events = []
+        try? FileManager.default.removeItem(at: fileURL)
     }
 
     /// Callers hold the lock.

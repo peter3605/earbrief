@@ -3,135 +3,299 @@ import XCTest
 
 @MainActor
 final class OnboardingTests: XCTestCase {
-    func make(_ configure: (FakeAPI) -> Void = { _ in }) -> (OnboardingModel, FakeAPI, Box) {
+    private let offline = "Can't reach earbrief. Check your connection."
+    private let feed = "https://x.test/feed.xml?t=made-up"
+
+    final class Box {
+        var refreshes = 0
+        var refreshResult: String?
+        var copies: [String] = []
+        var live = true
+    }
+
+    private func make(
+        zone: String = "Europe/London", _ configure: (FakeAPI) -> Void = { _ in }
+    ) -> (OnboardingModel, FakeAPI, Box, Heard) {
         let api = FakeAPI()
         api.topicsResult = .success([topic("world", chosen: true), topic("sport"), topic("tech", chosen: true)])
         configure(api)
         let box = Box()
-        let model = OnboardingModel(api: api, timeZone: "Europe/London") { box.refreshes += 1; return box.refreshResult }
-        return (model, api, box)
+        let heard = Heard()
+        let model = OnboardingModel(
+            api: api, timeZone: zone, isLive: { box.live }, announce: heard.hear,
+            copy: { box.copies.append($0) },
+            refresh: {
+                box.refreshes += 1
+                return box.refreshResult
+            })
+        return (model, api, box, heard)
     }
 
-    final class Box { var refreshes = 0; var refreshResult: String? }
+    /// At step 2, with the two topics saved.
+    private func atApps(
+        zone: String = "Europe/London", _ configure: (FakeAPI) -> Void = { _ in }
+    ) async -> (OnboardingModel, FakeAPI, Box, Heard) {
+        let made = make(zone: zone, configure)
+        await made.0.loadTopics()
+        await made.0.nextFromTopics()
+        XCTAssertEqual(made.0.step, .app)
+        return made
+    }
+
+    // MARK: step 1
 
     func testStartsAtTopicsWithServerTicks() async {
-        let (model, _, _) = make()
+        let (model, _, _, _) = make()
         XCTAssertEqual(model.step, .topics)
         await model.loadTopics()
-        XCTAssertEqual(model.topics.chosen, ["world", "tech"])
+        XCTAssertEqual(model.chosenTopics.map(\.key), ["world", "tech"])
     }
 
-    func testNextWithNoneTickedIsNotPossible() async {
-        let (model, api, _) = make { $0.topicsResult = .success([topic("world"), topic("sport")]) }
+    func testTheButtonSaysHowManyAreTicked() async {
+        let (model, api, _, _) = make { $0.topicsResult = .success([topic("world"), topic("sport")]) }
         await model.loadTopics()
-        XCTAssertFalse(model.topics.canSave)
+        XCTAssertEqual(model.continueTitle, "Pick at least one")
+        XCTAssertFalse(model.canContinue)
         await model.nextFromTopics()
         XCTAssertEqual(model.step, .topics)
         XCTAssertTrue(api.setTopicsSent.isEmpty)
+        model.toggle("sport")
+        XCTAssertEqual(model.continueTitle, "Continue with 1 topic")
+        XCTAssertTrue(model.canContinue)
+        model.toggle("world")
+        XCTAssertEqual(model.continueTitle, "Continue with 2 topics")
+        XCTAssertEqual(model.chosenTopics.map(\.key), ["world", "sport"], "the server's order, not the taps'")
     }
 
-    func testTopicsSuccessGoesToAboutSendingTickedKeysInOrder() async {
-        let (model, api, _) = make()
+    func testContinueSavesOnceInTheServersOrderHoweverOftenTapped() async {
+        let held = Held()
+        let (model, api, _, _) = make()
         await model.loadTopics()
+        model.toggle("sport")
+        api.setTopicsHook = { await held.wait() }
+        let first = Task { await model.nextFromTopics() }
+        await held.reached(1)
+        XCTAssertFalse(model.canContinue)
         await model.nextFromTopics()
-        XCTAssertEqual(model.step, .about)
-        XCTAssertEqual(api.setTopicsSent, [["world", "tech"]])
+        held.release()
+        await first.value
+        XCTAssertEqual(api.setTopicsSent, [["world", "sport", "tech"]])
+        XCTAssertEqual(model.step, .app)
     }
 
-    func testNoTopicsShowsItsSentence() async {
-        let (model, _, _) = make { $0.setTopicsResult = .failure(APIError.invalid("no_topics")) }
-        await model.loadTopics()
-        await model.nextFromTopics()
-        XCTAssertEqual(model.step, .topics)
-        XCTAssertEqual(model.shownMessage, "Pick at least one topic.")
-    }
-
-    func testAboutSendsTypedTextOPMLAndZoneAndKeepsFeedURL() async {
-        let (model, api, _) = make { $0.aboutResult = .success("https://x.test/feed.xml?t=a") }
-        model.want = "football"
-        model.dontWant = "gossip"
-        model.useOPML(data: Data("<opml/>".utf8), name: "subs.opml")
-        await model.nextFromAbout()
-        XCTAssertEqual(api.aboutSent, [.init(want: "football", dontWant: "gossip", opml: "<opml/>", timeZone: "Europe/London")])
-        XCTAssertEqual(model.step, .subscribe)
-        XCTAssertEqual(model.feedURL, "https://x.test/feed.xml?t=a")
-    }
-
-    func testAboutWithNullFeedURLStillGoesToSubscribe() async {
-        let (model, _, _) = make { $0.aboutResult = .success(nil) }
-        await model.nextFromAbout()
-        XCTAssertEqual(model.step, .subscribe)
-        XCTAssertNil(model.feedURL)
-        model.doneSubscribing()
-        XCTAssertEqual(model.step, .firstEpisode)
-    }
-
-    func testTextIsTrimmedToTwoThousandCharacters() async {
-        let (model, api, _) = make()
-        model.want = String(repeating: "a", count: 2500)
-        await model.nextFromAbout()
-        XCTAssertEqual(api.aboutSent.first?.want.count, 2000)
-    }
-
-    func testAboutErrors() async {
-        let cases: [(APIError, String)] = [
-            (.invalid("time_zone"), "Pick your time zone from the list."),
-            (.invalid("opml"), "That file can't be read. Export your podcasts as OPML and try again."),
-            (.invalid("want"), "That's too long. Shorten it and try again."),
-            (.invalid(nil), "That's too long. Shorten it and try again."),
-            (.rateLimited, "Too many tries. Wait an hour and try again."),
-            (.transport, "Can't reach earbrief. Check your connection."),
-        ]
-        for (error, sentence) in cases {
-            let (model, _, _) = make { $0.aboutResult = .failure(error) }
-            await model.nextFromAbout()
+    func testARefusedSaveStaysWithItsSentence() async {
+        for (error, sentence) in [
+            (APIError.invalid("no_topics"), "Pick at least one topic."), (.transport, offline),
+        ] {
+            let (model, _, _, heard) = make { $0.setTopicsResult = .failure(error) }
+            await model.loadTopics()
+            await model.nextFromTopics()
+            XCTAssertEqual(model.step, .topics)
             XCTAssertEqual(model.shownMessage, sentence)
-            XCTAssertEqual(model.step, .topics, "stays where it was: \(error)")
+            XCTAssertEqual(heard.sentences, [sentence])
+            model.toggle("sport")
+            XCTAssertNil(model.shownMessage)
         }
     }
 
-    func testTopicsNeededReturnsToTopics() async {
-        let (model, _, _) = make { $0.aboutResult = .failure(APIError.conflict("topics_needed")) }
+    func testTopicsAreReadOnceSoTicksAreKept() async {
+        let (model, _, _, _) = make()
         await model.loadTopics()
-        await model.nextFromTopics()
-        XCTAssertEqual(model.step, .about)
-        await model.nextFromAbout()
+        model.toggle("sport")
+        await model.loadTopics()
+        XCTAssertEqual(model.chosenTopics.map(\.key), ["world", "sport", "tech"])
+    }
+
+    func testAFailedTopicsReadIsAnnounced() async {
+        let (model, _, _, heard) = make { $0.topicsResult = .failure(APIError.transport) }
+        await model.loadTopics()
+        XCTAssertEqual(heard.sentences, [offline])
+        XCTAssertFalse(model.canContinue)
+    }
+
+    func testASaveReplyAfterTheLoginEndedChangesNothing() async {
+        let held = Held()
+        let (model, api, box, heard) = make()
+        await model.loadTopics()
+        api.setTopicsHook = { await held.wait() }
+        let first = Task { await model.nextFromTopics() }
+        await held.reached(1)
+        box.live = false
+        held.release()
+        await first.value
         XCTAssertEqual(model.step, .topics)
-        XCTAssertEqual(model.shownMessage, "Pick at least one topic.")
+        XCTAssertTrue(heard.sentences.isEmpty)
     }
 
-    func testAlreadyStartedRefreshes() async {
-        let (model, _, box) = make { $0.aboutResult = .failure(APIError.conflict("already_started")) }
-        await model.nextFromAbout()
+    // MARK: step 2
+
+    func testStartsOnInThisAppAndSendsTheWordsAndZoneOnly() async {
+        let (model, api, box, _) = await atApps()
+        XCTAssertEqual(model.app, .inThisApp)
+        model.want = "football"
+        await model.makeEpisode()
+        XCTAssertEqual(api.aboutSent, [.init(want: "football", dontWant: "", opml: nil, timeZone: "Europe/London")])
+        XCTAssertEqual(box.refreshes, 1, "me() now says started, which shows Today")
+        XCTAssertTrue(model.isStarted)
+        XCTAssertNil(model.feedURL)
+        XCTAssertTrue(box.copies.isEmpty)
+    }
+
+    func testTextIsCutToTwoThousandCharacters() async {
+        let (model, api, _, _) = await atApps()
+        model.want = String(repeating: "a", count: 2500)
+        await model.makeEpisode()
+        XCTAssertEqual(api.aboutSent.first?.want.count, 2000)
+    }
+
+    func testMakeSendsOnceHoweverOftenTapped() async {
+        let held = Held()
+        let (model, api, _, _) = await atApps()
+        api.aboutHook = { await held.wait() }
+        let first = Task { await model.makeEpisode() }
+        await held.reached(1)
+        XCTAssertTrue(model.isWorking)
+        await model.makeEpisode()
+        model.back()
+        XCTAssertEqual(model.step, .app, "no going back while it is being sent")
+        held.release()
+        await first.value
+        XCTAssertEqual(api.aboutSent.count, 1)
+    }
+
+    func testBackGoesToTheTopicsWithTheTicksKept() async {
+        let (model, _, _, _) = await atApps()
+        model.back()
+        XCTAssertEqual(model.step, .topics)
+        XCTAssertEqual(model.chosenTopics.map(\.key), ["world", "tech"])
+    }
+
+    func testGMTIsNotAZoneSignUpOffers() async {
+        XCTAssertEqual(make(zone: "GMT").0.timeZone, "UTC")
+        XCTAssertEqual(make(zone: "Asia/Tokyo").0.timeZone, "Asia/Tokyo")
+        XCTAssertFalse(ZoneName.all(with: nil).contains("GMT"))
+    }
+
+    func testEachOtherChoiceReachesConnectWithItsOwnLink() async {
+        let cases: [(PodcastApp, String?)] = [
+            (.applePodcasts, "podcast://x.test/feed.xml?t=made-up"),
+            (.overcast, "overcast://x-callback-url/add?url=https%3A%2F%2Fx.test%2Ffeed.xml%3Ft%3Dmade-up"),
+            (.pocketCasts, "pktc://subscribe/x.test/feed.xml?t=made-up"),
+            (.another, nil),
+        ]
+        for (app, url) in cases {
+            let (model, _, box, _) = await atApps { $0.aboutResult = .success(feed) }
+            model.app = app
+            await model.makeEpisode()
+            XCTAssertEqual(model.step, .connect, app.name)
+            XCTAssertEqual(model.feedURL, feed)
+            XCTAssertEqual(model.appURL?.absoluteString, url, app.name)
+            XCTAssertEqual(box.copies, app == .another ? [feed] : [], app.name)
+            XCTAssertEqual(box.refreshes, 0)
+        }
+    }
+
+    func testCopyingSaysSo() async {
+        let (model, _, box, heard) = await atApps { $0.aboutResult = .success(feed) }
+        model.app = .overcast
+        await model.makeEpisode()
+        model.copyLink()
+        XCTAssertEqual(box.copies, [feed])
+        XCTAssertEqual(heard.sentences.last, "Copied.")
+    }
+
+    func testAnAppThatWontOpenSaysSo() async {
+        let (model, _, _, heard) = await atApps { $0.aboutResult = .success(feed) }
+        model.app = .pocketCasts
+        await model.makeEpisode()
+        model.openFailed()
+        XCTAssertEqual(model.message, "Couldn't open Pocket Casts. Copy the link and add it there yourself.")
+        XCTAssertEqual(heard.sentences.last, model.message)
+    }
+
+    /// EI-11: the server may serve no private link.
+    func testANullFeedURLStillReachesConnectWithNothingToCopy() async {
+        for app in [PodcastApp.overcast, .another] {
+            let (model, _, box, _) = await atApps { $0.aboutResult = .success(nil) }
+            model.app = app
+            await model.makeEpisode()
+            XCTAssertEqual(model.step, .connect)
+            XCTAssertNil(model.feedURL)
+            XCTAssertNil(model.appURL)
+            model.copyLink()
+            XCTAssertTrue(box.copies.isEmpty)
+        }
+    }
+
+    func testEveryRefusal() async {
+        let cases: [(APIError, OnboardingModel.Step, String)] = [
+            (.conflict("topics_needed"), .topics, "Pick at least one topic."),
+            (.invalid("time_zone"), .app, "Pick your time zone from the list."),
+            (.invalid("want"), .topics, "That's too long. Shorten it and try again."),
+            (.invalid(nil), .topics, "That's too long. Shorten it and try again."),
+            (.rateLimited, .app, "Too many tries. Wait an hour and try again."),
+            (.transport, .app, offline),
+            (.notFound, .app, "Something went wrong. Try again."),
+        ]
+        for (error, step, sentence) in cases {
+            let (model, _, box, heard) = await atApps { $0.aboutResult = .failure(error) }
+            await model.makeEpisode()
+            XCTAssertEqual(model.step, step, "\(error)")
+            XCTAssertEqual(model.shownMessage, sentence, "\(error)")
+            XCTAssertEqual(heard.sentences.last, sentence, "\(error)")
+            XCTAssertEqual(box.refreshes, 0)
+            XCTAssertFalse(model.isStarted)
+        }
+    }
+
+    func testAlreadyStartedReadsMeAndDoesNotSendAgain() async {
+        let (model, api, box, _) = await atApps { $0.aboutResult = .failure(APIError.conflict("already_started")) }
+        box.refreshResult = offline
+        await model.makeEpisode()
+        XCTAssertEqual(box.refreshes, 1)
+        XCTAssertEqual(model.shownMessage, offline)
+        XCTAssertTrue(model.isStarted)
+        model.back()
+        XCTAssertEqual(model.step, .app)
+        box.refreshResult = nil
+        await model.makeEpisode()
+        XCTAssertEqual(box.refreshes, 2)
+        XCTAssertEqual(api.aboutSent.count, 1)
+        XCTAssertNil(model.shownMessage)
+    }
+
+    func testFinishReadsMe() async {
+        let (model, _, box, _) = make()
+        await model.finish()
         XCTAssertEqual(box.refreshes, 1)
     }
 
-    func testFailedRefreshShowsItsSentence() async {
-        let (model, _, box) = make { $0.aboutResult = .failure(APIError.conflict("already_started")) }
-        box.refreshResult = "Can't reach earbrief. Check your connection."
-        await model.nextFromAbout()
-        XCTAssertEqual(model.shownMessage, "Can't reach earbrief. Check your connection.")
-        await model.finish()
-        XCTAssertEqual(model.shownMessage, "Can't reach earbrief. Check your connection.")
-    }
-
-    func testFinishRefreshes() async {
-        let (model, _, box) = make()
-        await model.finish()
-        XCTAssertEqual(box.refreshes, 1)
-    }
-
-    func testBadOPMLFilesAreRejectedWithoutACall() async {
-        let (model, api, _) = make()
-        model.useOPML(data: Data([0xFF, 0xFE, 0x00, 0xC3, 0x28]), name: "a.opml")
-        XCTAssertNil(model.opmlText)
-        XCTAssertEqual(model.shownMessage, OnboardingModel.badFile)
-        model.useOPML(data: Data(repeating: 0x61, count: 1_000_001), name: "b.opml")
-        XCTAssertNil(model.opmlText)
-        XCTAssertEqual(model.shownMessage, OnboardingModel.badFile)
-        model.useOPML(data: Data(repeating: 0x61, count: 1_000_000), name: "c.opml")
-        XCTAssertNotNil(model.opmlText)
-        XCTAssertTrue(api.aboutSent.isEmpty)
+    /// EI-4: a reply for a login that has ended says and keeps nothing.
+    func testALateReplyAfterTheLoginEndedChangesNothing() async {
+        let replies: [Result<String?, Error>] = [
+            .success(feed), .failure(APIError.conflict("already_started")),
+            .failure(APIError.conflict("topics_needed")), .failure(APIError.invalid("time_zone")),
+            .failure(APIError.transport),
+        ]
+        for reply in replies {
+            for app in [PodcastApp.inThisApp, .another] {
+                let held = Held()
+                let (model, api, box, heard) = await atApps { $0.aboutResult = reply }
+                model.app = app
+                api.aboutHook = { await held.wait() }
+                let first = Task { await model.makeEpisode() }
+                await held.reached(1)
+                box.live = false
+                held.release()
+                await first.value
+                XCTAssertEqual(model.step, .app)
+                XCTAssertNil(model.feedURL)
+                XCTAssertNil(model.message)
+                XCTAssertTrue(box.copies.isEmpty)
+                XCTAssertEqual(box.refreshes, 0)
+                XCTAssertTrue(heard.sentences.isEmpty)
+            }
+        }
     }
 }
 

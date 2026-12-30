@@ -149,12 +149,14 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
 |---|---|---|---|
 | `GET /api/v1/topics` | none | 200 `{"topics": [{"key", "name", "description", "region": str or null, "region_name": str or null, "chosen": bool}]}` in catalog order (`onboarding.onboarding_topics`, `onboarding.saved_keys`, `region_name`) | 404 |
 | `PUT /api/v1/topics` | `{"keys": [str]}` | 200 `{"keys": [...]}`: `onboarding.save_topics`. Unknown keys are dropped, as on the web. The next episode reflects the change (`topic-changes.md`) | 404, 422 `no_topics` (`OnboardingError("no-topics")`) |
-| `GET /api/v1/rules` | none | 200 `{"groups": [{"id", "text", "created_at", "from_signup": bool, "rules": [{"index", "text", "active": bool}]}]}`, newest first (`account.rules`). A rule's `text` is what the web rules page shows for it | 404 |
+| `GET /api/v1/rules` | none | 200 `{"groups": [{"id", "text", "created_at", "from_signup": bool, "rules": [{"index", "text", "active": bool}]}]}`, newest first (`account.rules`). A rule's `text` is what the web shows for it: `Rule.plain()` since EAR-B52 | 404 |
 | `POST /api/v1/rules` | `{"text"}` | 201 `{"status": "saved" or "no-rules" or "unparsed", "preference_id", "rule_count"}`: `account.add_rules`, with the model from `app.state` as the web route uses | 404, 422 `empty`, 422 `too_long`, 429 (the web's `rules` scope and key, 5 an hour per user, checked before the model call) |
 | `PATCH /api/v1/rules/{preference_id}/{index}` | `{"active": bool}` | 204: `account.set_rule` | 404 (`account.NotFound`, or ids that are not digits) |
-| `GET /api/v1/episodes` | none | 200 `{"episodes": [{"id", "date": "YYYY-MM-DD", "title", "duration_s": int or null, "stories": [{"section", "duration_s"}] or null}]}`: `episodes.list_episodes`, at most 50; `stories` and `section`: `story-sections.md` | 404 |
+| `GET /api/v1/episodes` | none | 200 `{"episodes": [{"id", "date": "YYYY-MM-DD", "title", "duration_s": int or null, "stories": [{"section", "duration_s"}] or null}], "missed": "YYYY-MM-DD" or null}`: `episodes.list_episodes`, at most 50; `stories` and `section`: `story-sections.md`; `missed`: below | 404 |
 | `GET /api/v1/episodes/{id}` | none | 200 `{"id", "date", "title", "duration_s", "audio_url", "chapters_url", "segments": [{"segment_id", "title", "start_s", "end_s", "rating", "source": {"title", "url"} or null, "why", "section": {"key", "label"} or null}]}` | 404 (missing, unpublished, another listener's, or a non-digit id) |
 | `PUT /api/v1/episodes/{id}/segments/{segment_id}/rating` | `{"rating": 1 or -1}` | 200 `{"segment_id", "rating"}`: `episodes.rate_segment` | 404, 422 for any other rating |
+| `PUT /api/v1/me/time-zone` (EAR-B52) | `{"time_zone"}` | 200 `{"time_zone", "delivery"}`: `listeners.set_time_zone` for this listener; `delivery` as in `GET /me` | 404, 422 `time_zone` (`valid_time_zone` false; nothing written) |
+| `POST /api/v1/me/shows` (EAR-B52) | `{"opml": str}`, at most `opml.MAX_OPML_BYTES` UTF-8 bytes, checked as `onboarding/about` checks it | 200 `{"added": int}`: `onboarding.import_shows`. As `POST /account/mix/shows`: short transactions of its own (`Transactions`, never `Tx` or `Auth`, which hold one across the model call, decision 0037), the same `import` scope, key and limit, committed first | 404 (not started, or `gone`), 422 `opml`, 422 `no_shows`, 429, 503 `unavailable` |
 | `POST /api/v1/me/feed-link` | none | 201 `{"feed_url"}`: `account.new_feed_link`, the URL built as the web builds it. Shown once; the old link keeps its grace period | 404 when the feed is off (`config.serves_feed` false, EI-11) or no listener |
 
 - `duration_s` is `duration_ms // 1000`, null when `duration_ms` is null.
@@ -165,6 +167,14 @@ Every route needs a bearer (`api_user`) and the user's listener; a user with no 
   Sign-in needs `PUBLIC_BASE_URL`, so with it unset the whole API is already 404 and this branch is
   defensive only. It is kept so the service functions never assert on the base URL, and is tested
   by calling past the sign-in guard.
+- **`missed` (EAR-B50, decision 0039)** is the listener's own local date when that day's episode was due and was not made, else null. `delivery.missed_date(conn,
+  listener_id, now, *, by_time_zone) -> date | None`. Null when the listener has a published episode for that date, has a first-episode job
+  queued or running, or had not started before the run. Otherwise:
+  - `DELIVERY_BY_TIME_ZONE` off: `morning_runs` for today's New York date has `finished_at`, the listener started before its `started_at`, and
+    that date is also today for the listener.
+  - On: it is 07:00 or later for the listener and they started before 05:00 local that day (the same rule as `missed_listeners`).
+  A run that never started or has not finished gives null. The query failing gives null and one logged line without content.
+- **`topics[].section` (EAR-B50)** is `{"key", "label"}` or null, from the topic catalog's own `section` and the label in the sections file (`tag()` is for source topics); a file that cannot be read gives null (EI-11).
 - Ids in paths are checked as the web checks them (`\d{1,18}`); anything else is 404, not 422.
 - No raw feed token appears anywhere except `feed_url` in the feed-link reply (EI-8: never logged).
 

@@ -226,7 +226,7 @@ EAR-B57, in table order, then stop.
 - Shared stories (decision 0034) stay proposed and are not built.
 - The summary says where to cut the merge.
 
-**Sixteenth run (planned 2026-12-24 as run 15, moved 2026-12-28; waits for Peter).** Phase L only: EAR-B49 to EAR-B53, then stop.
+**Sixteenth run (planned 2026-12-24 as run 15, moved 2026-12-28; approved by Peter 2026-12-28).** Phase L only: EAR-B49 to EAR-B53, then stop.
 It can follow run 15 without waiting for a merge, because it all lives on `loop/public`, but it still
 needs Peter's go, which turns the phase's statuses to `todo`.
 - The approvals and rules in the thirteenth run's paragraph apply unchanged. Screenshots come from
@@ -238,6 +238,8 @@ needs Peter's go, which turns the phase's statuses to `todo`.
 - Every story checks VoiceOver labels, the largest accessibility text size, dark mode, and a small and
   a large iPhone.
 - The summary says where to cut the merge.
+
+**Seventeenth run (Peter, 2026-12-30).** EAR-B52 (a third fix round), EAR-B53, then EAR-B50b (its fix, up to two fix rounds), then stop. The sixteenth run's rules apply unchanged.
 
 **Done when:**
 
@@ -397,15 +399,16 @@ Planned 2026-12-28. Nothing here is built until Peter starts the run.
 
 Was Phase K, run 15, until 2026-12-28; `docs/design/redesign/loop-plan.md` still uses the old names.
 
-not started: waits for Peter.
+Approved by Peter on 2026-12-28; run 16 is this phase only.
 
 | ID | Task | Depends on | Status |
 |---|---|---|---|
-| EAR-B49 | iPhone: theme, three tabs and a player that keeps playing |  | not started: waits for Peter |
-| EAR-B50 | iPhone: Today and Earlier | EAR-B49 | not started: waits for Peter |
-| EAR-B51 | iPhone: Now playing, and sources and why | EAR-B49 | not started: waits for Peter |
-| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | not started: waits for Peter |
-| EAR-B53 | iPhone: sign-in and sign-up | EAR-B52 | not started: waits for Peter |
+| EAR-B49 | iPhone: theme, three tabs and a player that keeps playing |  | done |
+| EAR-B50 | iPhone: Today and Earlier | EAR-B49 | done |
+| EAR-B50b | iPhone: keep unsent listening when the phone is locked, and a way out when the login cannot be read (split from B50) | EAR-B50 | blocked |
+| EAR-B51 | iPhone: Now playing, and sources and why | EAR-B49 | done |
+| EAR-B52 | iPhone: Your mix and Settings | EAR-B49 | done |
+| EAR-B53 | iPhone: sign-in and sign-up | EAR-B52 | done |
 
 ## Notes
 

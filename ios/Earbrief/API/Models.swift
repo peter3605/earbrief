@@ -18,9 +18,11 @@ struct ListenerInfo: Codable, Equatable, Sendable {
     let name: String
     let started: Bool
     let timeZone: String
+    /// The server's sentence about when the next episode arrives (EAR-B50 shows it as sent).
+    var delivery: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case name, started
+        case name, started, delivery
         case timeZone = "time_zone"
     }
 }
@@ -32,9 +34,11 @@ struct Topic: Codable, Equatable, Sendable {
     let region: String?
     let regionName: String?
     let chosen: Bool
+    /// Nil for a null or missing `section`.
+    var section: SectionTag? = nil
 
     enum CodingKeys: String, CodingKey {
-        case key, name, description, region, chosen
+        case key, name, description, region, chosen, section
         case regionName = "region_name"
     }
 }
@@ -76,11 +80,29 @@ struct Episode: Codable, Equatable, Hashable, Sendable {
     let date: String
     let title: String
     let durationSeconds: Int?
+    /// Each story's section and length, in order. Nil for a null or missing `stories`.
+    var stories: [EpisodeStory]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, date, title
+        case id, date, title, stories
         case durationSeconds = "duration_s"
     }
+}
+
+struct EpisodeStory: Codable, Equatable, Hashable, Sendable {
+    let section: SectionTag?
+    let durationSeconds: Double
+
+    enum CodingKeys: String, CodingKey {
+        case section
+        case durationSeconds = "duration_s"
+    }
+}
+
+struct EpisodeList: Codable, Equatable, Sendable {
+    let episodes: [Episode]
+    /// The listener's date whose episode was due and not made, "YYYY-MM-DD". Nil for null or missing.
+    var missed: String? = nil
 }
 
 struct SegmentSource: Codable, Equatable, Sendable {
@@ -107,6 +129,12 @@ struct SegmentWhy: Codable, Equatable, Sendable {
     }
 }
 
+/// A story's section, as the API names it (`Theme.sectionRole` picks its colour).
+struct SectionTag: Codable, Equatable, Hashable, Sendable {
+    let key: String
+    let label: String
+}
+
 struct Segment: Codable, Equatable, Sendable {
     let segmentID: Int?
     let title: String
@@ -116,16 +144,18 @@ struct Segment: Codable, Equatable, Sendable {
     let source: SegmentSource?
     /// Nil for a null or missing `why`, so older or cached replies still decode.
     let why: SegmentWhy?
+    /// Nil for a null or missing `section`.
+    let section: SectionTag?
 
     enum CodingKeys: String, CodingKey {
-        case title, rating, source, why
+        case title, rating, source, why, section
         case segmentID = "segment_id"
         case start = "start_s"
         case end = "end_s"
     }
 
     init(segmentID: Int?, title: String, start: Double, end: Double, rating: Int?,
-         source: SegmentSource?, why: SegmentWhy? = nil) {
+         source: SegmentSource?, why: SegmentWhy? = nil, section: SectionTag? = nil) {
         self.segmentID = segmentID
         self.title = title
         self.start = start
@@ -133,6 +163,7 @@ struct Segment: Codable, Equatable, Sendable {
         self.rating = rating
         self.source = source
         self.why = why
+        self.section = section
     }
 
     init(from decoder: Decoder) throws {
@@ -144,6 +175,7 @@ struct Segment: Codable, Equatable, Sendable {
         rating = try c.decodeIfPresent(Int.self, forKey: .rating)
         source = try c.decodeIfPresent(SegmentSource.self, forKey: .source)
         why = try c.decodeIfPresent(SegmentWhy.self, forKey: .why)
+        section = try c.decodeIfPresent(SectionTag.self, forKey: .section)
     }
 }
 
@@ -220,7 +252,6 @@ struct AppleBody: Encodable {
 struct KeysBody: Codable { let keys: [String] }
 struct TopicsReply: Decodable { let topics: [Topic] }
 struct RulesReply: Decodable { let groups: [RuleGroup] }
-struct EpisodesReply: Decodable { let episodes: [Episode] }
 struct RuleBody: Encodable { let text: String }
 struct ActiveBody: Encodable { let active: Bool }
 struct RatingBody: Encodable { let rating: Int }
@@ -246,6 +277,24 @@ struct AboutReply: Decodable {
     let feedURL: String?
     enum CodingKeys: String, CodingKey { case feedURL = "feed_url" }
 }
+
+struct TimeZoneBody: Encodable {
+    let timeZone: String
+    enum CodingKeys: String, CodingKey { case timeZone = "time_zone" }
+}
+
+struct TimeZoneReply: Codable, Equatable, Sendable {
+    let timeZone: String
+    let delivery: String?
+
+    enum CodingKeys: String, CodingKey {
+        case delivery
+        case timeZone = "time_zone"
+    }
+}
+
+struct ShowsBody: Encodable { let opml: String }
+struct ShowsReply: Decodable { let added: Int }
 
 // MARK: listening events (docs/specs/listen-events.md, decision 0018)
 

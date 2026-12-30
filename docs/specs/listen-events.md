@@ -90,8 +90,8 @@ AVFoundation adapter stay thin.
   - `played(to position: Double)`: a periodic time update during continuous playback;
   - `seeked(to position: Double)`: a seek, a skip ±15 s, or a chapter jump;
   - `paused(at:)` and `resumed(at:)`; `ended()` (the item played to its end);
-  - `closed(at:)`: the player closed or the app went to the background while paused is not a
-    close; only leaving the player screen with playback stopped, or a new episode replacing it.
+  - `closed(at:)`: a new episode replaced this one, or the login ended (EAR-B49). Leaving the player
+    screen or going to the background is not a close.
 - It returns the events for each input, per decision 0018:
   - entering a chapter while playing → `start` for it;
   - `played` crossing a chapter's end → `complete` for it, then `start` for the next;
@@ -129,7 +129,7 @@ AVFoundation adapter stay thin.
 
 - `PlayerModel` owns an `AudioPlayer` protocol (play, pause, seek, rate, current time, duration,
   time updates); `AVPlayerAdapter` implements it. Tests use a fake.
-- Opening an episode from the Episodes tab loads `episode(id:)` and plays the downloaded file if
+- Opening an episode loads `episode(id:)` and plays the downloaded file if
   there is one, else streams `audio_url`.
 - Controls: play/pause, back 15 s, forward 30 s, previous/next chapter, the chapter list (tap to
   jump), a scrubber, and speed 1×/1.25×/1.5×/2×.
@@ -143,9 +143,12 @@ AVFoundation adapter stay thin.
   included): up and down buttons showing its `rating`, calling `rate(...)`. Optimistic: a failure
   reverts and shows the error sentence, as the rules toggle does.
 - **Lifecycle (B28b fix round 1):**
-  - The player closes, and the tracker gets `closed`, only when the player screen is popped off the
-    Episodes navigation stack or another episode is opened. Switching tabs does not close it. Once
-    closed, every control does nothing.
+  - (Changed in EAR-B49, decision 0038.) The player closes, and the tracker gets `closed`, only when
+    another episode is opened or the session ends. Closing the Now playing screen, switching tabs,
+    going to the background and reaching the end of the episode do not close it. Once closed, every
+    control does nothing.
+  - Opening the episode that is already current shows the same player: no `closed`, no second
+    `start`, the same position, playing or paused as it was. If its first load failed, it loads again.
   - The services object holds the current player strongly until it is closed, then lets it go.
   - Ending the session (sign-out, deletion, a 404 at launch) closes the current player first, then
     clears the queue and the downloads. No event made by a closing player outlives the clear.

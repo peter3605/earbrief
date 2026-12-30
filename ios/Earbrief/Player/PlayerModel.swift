@@ -25,6 +25,8 @@ final class PlayerModel {
     private(set) var ratings: [Int: Int] = [:]
     /// Whether the loaded audio is the downloaded file.
     private(set) var playingLocalFile = false
+    /// The story whose sources and why are up; it stays put as playback moves on.
+    var sourcesStory: Segment?
 
     let episodeID: Int
     private let api: any EarbriefAPI
@@ -33,17 +35,27 @@ final class PlayerModel {
     private let downloads: DownloadStore
     private let nowPlaying: any NowPlaying
     private let remote: any RemoteCommands
+    private let saved: SavedEpisodes?
+    /// The segment id of the story to start at, for a load still to come.
+    var startStory: Int?
     private let makeTracker: (EpisodeDetail) -> ListenTracker
     private var tracker: ListenTracker?
     private var closed = false
     /// The system paused playback (an interruption or unplugged headphones), so it may resume.
     private var pausedBySystem = false
+    /// The stream failed after a good load: the next play fetches the episode again.
+    private var needsReload = false
+    /// Whether the reload should play when it lands; a pause meanwhile says no.
+    private var playAfterReload = false
+    /// The reload in flight, for tests to wait on.
+    private(set) var reloading: Task<Void, Never>?
     /// An update the jump guard dropped, kept so a second one that agrees with it resyncs.
     private var droppedUpdate: Double?
 
     init(
         episodeID: Int, api: any EarbriefAPI, player: any AudioPlayer, sink: any ListenEventSink,
         downloads: DownloadStore, nowPlaying: any NowPlaying, remote: any RemoteCommands,
+        saved: SavedEpisodes? = nil,
         makeTracker: @escaping (EpisodeDetail) -> ListenTracker
     ) {
         self.episodeID = episodeID
@@ -53,6 +65,7 @@ final class PlayerModel {
         self.downloads = downloads
         self.nowPlaying = nowPlaying
         self.remote = remote
+        self.saved = saved
         self.makeTracker = makeTracker
     }
 
@@ -71,26 +84,26 @@ final class PlayerModel {
 
     /// Loads the episode and starts it, from the downloaded file when there is one.
     func open() async {
+        if needsReload {
+            await reload().value
+            return
+        }
         guard detail == nil, !isLoading else { return }
         isLoading = true
+        message = nil
         defer { isLoading = false }
         let loaded: EpisodeDetail
         do {
-            loaded = try await api.episode(id: episodeID)
+            loaded = try await fetchDetail()
         } catch {
             message = AuthModel.sentence(for: error)
+            // The tap this load was for is over: a later play starts at the usual place.
+            startStory = nil
             return
         }
         guard !closed else { return }
-        let source: URL
-        if let local = downloads.localURL(for: loaded.id) {
-            source = local
-            playingLocalFile = true
-        } else if let streamed = URL(string: loaded.audioURL) {
-            source = streamed
-            playingLocalFile = false
-        } else {
-            message = AuthModel.sentence(for: APIError.decoding)
+        guard let source = source(for: loaded) else {
+            startStory = nil
             return
         }
         detail = loaded
@@ -101,7 +114,102 @@ final class PlayerModel {
         wire()
         player.load(source)
         player.setRate(rate)
+        // Before `play()`, so the one `start` is for this story.
+        if let start = takeStartStory() {
+            position = start
+            player.seek(to: start)
+        }
         play()
+    }
+
+    /// Plays from a story: jumps there if loaded, else starts there when the load lands.
+    func playStory(_ segmentID: Int) async {
+        // Still to load, or to load again after a failed stream: the load starts there, so its one
+        // `start` is for this story and nothing is sent for the old place.
+        guard detail != nil, !needsReload else {
+            startStory = segmentID
+            await open()
+            return
+        }
+        guard let index = segments.firstIndex(where: { $0.segmentID == segmentID }) else { return }
+        jump(toChapter: index)
+        play()
+    }
+
+    /// Where the awaited story starts, if one is awaited and the episode has it; then none is.
+    private func takeStartStory() -> Double? {
+        defer { startStory = nil }
+        guard let startStory else { return nil }
+        return segments.first { $0.segmentID == startStory }?.start
+    }
+
+    /// The episode from the server, or from the saved copy when the server cannot be reached and
+    /// the episode is on this phone.
+    private func fetchDetail() async throws -> EpisodeDetail {
+        let ticket = saved?.ticket
+        do {
+            let loaded = try await api.episode(id: episodeID)
+            if let ticket { saved?.save(detail: loaded, ticket: ticket) }
+            return loaded
+        } catch let error as APIError where error.isUnreachable {
+            guard downloads.localURL(for: episodeID) != nil, let kept = saved?.detail(episodeID) else {
+                throw error
+            }
+            return kept
+        }
+    }
+
+    /// The downloaded file when there is one, else the stream.
+    private func source(for loaded: EpisodeDetail) -> URL? {
+        if let local = downloads.localURL(for: loaded.id) {
+            playingLocalFile = true
+            return local
+        }
+        if let streamed = URL(string: loaded.audioURL) {
+            playingLocalFile = false
+            return streamed
+        }
+        message = AuthModel.sentence(for: APIError.decoding)
+        return nil
+    }
+
+    /// The signed audio URL may have expired, so a failed stream starts over from a fresh fetch.
+    /// The tracker is kept: it is the same listen.
+    @discardableResult
+    private func reload() -> Task<Void, Never> {
+        playAfterReload = true
+        if let reloading { return reloading }
+        isLoading = true
+        message = nil
+        let task = Task { await self.fetchAgain() }
+        reloading = task
+        return task
+    }
+
+    private func fetchAgain() async {
+        defer {
+            isLoading = false
+            reloading = nil
+        }
+        let loaded: EpisodeDetail
+        do {
+            loaded = try await fetchDetail()
+        } catch {
+            message = AuthModel.sentence(for: error)
+            startStory = nil
+            return
+        }
+        guard !closed, let source = source(for: loaded) else {
+            startStory = nil
+            return
+        }
+        detail = loaded
+        needsReload = false
+        if let start = takeStartStory() { position = start }
+        player.load(source)
+        player.setRate(rate)
+        player.seek(to: position)
+        if playAfterReload { play() }
     }
 
     private func wire() {
@@ -109,7 +217,9 @@ final class PlayerModel {
         player.onEnded = { [weak self] in self?.itemEnded() }
         player.onFailed = { [weak self] in self?.playbackFailed() }
         player.onSystemPause = { [weak self] resumable in
-            guard let self, self.isPlaying else { return }
+            guard let self else { return }
+            self.playAfterReload = false
+            guard self.isPlaying else { return }
             self.pause()
             self.pausedBySystem = resumable
         }
@@ -124,6 +234,10 @@ final class PlayerModel {
 
     func play() {
         guard detail != nil, !isPlaying, !closed else { return }
+        if needsReload {
+            reload()
+            return
+        }
         pausedBySystem = false
         droppedUpdate = nil
         if duration > 0, position >= duration {
@@ -138,6 +252,7 @@ final class PlayerModel {
     }
 
     func pause() {
+        playAfterReload = false
         guard isPlaying, !closed else { return }
         pausedBySystem = false
         droppedUpdate = nil
@@ -205,7 +320,7 @@ final class PlayerModel {
         }
     }
 
-    /// The player screen was left, or another episode replaced this one.
+    /// Another episode replaced this one, or the login ended.
     func close() {
         guard !closed else { return }
         closed = true
@@ -222,7 +337,8 @@ final class PlayerModel {
     // MARK: from the player
 
     func timeUpdated(_ seconds: Double) {
-        guard !closed else { return }
+        // A failed item's clock says nothing about where the listener is.
+        guard !closed, !needsReload else { return }
         let limit = 0.5 * rate + 1
         if abs(seconds - position) <= limit {
             droppedUpdate = nil
@@ -259,6 +375,7 @@ final class PlayerModel {
     func playbackFailed() {
         guard !closed else { return }
         if isPlaying { pause() }
+        needsReload = true
         message = AuthModel.sentence(for: APIError.transport)
     }
 
@@ -279,18 +396,21 @@ final class PlayerModel {
     }
 
     /// Optimistic: shows the thumb now and puts the old rating back, with the sentence, if the
-    /// server refuses.
-    func rate(chapter index: Int, value: Int) async {
-        guard !closed, canRate(chapter: index), let segmentID = segments[index].segmentID else { return }
+    /// server refuses. True when a new rating was saved.
+    @discardableResult
+    func rate(chapter index: Int, value: Int) async -> Bool {
+        guard !closed, canRate(chapter: index), let segmentID = segments[index].segmentID else { return false }
         let before = ratings[segmentID]
-        guard before != value else { return }
+        guard before != value else { return false }
         ratings[segmentID] = value
         message = nil
         do {
             _ = try await api.rate(episodeID: episodeID, segmentID: segmentID, rating: value)
+            return true
         } catch {
             ratings[segmentID] = before
             message = AuthModel.sentence(for: error)
+            return false
         }
     }
 
@@ -299,11 +419,24 @@ final class PlayerModel {
     var downloadState: DownloadState { downloads.state(for: episodeID) }
 
     func download() async {
-        guard let detail else { return }
+        guard var detail, !closed else { return }
+        let ticket = saved?.ticket
+        let login = downloads.generation
+        // Details from the saved copy have no link: ask for one.
+        if detail.audioURL.isEmpty, let fresh = try? await api.episode(id: episodeID) {
+            self.detail = fresh
+            detail = fresh
+        }
+        // The login ended while asking: nothing of it goes to disk (EI-4).
+        guard downloads.generation == login else { return }
         await downloads.download(episodeID: detail.id, from: detail.audioURL)
+        if let ticket { saved?.save(detail: detail, ticket: ticket) }
     }
 
-    func removeDownload() { downloads.remove(episodeID: episodeID) }
+    func removeDownload() {
+        downloads.remove(episodeID: episodeID)
+        saved?.prune()
+    }
 
     // MARK: private
 

@@ -79,7 +79,14 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         try signInResult.get(); return Date()
     }
     func signOut() async throws { signOutCalls += 1; try signOutResult.get() }
-    func me() async throws -> Me { meCalls += 1; return try meResult.get() }
+    /// Runs before `me` returns, so a test can hold it.
+    var meHook: (() async -> Void)?
+    func me() async throws -> Me {
+        meCalls += 1
+        let result = meResult
+        await meHook?()
+        return try result.get()
+    }
     func linkApple(identityToken: String, nonce: String) async throws { try linkAppleResult.get() }
     func deleteAccount() async throws { try deleteResult.get() }
 
@@ -90,6 +97,7 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
     var rulesCalls = 0
     var addRuleResult: Result<RuleAdded, Error> = .failure(APIError.transport)
     var addRuleSent: [String] = []
+    var addRuleHook: (() async -> Void)?
     var setRuleResult: Result<Void, Error> = .success(())
     var setRuleHook: (() async -> Void)?
     var episodesResult: Result<[Episode], Error> = .success([])
@@ -101,30 +109,76 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
     var firstEpisodeResults: [Result<FirstEpisodeState, Error>] = []
     var firstEpisodeCalls = 0
 
-    func topics() async throws -> [Topic] { try topicsResult.get() }
+    func topics() async throws -> [Topic] {
+        let result = topicsResult
+        await topicsHook?()
+        return try result.get()
+    }
+    /// Runs before a save returns, so a test can release each reply by hand.
+    var setTopicsHook: (() async -> Void)?
+    var topicsHook: (() async -> Void)?
     func setTopics(_ keys: [String]) async throws -> [String] {
         setTopicsSent.append(keys)
+        await setTopicsHook?()
         return try setTopicsResult.get()
     }
+    var timeZoneResult: Result<Void, Error> = .success(())
+    var timeZoneSent: [String] = []
+    var timeZoneDelivery: String?
+    var timeZoneHook: (() async -> Void)?
+    func setTimeZone(_ identifier: String) async throws -> TimeZoneReply {
+        timeZoneSent.append(identifier)
+        await timeZoneHook?()
+        try timeZoneResult.get()
+        return TimeZoneReply(timeZone: identifier, delivery: timeZoneDelivery)
+    }
+    var importResult: Result<Int, Error> = .success(1)
+    var importSent: [String] = []
+    var importHook: (() async -> Void)?
+    func importShows(opml: String) async throws -> Int {
+        importSent.append(opml)
+        await importHook?()
+        return try importResult.get()
+    }
+    var rulesHook: (() async -> Void)?
     func rules() async throws -> [RuleGroup] {
         let i = min(rulesCalls, rulesResults.count - 1)
         rulesCalls += 1
+        await rulesHook?()
         return try rulesResults[i].get()
     }
     func addRule(text: String) async throws -> RuleAdded {
         addRuleSent.append(text)
+        await addRuleHook?()
         return try addRuleResult.get()
     }
     func setRule(preferenceID: Int, index: Int, active: Bool) async throws {
         await setRuleHook?()
         try setRuleResult.get()
     }
-    func episodes() async throws -> [Episode] { try episodesResult.get() }
+    var episodesCalls = 0
+    var missed: String?
+    /// Runs before the list returns, so a test can hold it.
+    var episodesHook: (() async -> Void)?
+    func episodes() async throws -> [Episode] {
+        episodesCalls += 1
+        await episodesHook?()
+        return try episodesResult.get()
+    }
+    func episodeList() async throws -> EpisodeList {
+        EpisodeList(episodes: try await episodes(), missed: missed)
+    }
     var episodeResult: Result<EpisodeDetail, Error> = .failure(APIError.notFound)
     var episodeCalls: [Int] = []
+    /// Per-episode replies, ahead of `episodeResult`.
+    var episodeResults: [Int: Result<EpisodeDetail, Error>] = [:]
+    /// Runs before a load returns, so a test can hold it.
+    var episodeHook: ((Int) async -> Void)?
     func episode(id: Int) async throws -> EpisodeDetail {
         episodeCalls.append(id)
-        return try episodeResult.get()
+        let result = episodeResults[id] ?? episodeResult
+        await episodeHook?(id)
+        return try result.get()
     }
     var rateResult: Result<Void, Error> = .success(())
     var rateSent: [(episodeID: Int, segmentID: Int, rating: Int)] = []
@@ -147,11 +201,17 @@ final class FakeAPI: EarbriefAPI, @unchecked Sendable {
         newFeedLinkCalls += 1
         return try newFeedLinkResult.get()
     }
+    /// Runs before the onboarding reply returns, so a test can hold it.
+    var aboutHook: (() async -> Void)?
     func onboardingAbout(want: String, dontWant: String, opml: String?, timeZone: String?) async throws -> String? {
         aboutSent.append(AboutSent(want: want, dontWant: dontWant, opml: opml, timeZone: timeZone))
-        return try aboutResult.get()
+        let result = aboutResult
+        await aboutHook?()
+        return try result.get()
     }
     func firstEpisode() async throws -> FirstEpisodeState {
+        // An empty list shows the making screen, which asks even in tests that are not about it.
+        guard !firstEpisodeResults.isEmpty else { throw APIError.notFound }
         let i = min(firstEpisodeCalls, firstEpisodeResults.count - 1)
         firstEpisodeCalls += 1
         return try firstEpisodeResults[i].get()
@@ -171,3 +231,20 @@ func ruleGroup(id: Int = 1, rules: [(Int, Bool)] = [(0, true), (1, false)]) -> R
 let sampleMe = Me(
     email: "a@example.com", status: "active", appleLinked: false,
     listener: ListenerInfo(name: "A", started: true, timeZone: "America/New_York"))
+
+/// A `PlayerServices` on fakes, keeping every port it made, one of each per player.
+@MainActor
+final class ShellPorts {
+    private(set) var players: [FakeAudioPlayer] = []
+    private(set) var nowPlaying: [FakeNowPlaying] = []
+    private(set) var remotes: [FakeRemote] = []
+
+    func services(api: FakeAPI, queue: ListenQueue, directory: URL) -> PlayerServices {
+        PlayerServices(
+            api: api, queue: queue,
+            downloads: DownloadStore(directory: directory.appendingPathComponent("E")), reachability: nil,
+            makeAudioPlayer: { let made = FakeAudioPlayer(); self.players.append(made); return made },
+            makeNowPlaying: { let made = FakeNowPlaying(); self.nowPlaying.append(made); return made },
+            makeRemote: { let made = FakeRemote(); self.remotes.append(made); return made })
+    }
+}

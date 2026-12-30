@@ -27,6 +27,16 @@ final class APIClientTests: XCTestCase {
     static let episodeJSON = #"{"id":7,"date":"2026-12-05","title":"Friday","duration_s":null}"#
     static let detailJSON = #"{"id":7,"date":"2026-12-05","title":"Friday","duration_s":600,"audio_url":"/media/a.mp3","chapters_url":"/media/c.json","segments":[{"segment_id":3,"title":"S","start_s":0,"end_s":61.5,"rating":-1,"source":{"title":"T","url":"https://x.test"}},{"segment_id":null,"title":"Intro","start_s":0,"end_s":5,"rating":null,"source":null}]}"#
 
+    func testALateRefusalOfAnEarlierBearerKeepsTheOneHeldNow() async {
+        let (api, store) = client(token: "old")
+        StubProtocol.install { _ in
+            store.save("new")
+            return .init(status: 401, body: #"{"error":"unauthenticated"}"#)
+        }
+        _ = try? await api.me()
+        XCTAssertEqual(store.load(), "new")
+    }
+
     // MARK: every method: method, path, body, bearer
 
     func testEveryMethodSendsRightMethodPathAndBody() async throws {

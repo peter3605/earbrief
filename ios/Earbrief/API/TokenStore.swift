@@ -3,10 +3,23 @@
 import Foundation
 import Security
 
+/// What a look for the token found. `locked` is "could not read", not `missing`: the phone has not
+/// been unlocked since it started, or the Keychain failed some other way, so a token may be there.
+enum TokenLookup: Equatable {
+    case token(String)
+    case missing
+    case locked
+}
+
 protocol TokenStore: Sendable {
     func load() -> String?
+    func lookup() -> TokenLookup
     func save(_ token: String)
     func clear()
+}
+
+extension TokenStore {
+    func lookup() -> TokenLookup { load().map(TokenLookup.token) ?? .missing }
 }
 
 struct KeychainTokenStore: TokenStore {
@@ -24,14 +37,31 @@ struct KeychainTokenStore: TokenStore {
     }
 
     func load() -> String? {
+        if case .token(let token) = lookup() { return token }
+        return nil
+    }
+
+    func lookup() -> TokenLookup {
         var query = base
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data
-        else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        return Self.answer(status: status, data: out as? Data)
+    }
+
+    /// Only "no such item", or an item that is not a token, means there is none.
+    static func answer(status: OSStatus, data: Data?) -> TokenLookup {
+        switch status {
+        case errSecSuccess:
+            guard let data, let token = String(data: data, encoding: .utf8), !token.isEmpty
+            else { return .missing }
+            return .token(token)
+        case errSecItemNotFound:
+            return .missing
+        default:
+            return .locked
+        }
     }
 
     func save(_ token: String) {

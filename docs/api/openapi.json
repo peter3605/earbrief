@@ -195,6 +195,17 @@
             },
             "title": "Episodes",
             "type": "array"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
           }
         },
         "required": [
@@ -751,6 +762,32 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "ShowsIn": {
+        "properties": {
+          "opml": {
+            "title": "Opml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "opml"
+        ],
+        "title": "ShowsIn",
+        "type": "object"
+      },
+      "ShowsOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "title": "ShowsOut",
+        "type": "object"
+      },
       "SigninLinkIn": {
         "properties": {
           "email": {
@@ -807,6 +844,38 @@
         "title": "StoryOut",
         "type": "object"
       },
+      "TimeZoneIn": {
+        "properties": {
+          "time_zone": {
+            "maxLength": 100,
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone"
+        ],
+        "title": "TimeZoneIn",
+        "type": "object"
+      },
+      "TimeZoneOut": {
+        "properties": {
+          "delivery": {
+            "title": "Delivery",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time_zone",
+          "delivery"
+        ],
+        "title": "TimeZoneOut",
+        "type": "object"
+      },
       "TopicOut": {
         "properties": {
           "chosen": {
@@ -846,6 +915,16 @@
               }
             ],
             "title": "Region Name"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1436,6 +1515,153 @@
           }
         ],
         "summary": "Issue a new feed link (shown once)"
+      }
+    },
+    "/api/v1/me/shows": {
+      "post": {
+        "description": "The web's Your mix import (``POST /account/mix/shows``) with its limit. It takes its own\nshort transactions, never ``Tx`` or ``Auth``: none may be open during the model call\n(decision 0037). The file and the show titles are never logged (EI-8).",
+        "operationId": "post_shows_api_v1_me_shows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add the shows of a podcast app's export (OPML) to the mix"
+      }
+    },
+    "/api/v1/me/time-zone": {
+      "put": {
+        "operationId": "put_time_zone_api_v1_me_time_zone_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeZoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeZoneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change the time zone"
       }
     },
     "/api/v1/onboarding/about": {

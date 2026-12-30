@@ -38,6 +38,8 @@ BUILD_FROM = dt.time(5, 0)
 RUN_STARTS_NEW_YORK = dt.time(5, 0)
 #: The check names the missing from this local time for an hour.
 CHECK_FROM = dt.time(6, 0)
+#: The check's hour ends here; from then an unmade episode is missed.
+CHECK_TO = dt.time(7, 0)
 DEFAULT_SHARED_REFRESH_MINUTES = 180
 MIN_SHARED_REFRESH_MINUTES = 30
 MAX_SHARED_REFRESH_MINUTES = 1440
@@ -194,7 +196,7 @@ def missed_listeners(conn: Connection, now: dt.datetime) -> list[Missed]:
     for started in started_listeners(conn):
         try:
             local = now.astimezone(started.zone)
-            if not CHECK_FROM <= local.time() < dt.time(7, 0):
+            if not CHECK_FROM <= local.time() < CHECK_TO:
                 continue
             day = local.date()
             five = dt.datetime.combine(day, BUILD_FROM, started.zone)
@@ -211,6 +213,61 @@ def missed_listeners(conn: Connection, now: dt.datetime) -> list[Missed]:
             )
             with_rollback(conn)
     return missed
+
+
+def missed_date(
+    conn: Connection, listener_id: int, now: dt.datetime, *, by_time_zone: bool
+) -> dt.date | None:
+    """The listener's local date, when that day's episode was due and not made, else None.
+
+    For ``GET /api/v1/episodes`` (``docs/specs/api.md``, decision 0039). Reads only this
+    listener's rows (EI-4). Never raises: a query that fails is logged by its type alone (EI-8) and
+    gives None, and the savepoint leaves the caller's transaction usable (EI-11).
+    """
+    try:
+        with conn.begin_nested():
+            return _missed_date(conn, listener_id, now, by_time_zone=by_time_zone)
+    except Exception as exc:  # the episode list must still go out
+        log.warning("missed: not known: %s", type(exc).__name__)
+        return None
+
+
+def _missed_date(
+    conn: Connection, listener_id: int, now: dt.datetime, *, by_time_zone: bool
+) -> dt.date | None:
+    row = conn.execute(
+        text("SELECT time_zone, started_at FROM listeners WHERE id = :id"), {"id": listener_id}
+    ).one_or_none()
+    if row is None or row.started_at is None:
+        return None
+    zone = _zone(row.time_zone, bad=set())
+    local = now.astimezone(zone)
+    day = local.date()
+    if _status(conn, listener_id, day) == "published":
+        return None
+    making = conn.execute(
+        text("""
+            SELECT 1 FROM jobs
+            WHERE listener_id = :l AND kind = 'first_episode' AND status IN ('queued', 'running')
+        """),
+        {"l": listener_id},
+    ).first()
+    if making is not None:
+        return None
+    if by_time_zone:
+        # The same rule as missed_listeners, but from 07:00 on: the tick has stopped trying.
+        five = dt.datetime.combine(day, BUILD_FROM, zone)
+        return day if local.time() >= CHECK_TO and row.started_at < five else None
+    # One run a day, dated by New York.
+    if now.astimezone(zoneinfo.ZoneInfo(DEFAULT_TIME_ZONE)).date() != day:
+        return None
+    run = conn.execute(
+        text("SELECT started_at, finished_at FROM morning_runs WHERE episode_date = :d"),
+        {"d": day},
+    ).one_or_none()
+    if run is None or run.finished_at is None or row.started_at >= run.started_at:
+        return None
+    return day
 
 
 def job_episode_date(now: dt.datetime, zone: zoneinfo.ZoneInfo) -> dt.date:

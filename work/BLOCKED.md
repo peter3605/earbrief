@@ -5,11 +5,70 @@ is a decision; the orchestrator does not reopen it.
 
 ## Needs Peter
 
+### EAR-B52: allow a third, small fix round (2026-12-30)
+Your mix and Settings on the iPhone are built. The tester passed them after two fix rounds, but the review then found one line of the brief not met, and a third round
+is yours to allow. If a listener signs out while words they added, or a new time zone, are still being saved, the late reply is not ignored: the app can say "Added." or
+show "Something went wrong. Try again." on the sign-in screen. Nobody sees another person's data. It cannot be split off, because the fix sits inside adding words and saving
+the zone, which are the point of these screens. **Needs you:** allow the round. It would also fix three small things from the review: a saved zone can
+still show as the old one; the zone list offers names the server refuses (such as `GMT`); the email address is badly spaced. **Until then** EAR-B53 (sign-in and sign-up)
+waits, because it is built on these screens; its brief is ready (`work/tasks/EAR-B53.md`). Details under "Blocked tasks".
+
+Answer (2026-12-30): allowed, for the sign-out bug and the review's three small fixes.
+
+Done (2026-12-30): fixed, tested, reviewed and committed as EAR-B52.
+
+### This Mac cannot play sound, so one iPhone test cannot pass here (2026-12-30, from EAR-B52)
+`TesterB49Tests.testTheRealEngineHonoursASeekMadeRightAfterLoading` plays a real file through the real player. It has failed since about 00:30 on two
+simulators, alone and in the full run, with no time update at all. The player code has not changed since B51, when it passed. Outside the app,
+`afplay -v 0 /System/Library/Sounds/Tink.aiff` also fails on this Mac: `AudioQueueStart failed (-66681)` after 15 seconds. **Needs you:** restart the Mac, or its
+audio service (`sudo killall coreaudiod`), then run
+`scripts/ios-test.sh -only-testing:EarbriefTests/TesterB49Tests` and expect `== ios checks passed`. **Until then** the loop runs the whole iPhone suite and accepts
+a run only if this one test is the only failure. The test is neither changed nor skipped.
+
+Resolved (2026-12-30): sound works on this Mac again. The test passed in the full iPhone suite, unchanged, during B52's third round.
+
+### EAR-B50 split: confirm EAR-B50b and allow its fix (2026-12-29)
+B50 used both fix rounds. The last test run failed only on two small defects in the last round's own additions for a locked phone, so that part was taken out and B50
+was tested and reviewed without it. **Needs you:** confirm the split, groom EAR-B50b onto the board, and allow it to be finished (about one short task). Its tests
+left B50 with it and are in the stash. Until then: listening recorded but not yet sent can be lost if iOS starts the app before the first unlock after a restart (as before
+B50), and if the Keychain keeps failing the only way on is "Try again". Details under "Blocked tasks".
+
+Answer (2026-12-30): split confirmed. The fix is allowed, with up to two fix rounds. If it has no story on the board, log that and carry on.
+
+Noted (2026-12-30): EAR-B50b has no story on the board. The loop builds it from the brief; **needs you** only to groom a story if you want one there.
+
+### PR #3 conflicts with `main`, so CI does not run on it (2026-12-29)
+
+Your two merges were squashes, so git sees the same work twice: any file edited here since then conflicts, and GitHub starts no pull request checks
+while a PR conflicts. 28b2975 and everything after it has had no CI run. The loop may not merge. `main` at 307ee37 has exactly the
+files of 7bd7a5a, which this branch already holds, so nothing from `main` can be lost by keeping this branch's side. **Needs you,** in
+`~/Repos/earbrief-loop`, when no run is going:
+
+    git fetch origin && git diff --stat 7bd7a5a origin/main    # must print nothing
+    git merge -s ours origin/main -m "Merge main (squashes of this branch)" && git push origin loop/public
+
+If the first command prints anything, `main` has other work and needs an ordinary merge instead. The same will happen after each squash merge; a merge commit
+avoids it. **Until then** the loop runs the full suite locally, in shards, in place of CI (`CLAUDE.md`, rule 14).
+
+Answer (2026-12-30): cleared. Peter merged `main` into `loop/public` with `-s ours` (a3ca1bc).
+
+### Reading saved tool output was refused again (2026-12-29, EAR-B49's review)
+Two shell reads under `~/.claude/projects/` were denied to the reviewer. It did not retry; it read the source files from the repo. Nothing was lost. The EAR-B50 implementer had one such read refused too (same day) and did not retry.
+
+### `main` has a red CI run; the fix is in this branch (2026-12-29, from EAR-B57)
+
+CI failed on 7bd7a5a and on `main` (307ee37, your merge of #15) with one failing test, about the podcast import page. The fault is in
+`scripts/render-pages.py`, a script that renders pages for tests: it did not hand the import its own database connection. The site does not
+use that script, so this failure is no sign of a problem with real imports. The run 15 summary should have waited for that CI run.
+**Needs you:** nothing urgent. `main` goes green when you merge the commit "EAR-B57: Give the page script the import's transactions".
+
 ### The home page says "made for you each morning" (2026-12-28, from EAR-B56)
 
 While delivery by time zone is off, the run starts at 5am New York time, which is evening in Asia. The headline and the share card
 name no time and are your approved words, so the loop left them. **Assumed:** they stay. Say if you want other words, or turn on
 delivery by time zone (EAR-B32's checklist), which makes them true everywhere.
+
+Answer (2026-12-28): it stays.
 
 ### Planning session: a guard refused a jq read of a saved Notion result (2026-12-28)
 The same refusal as on 2026-12-09: the board's road view was saved under `~/.claude/projects/` and a `jq` read of
@@ -619,6 +678,14 @@ Answer (2026-12-06): EAR-B34 takes the concurrent first Apple sign-in (catch the
 Answer (2026-12-06): rule 11 now says a capacity refusal ends the run cleanly, with no waiting; Peter restarts it. The governor side is a GOV story on Peter's board.
 
 ## Blocked tasks
+
+- **EAR-B50b** (2026-12-29), split from EAR-B50 after two fix rounds. Stash `EAR-B50b blocked`, 7254ff3442cf63cba3160ed738d67268a55918b2, holds the **whole** B50 tree with
+  this part in it, so do not apply it over B50. See only the part with `git diff 22e8901 7254ff3 -- ios/Earbrief ios/EarbriefTests`.
+  - What it adds: `ListenQueue` never writes over a file it could not read, and merges when it can; "Sign in again" after a failed retry.
+  - What is left: (1) `ListenQueue.readIfUnread()` must save after a merge that had events in memory; (2) `offersSignInAgain` must be reset with `isTokenUnreadable`,
+    or the button can show and do nothing. A failing test for each is in the stash (`TesterB50Tests`).
+  - Small points for the same task: `TokenStore.save()` or a delete that the Keychain refuses; a late 401 while the token is unreadable; a token readable at
+    the check but not at the request does not check again by itself.
 
 ### EAR-47: no second listener in the data (2026-12-09)
 
